@@ -30,10 +30,11 @@ type CaptureTrack = MediaStreamTrack & {
 }
 
 export function canRecordConsultation(withTab: boolean) {
-  const devices = navigator.mediaDevices
+  const devices: CaptureDevices | undefined = navigator.mediaDevices
   return window.isSecureContext && typeof MediaRecorder !== 'undefined' &&
     typeof devices?.getUserMedia === 'function' &&
-    (!withTab || (typeof AudioContext !== 'undefined' && typeof devices.getDisplayMedia === 'function'))
+    (!withTab || (typeof AudioContext !== 'undefined' &&
+      typeof devices.getDisplayMedia === 'function' && typeof devices.setCaptureHandleConfig === 'function'))
 }
 
 export async function recordConsultation(withTab: boolean, signal: AbortSignal, handlers: {
@@ -93,10 +94,9 @@ export async function recordConsultation(withTab: boolean, signal: AbortSignal, 
   try {
     let tabAudio: MediaStreamTrack | undefined
     if (withTab) {
-      if (devices.setCaptureHandleConfig) {
-        captureHandle = crypto.randomUUID()
-        devices.setCaptureHandleConfig({ handle: captureHandle, permittedOrigins: [location.origin] })
-      }
+      if (!devices.setCaptureHandleConfig) throw new Error(TAB_PROMPT)
+      captureHandle = crypto.randomUUID()
+      devices.setCaptureHandleConfig({ handle: captureHandle, permittedOrigins: [location.origin] })
       const options: DisplayOptions = {
         video: { displaySurface: 'browser' },
         audio: { suppressLocalAudioPlayback: false } as MediaTrackConstraints,
@@ -110,7 +110,7 @@ export async function recordConsultation(withTab: boolean, signal: AbortSignal, 
       tabAudio = keep(display)
       const video: CaptureTrack | undefined = display.getVideoTracks()[0]
       if (!tabAudio || video?.getSettings().displaySurface !== 'browser' ||
-        (captureHandle && video.getCaptureHandle?.()?.handle !== captureHandle)) {
+        video.getCaptureHandle?.()?.handle !== captureHandle) {
         throw new Error(TAB_PROMPT)
       }
       await resumed

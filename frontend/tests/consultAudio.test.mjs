@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { consultationAudioFile, recordConsultation } from '../src/consultAudio.ts'
+import { canRecordConsultation, consultationAudioFile, recordConsultation } from '../src/consultAudio.ts'
 
 class Track extends EventTarget {
   readyState = 'live'
@@ -26,7 +26,7 @@ function captureFixture(t, { surface = 'browser', tabAudio = true, sameTab = tru
   video.getSettings = () => ({ displaySurface: surface })
   video.getCaptureHandle = () => ({ handle: sameTab ? handle : 'outra-aba' })
   const browser = {
-    getDisplayMedia: async () => new Stream(tabAudio ? [video, remote] : [video]),
+    getDisplayMedia: t.mock.fn(async () => new Stream(tabAudio ? [video, remote] : [video])),
     getUserMedia: t.mock.fn(async () => new Stream([microphone])),
     setCaptureHandleConfig: ({ handle: value }) => { handle = value },
   }
@@ -97,6 +97,24 @@ test('rejeita o compartilhamento sem áudio ou da aba errada antes de abrir o mi
     assert.equal(fixture.browser.getUserMedia.mock.callCount(), 0)
     assert.equal(fixture.remote.readyState, 'ended')
   })
+})
+
+test('desabilita a captura da aba sem suporte para confirmar a origem', async t => {
+  const fixture = captureFixture(t)
+  delete fixture.browser.setCaptureHandleConfig
+  assert.equal(canRecordConsultation(false), true)
+  assert.equal(canRecordConsultation(true), false)
+  await assert.rejects(recordConsultation(true, new AbortController().signal, {}), /indisponível/)
+  assert.equal(fixture.browser.getDisplayMedia.mock.callCount(), 0)
+  assert.equal(fixture.browser.getUserMedia.mock.callCount(), 0)
+})
+
+test('libera a aba e rejeita a gravação quando não consegue ler a identidade da aba', async t => {
+  const fixture = captureFixture(t)
+  delete fixture.video.getCaptureHandle
+  await assert.rejects(recordConsultation(true, new AbortController().signal, {}), /Compartilhar áudio da aba/)
+  assert.equal(fixture.browser.getUserMedia.mock.callCount(), 0)
+  assert.equal(fixture.remote.readyState, 'ended')
 })
 
 test('libera o microfone quando a permissão é concedida depois de abandonar a página', async t => {

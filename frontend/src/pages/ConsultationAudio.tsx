@@ -39,6 +39,7 @@ export default function ConsultationAudio({ patientId, withTab, joined, onSucces
     const controller = new AbortController()
     capture.current = controller
     setPhase('preparing')
+    setAudio(null)
     setStatus('')
     setError('')
     function ended() {
@@ -83,7 +84,7 @@ export default function ConsultationAudio({ patientId, withTab, joined, onSucces
     {supported ? <p>{withTab ?
       'Use fones. Ao iniciar a gravação, selecione a aba do ProAPS e marque “Compartilhar áudio da aba”.' :
       'Grave o microfone deste dispositivo ou anexe um áudio sintético.'}</p> :
-      <p>{withTab ? 'Para gravar as duas vozes, use o Chrome ou Edge no computador. Você também pode anexar um áudio sintético.' : 'A gravação do microfone está indisponível neste navegador. Anexe um áudio sintético.'}</p>}
+      <p>{withTab ? 'A gravação das duas vozes exige um navegador que confirme a aba do ProAPS. Você também pode anexar um áudio sintético.' : 'A gravação do microfone está indisponível neste navegador. Anexe um áudio sintético.'}</p>}
     <div className="action-stack">
       {phase === 'recording' ?
         <button type="button" onClick={() => { recording.current?.stop(); setPhase('finishing') }}>Parar gravação</button> :
