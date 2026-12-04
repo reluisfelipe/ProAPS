@@ -91,11 +91,18 @@ def create_app(*, db_path=None, credentials=READ_CREDENTIALS):
 
     @app.get("/")
     @app.get("/painel")
+    @app.get("/acs")
+    @app.get("/chamada-paciente")
+    @app.get("/whatsapp-paciente")
     def panel():
         entry = FRONTEND_DIR / "index.html"
         if not entry.is_file():
             raise HTTPException(503, "Gere a interface com npm run build na pasta frontend.")
         return FileResponse(entry)
+
+    @app.get("/paciente/{paciente_id}")
+    def patient_panel(paciente_id: str):
+        return panel()
 
     assets = FRONTEND_DIR / "assets"
     if assets.is_dir():

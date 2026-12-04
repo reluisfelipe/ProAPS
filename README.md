@@ -6,7 +6,17 @@ Protótipo de busca ativa em Atenção Primária à Saúde para apresentação. 
 
 O painel abre com 15 casos e 14 horários fictícios. Clique em **Importar CSV de exemplo** para vincular as três pendências vacinais ao caso P05, Pedro. Abra o registro para ver as doses. A segunda importação não duplica registros. O CSV reproduz 13 nomes de coluna e metadados inspirados na Figura 11.8 do manual do PEC, usa um identificador explícito de teste e deixa campos pessoais em branco. A compatibilidade com exportações reais do PEC depende de validação posterior.
 
-As outras etapas do plano ficam com a estratificação de risco, a decisão profissional, a ligação no celular, a ficha da consulta e o seguimento. O protótipo inicial apenas carrega, importa e exibe a base. Nenhum contato, diagnóstico, agendamento ou encaminhamento real sai desta versão.
+## Frontend integrado à Etapa 0
+
+A [fila territorial](http://127.0.0.1:8000/painel) consulta pacientes, vagas e doses importadas pela API da mesma origem. Use **Baixar CSV de exemplo** ou **Importar CSV de exemplo** no cabeçalho. A agenda da demonstração fica abaixo da fila. A ficha do paciente também exibe as doses registradas.
+
+- **João · P01** · abra a ficha, aprove e simule o contato. O roteiro seleciona uma vaga de teleconsulta da agenda sintética. Revise o SOAP de demonstração, confirme a assinatura e simule o retorno **D+2** no mensageiro.
+- **Sebastiana · P02** · simule o contato e confira o bloqueio de teleconsulta no cenário de alerta.
+- **Luzia · P03** · simule falta de resposta à ligação e à mensagem. Confira a rota da microárea 04 no painel do ACS.
+
+Discador e mensageiro trocam eventos simulados entre abas da mesma origem e do mesmo perfil de navegador. A revisão, a agenda reservada no ensaio, o SOAP e a auditoria da jornada ficam no navegador. **Reset Demo** limpa essa jornada local. O servidor preserva as doses do CSV no SQLite.
+
+Quando a API fornecer `estratificacao`, a fila exibe os escores, os fatores e a prioridade do contrato v1. Os casos retornados somente com os campos da Etapa 0 mostram o vínculo da base e aparecem com **Sem escore**. O painel de ACS organiza a rota pela microárea disponível na base sintética.
 
 ## Abrir no computador
 
@@ -51,7 +61,7 @@ Para conferir os serviços antes das próximas etapas, copie `.env.example` para
 
 | Papel | Componentes |
 | --- | --- |
-| Em uso nesta etapa | React, Vite, CSS, FastAPI, Uvicorn e SQLite. O Docker prepara a execução na VPS Oracle. |
+| Em uso nesta etapa | React, React Router, TypeScript, Vite, CSS, Inter, Lucide, FastAPI, Uvicorn e SQLite. O Docker prepara a execução na VPS Oracle. |
 | Configuração externa | O agente privado ProAPS Demo da ElevenLabs está configurado em português com o modelo gerenciado `deepseek-v41-flash`. A configuração do agente é separada do painel da Etapa 0. Scribe, síntese de voz, AMD Token Lab e a sala Jitsi são integrações dos planos seguintes. Informe os modelos efetivamente utilizados e os resultados dos testes na versão final. |
 | Apoio ao desenvolvimento | Codex e ChatGPT auxiliaram a revisão dos documentos, a geração da base sintética, o código e os testes. A equipe inscrita deve revisar a implementação e informar as contribuições efetivas na entrega. |
 | Desenvolvimento desta etapa | Base sintética, painel navegável, importação de vacinação, persistência e testes. Bibliotecas e serviços externos são componentes preexistentes. |
