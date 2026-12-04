@@ -364,6 +364,9 @@ mark.alarm-mark { color: var(--red); background: var(--red-bg); }
 .agenda li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 7px 0; border-top: 1px solid var(--border); font-size: .8125rem; }
 .agenda time { font-weight: 620; }
 .acs-filters { grid-template-columns: minmax(100px, 160px) minmax(0, 300px); }
+.acs-route-head { flex-wrap: wrap; }
+.acs-print-button { min-height: 44px; }
+.acs-print-only { display: none; }
 .acs-groups { display: grid; gap: 14px; padding: 0 18px; }
 .acs-groups:empty { display: none; }
 .acs-group { border: 1px solid var(--border); border-radius: 8px; margin-bottom: 14px; }
@@ -537,4 +540,30 @@ mark.alarm-mark { color: var(--red); background: var(--red-bg); }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; scroll-behavior: auto !important; }
+}
+
+@media print {
+  :root:has(.acs) {
+    color-scheme: light;
+    background: white;
+    color: #111;
+  }
+  body:has(.acs) :is(.shell-top, .shell-footer, .skip, .toast, dialog, .shell-content > .page-heading),
+  .acs :is(.acs-print-button, .acs-filters, .visit-feedback, .visit-actions button, .visit a svg) {
+    display: none !important;
+  }
+  .shell-content:has(.acs) { min-height: 0; max-width: none; margin: 0; padding: 0; }
+  .acs, .acs .acs-group, .acs .acs-group > h3, .acs .badge {
+    background: transparent;
+    color: inherit;
+    border-color: #aaa;
+  }
+  .acs { border: 0; }
+  .acs .acs-print-only { display: block; }
+  .acs :is(p, a) { color: inherit; }
+  .acs-route-head { padding: 0 0 14pt; break-after: avoid; }
+  .acs-groups { display: block; padding: 0; }
+  .acs-group > h3 { break-after: avoid; }
+  .acs .visit { display: block; break-inside: avoid; border-color: #ccc; }
+  .acs .visit-actions { display: block; margin-top: 4pt; }
 }

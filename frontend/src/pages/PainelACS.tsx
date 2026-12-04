@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { CalendarDays, Check, ChevronRight, MapPin } from 'lucide-react'
+import { CalendarDays, Check, ChevronRight, MapPin, Printer } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { Badge, Empty, Modal, Notice, PageHeading } from '../components'
 import { completeAcsVisit, listAcsVisits, scheduleAcsVisit, useDashboard } from '../data'
@@ -15,7 +15,7 @@ function scheduledLabel(visit: AcsVisit) {
 }
 
 export default function PainelACS() {
-  const { patients, revision } = useDashboard()
+  const { patients, revision, unit } = useDashboard()
   const [area, setArea] = useState('')
   const [query, setQuery] = useState('')
   const [visits, setVisits] = useState<AcsVisit[] | null>(null)
@@ -95,8 +95,18 @@ export default function PainelACS() {
     <PageHeading title="Busca Ativa ACS" subtitle="Agende as visitas dos casos encaminhados e registre quando forem realizadas.">
       {visits && <Badge tone={pending ? 'amber' : 'neutral'}><MapPin size={15} /> {pending} {pending === 1 ? 'visita pendente' : 'visitas pendentes'}</Badge>}
     </PageHeading>
-    <section className="surface acs">
-      <div className="section-head"><div><h2>Rota territorial</h2><p>Agenda de demonstração por microárea.</p></div></div>
+    <section className="surface acs" aria-labelledby="acs-route-title">
+      <div className="section-head acs-route-head">
+        <div>
+          <h2 id="acs-route-title">Rota territorial</h2>
+          <p>Agenda de demonstração por microárea.</p>
+          <p className="acs-print-only">{unit.nome} · {unit.municipio} · Dados 100% sintéticos</p>
+        </div>
+        <button className="acs-print-button" type="button" disabled={!visits || Boolean(loadError) || saving || visible.length === 0}
+          onClick={() => window.print()}>
+          <Printer size={17} aria-hidden="true" /> Imprimir rota
+        </button>
+      </div>
       <div className="filters acs-filters">
         <label>Microárea<select value={area} onChange={e => setArea(e.target.value)}>
           <option value="">Todas</option>{areas.filter(Boolean).map(value => <option key={value} value={value}>{value}</option>)}
@@ -131,7 +141,10 @@ export default function PainelACS() {
                   {visit.realizada_em ? <p><strong>Realização registrada:</strong> {dateLabel(Date.parse(visit.realizada_em))}</p> :
                     <button disabled={saving} onClick={() => void complete(id)}><Check size={16} /> Registrar visita realizada</button>}
                 </> :
-                  <button className="primary" disabled={saving} onClick={() => { setActionError(''); setSelected(entry) }}><CalendarDays size={16} /> Agendar visita</button>}
+                  <>
+                    <p className="acs-print-only">A agendar</p>
+                    <button className="primary" disabled={saving} onClick={() => { setActionError(''); setSelected(entry) }}><CalendarDays size={16} /> Agendar visita</button>
+                  </>}
               </div>
             </article>
           })}</div>
