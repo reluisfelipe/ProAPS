@@ -52,7 +52,7 @@ export type Journey = {
   contact?: 'call' | 'chat'
   consent?: 'accepted' | 'denied'
   alarm?: boolean
-  acs?: { reason: string; visitedAt?: number }
+  acs?: { id?: string; reason: string; visitedAt?: number }
   followup: Partial<Record<Step, 'sent' | 'answered'>>
   bond?: BondStatus
   messages: Message[]

@@ -14,7 +14,9 @@ A [fila territorial](http://127.0.0.1:8000/painel) consulta pacientes, vagas e d
 - **Sebastiana · P02** · simule o contato e confira o bloqueio de teleconsulta no cenário de alerta.
 - **Luzia · P03** · simule falta de resposta à ligação e à mensagem. Confira a rota da microárea 04 no painel do ACS.
 
-Discador e mensageiro trocam eventos simulados entre abas da mesma origem e do mesmo perfil de navegador. A revisão, a agenda reservada no ensaio, o SOAP e a auditoria da jornada ficam no navegador. **Reset Demo** limpa essa jornada local. O servidor preserva as doses do CSV no SQLite. O discador simulado usa apenas o toque do navegador e espera uma confirmação de consentimento explícita antes de preparar o resumo.
+Na rota do ACS, use **Agendar visita** e informe a data e o horário de Goiânia. A visita fica **Agendada** até o ACS usar **Registrar visita realizada**. O SQLite mantém o horário combinado e o momento do registro.
+
+Discador e mensageiro trocam eventos simulados entre abas da mesma origem e do mesmo perfil de navegador. A revisão, a reserva de consultas, o SOAP e a auditoria da jornada ficam no navegador. **Reset Demo** limpa essa jornada local. O servidor preserva as visitas agendadas e realizadas e as doses do CSV no SQLite. O discador simulado usa apenas o toque do navegador e espera uma confirmação de consentimento explícita antes de preparar o resumo.
 
 Quando a API fornecer `estratificacao`, a fila exibe os escores, os fatores e a prioridade do contrato v1. Os casos retornados somente com os campos da Etapa 0 mostram o vínculo da base e aparecem com **Sem escore**. O painel de ACS organiza a rota pela microárea disponível na base sintética.
 

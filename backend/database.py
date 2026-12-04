@@ -27,6 +27,14 @@ CREATE TABLE IF NOT EXISTS importacoes_auditoria (
     pacientes INTEGER NOT NULL,
     novas_doses INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS visitas_acs (
+    id TEXT PRIMARY KEY,
+    paciente_id TEXT NOT NULL REFERENCES pacientes(id),
+    motivo TEXT NOT NULL,
+    dia TEXT NOT NULL,
+    hora TEXT NOT NULL,
+    realizada_em TEXT
+);
 """
 
 
@@ -73,6 +81,43 @@ def list_patients(path):
 def list_slots(path):
     with connect(path) as connection:
         return [json.loads(record) for (record,) in connection.execute("SELECT dados FROM vagas ORDER BY id")]
+
+
+def list_acs_visits(path):
+    with connect(path) as connection:
+        connection.row_factory = sqlite3.Row
+        rows = connection.execute("SELECT * FROM visitas_acs ORDER BY dia, hora, id")
+        return [dict(row) for row in rows]
+
+
+def schedule_acs_visit(path, visit_id, patient_id, reason, day, time):
+    with connect(path) as connection:
+        connection.row_factory = sqlite3.Row
+        if connection.execute("SELECT 1 FROM pacientes WHERE id = ?", (patient_id,)).fetchone() is None:
+            return None
+        values = (patient_id, reason, day, time)
+        connection.execute(
+            """INSERT INTO visitas_acs (id, paciente_id, motivo, dia, hora) VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO NOTHING""",
+            (visit_id, *values),
+        )
+        visit = dict(connection.execute("SELECT * FROM visitas_acs WHERE id = ?", (visit_id,)).fetchone())
+        if (visit["paciente_id"], visit["motivo"], visit["dia"], visit["hora"]) != values:
+            raise ValueError("Já existe um agendamento para este encaminhamento.")
+        return visit
+
+
+def complete_acs_visit(path, visit_id):
+    with connect(path) as connection:
+        connection.row_factory = sqlite3.Row
+        connection.execute(
+            """UPDATE visitas_acs
+            SET realizada_em = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+            WHERE id = ? AND realizada_em IS NULL""",
+            (visit_id,),
+        )
+        visit = connection.execute("SELECT * FROM visitas_acs WHERE id = ?", (visit_id,)).fetchone()
+        return dict(visit) if visit is not None else None
 
 
 def save_import(path, rows):

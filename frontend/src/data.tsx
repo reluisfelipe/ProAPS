@@ -40,6 +40,14 @@ type ReportedPatient = {
 
 type Dashboard = { unit: Unit; patients: Patient[]; slots: Slot[] }
 type ImportResult = { linhas: number; pacientes: number; novas_doses: number }
+export type AcsVisit = {
+  id: string
+  paciente_id: string
+  motivo: string
+  dia: string
+  hora: string
+  realizada_em: string | null
+}
 
 const bondStatuses: Record<SourceBond, BondStatus> = {
   bom: 'Bom vínculo',
@@ -99,6 +107,27 @@ export async function importSample() {
     headers: { 'Content-Type': 'text/csv' },
     body: await sample.arrayBuffer(),
   })
+}
+
+export async function listAcsVisits(signal?: AbortSignal) {
+  const { visitas } = await requestJson<{ visitas: AcsVisit[] }>('/api/acs/visitas', { signal })
+  return visitas
+}
+
+export async function scheduleAcsVisit(referralId: string, patientId: string, reason: string, day: string, time: string) {
+  const { visita } = await requestJson<{ visita: AcsVisit }>('/api/acs/visitas', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ encaminhamento_id: referralId, paciente_id: patientId, motivo: reason, dia: day, hora: time }),
+  })
+  return visita
+}
+
+export async function completeAcsVisit(id: string) {
+  const { visita } = await requestJson<{ visita: AcsVisit }>('/api/acs/visitas/' + encodeURIComponent(id) + '/realizar', {
+    method: 'POST',
+  })
+  return visita
 }
 
 export function DashboardProvider({ children }: { children: ReactNode }) {

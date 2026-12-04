@@ -2,13 +2,16 @@ import base64
 import binascii
 import os
 from contextlib import asynccontextmanager
+from datetime import date
 from pathlib import Path
 from secrets import compare_digest
+from typing import Annotated
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field, StringConstraints
 
 from . import database, synthetic_csv
 from .settings import CSV_EXAMPLE, DATA_DIR, FRONTEND_DIR, demo_credentials
@@ -16,6 +19,14 @@ from .settings import CSV_EXAMPLE, DATA_DIR, FRONTEND_DIR, demo_credentials
 
 READ_CREDENTIALS = object()
 MAX_CSV_BYTES = 16 * 1024
+
+
+class AcsSchedule(BaseModel):
+    encaminhamento_id: str = Field(pattern=r"^[a-zA-Z0-9-]{1,100}$")
+    paciente_id: str = Field(min_length=1, max_length=100)
+    motivo: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
+    dia: date
+    hora: str = Field(pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")
 
 
 def valid_credentials(authorization, expected):
@@ -68,6 +79,30 @@ def create_app(*, db_path=None, credentials=READ_CREDENTIALS):
     @app.get("/api/vagas")
     def slots():
         return {"vagas": database.list_slots(path)}
+
+    @app.get("/api/acs/visitas")
+    def acs_visits():
+        return {"visitas": database.list_acs_visits(path)}
+
+    @app.post("/api/acs/visitas")
+    def schedule_visit(schedule: AcsSchedule):
+        try:
+            visit = database.schedule_acs_visit(
+                path, schedule.encaminhamento_id, schedule.paciente_id,
+                schedule.motivo, schedule.dia.isoformat(), schedule.hora,
+            )
+        except ValueError as error:
+            raise HTTPException(409, str(error)) from error
+        if visit is None:
+            raise HTTPException(404, "Paciente sintético não encontrado.")
+        return {"visita": visit}
+
+    @app.post("/api/acs/visitas/{visit_id}/realizar")
+    def complete_visit(visit_id: str):
+        visit = database.complete_acs_visit(path, visit_id)
+        if visit is None:
+            raise HTTPException(404, "Visita agendada não encontrada.")
+        return {"visita": visit}
 
     @app.get("/api/importacoes/pec/exemplo")
     def example():

@@ -78,6 +78,47 @@ class DemoTests(unittest.TestCase):
         self.assertEqual(self.import_csv(payload).status_code, 422)
         self.assertEqual(self.doses(), [])
 
+    def test_acs_visit_persists_until_explicitly_completed(self):
+        schedule = {
+            "encaminhamento_id": "visita-luzia-1", "paciente_id": "P03",
+            "motivo": "Sem resposta na ligação e WhatsApp", "dia": "2026-12-08", "hora": "14:30",
+        }
+        self.assertEqual(self.client.get("/api/acs/visitas").json(), {"visitas": []})
+        response = self.client.post("/api/acs/visitas", json=schedule)
+        self.assertEqual(response.status_code, 200, response.text)
+        expected = {
+            "id": "visita-luzia-1", "paciente_id": "P03", "motivo": schedule["motivo"],
+            "dia": "2026-12-08", "hora": "14:30", "realizada_em": None,
+        }
+        self.assertEqual(response.json(), {"visita": expected})
+        self.assertEqual(self.client.post("/api/acs/visitas", json=schedule).json(), {"visita": expected})
+        self.assertEqual(self.client.post("/api/acs/visitas", json={**schedule, "hora": "15:00"}).status_code, 409)
+
+        with TestClient(create_app(db_path=self.db, credentials=None)) as reopened:
+            self.assertEqual(reopened.get("/api/acs/visitas").json(), {"visitas": [expected]})
+            completion = reopened.post("/api/acs/visitas/visita-luzia-1/realizar")
+            self.assertEqual(completion.status_code, 200, completion.text)
+            completed = completion.json()["visita"]
+            self.assertTrue(completed["realizada_em"])
+            self.assertEqual(completed, {**expected, "realizada_em": completed["realizada_em"]})
+            self.assertEqual(reopened.post("/api/acs/visitas/visita-luzia-1/realizar").json(), {"visita": completed})
+
+        with TestClient(create_app(db_path=self.db, credentials=None)) as reopened:
+            self.assertEqual(reopened.get("/api/acs/visitas").json(), {"visitas": [completed]})
+            new_schedule = {**schedule, "encaminhamento_id": "visita-luzia-2"}
+            self.assertIsNone(reopened.post("/api/acs/visitas", json=new_schedule).json()["visita"]["realizada_em"])
+
+    def test_acs_visit_rejects_invalid_or_unknown_records(self):
+        schedule = {
+            "encaminhamento_id": "visita-invalida", "paciente_id": "P03",
+            "motivo": "Encaminhamento de demonstração", "dia": "2026-12-08", "hora": "14:30",
+        }
+        self.assertEqual(self.client.post("/api/acs/visitas", json={**schedule, "paciente_id": "P99"}).status_code, 404)
+        self.assertEqual(self.client.post("/api/acs/visitas", json={**schedule, "hora": "24:00"}).status_code, 422)
+        self.assertEqual(self.client.post("/api/acs/visitas", json={**schedule, "dia": "2026-02-30"}).status_code, 422)
+        self.assertEqual(self.client.post("/api/acs/visitas/visita-inexistente/realizar").status_code, 404)
+        self.assertEqual(self.client.get("/api/acs/visitas").json(), {"visitas": []})
+
     def test_accepts_utf8_bom_and_download_returns_packaged_example(self):
         sample = self.client.get("/api/importacoes/pec/exemplo")
         self.assertEqual(sample.status_code, 200)
