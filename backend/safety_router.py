@@ -7,12 +7,13 @@ from unicodedata import normalize
 ALARM = re.compile(
     r"\b(dor no peito|dor toracica|aperto no peito|pressao no peito|falta de ar|dificuldade para respirar|nao consigo respirar|suor frio|"
     r"desmaiei|desmaio|desmaiando|confusao subita|visao turva subita|fraqueza de um lado|"
-    r"pe com pus|sangramento forte|tontura forte|ferida infeccionada)\b"
+    r"pe com pus|sangramento (?:forte|intenso)|piora subita|tontura forte|ferida infeccionada)\b"
 )
 NEGATION = re.compile(r"\b(nao (?:estou|sinto|tenho|tive|ha|to|estava|sentindo|com)(?:\s+\w+){0,3}|sem|nem)\s*$")
 REFUSAL = re.compile(
     r"\b(nao autorizo|nao quero (?:falar|conversar|receber|continuar)|nao pode (?:falar|conversar)|"
-    r"retiro (?:meu )?consentimento|revogo (?:meu )?consentimento|pare de ligar)\b"
+    r"retiro (?:meu )?consentimento|revogo (?:meu )?consentimento|pare de ligar)\b|"
+    r"^\s*(?:prefiro nao (?:falar|conversar|continuar)|(?:quero|prefiro) encerrar)\b"
 )
 AFFIRMATION = re.compile(r"^(?:sim\b|pode\b|confirmo\b|autorizo\b|sou eu\b|isso\b)")
 IDENTITY_YES = re.compile(r"^(?:fala(?:ndo)?[, ]+sim\b|e comigo\b)")
@@ -45,7 +46,7 @@ def consent(turns):
             continue
         asks_permission = bool(PERMISSION.search(asked_about))
         asks_identity = bool(IDENTITY.search(asked_about))
-        if REFUSAL.search(text) or (asks_permission and re.match(r"^nao\b", text)):
+        if REFUSAL.search(text) or (asks_permission and re.match(r"^(?:nao|agora nao|prefiro nao)\b", text)):
             return False, True
         if (
             identity_confirmed and PATIENT_PERMISSION.search(text)

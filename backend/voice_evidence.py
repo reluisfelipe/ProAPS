@@ -44,7 +44,13 @@ def positive(reply):
 
 
 def booking_positive(reply):
-    return reply in {"sim", "pode", "pode sim", "pode ser", "ta bom", "ok", "isso mesmo", "confirmo", "aceito", "combinado"} or (
+    accepted = {"sim", "pode", "pode sim", "pode ser", "ta bom", "ok", "isso mesmo", "confirmo", "aceito", "combinado"}
+    if reply in accepted or reply in {"sim, confirmo", "sim confirmo"}:
+        return True
+    affirmation, _, comment = reply.partition(", ")
+    if affirmation in accepted and comment in {"esse horario e bom", "esse horario serve", "esse horario funciona", "obrigado", "obrigada"}:
+        return True
+    return (
         reply.startswith(("pode marcar", "pode agendar", "sim, pode marcar"))
         and not re.search(r"\b(?:nao|mas|outro|outra)\b", reply)
     )
@@ -101,7 +107,8 @@ def booking_matches(turns, fields, slot, offered):
     answer_index, agent, reply = booking_exchanges[-1]
     final_question = re.split(r"[.!]\s+", agent.strip())[-1]
     return (
-        question in (spoken(agent), spoken(final_question)) and spoken(reply) == answer and booking_positive(answer)
+        question in (spoken(agent), spoken(final_question)) and "?" not in reply
+        and spoken(reply) == answer and booking_positive(answer)
         and agent.count("?") == 1 and "ou" not in question.split()
         and not any(changed_booking(spoken(turn["message"]))
                     for turn in turns[answer_index + 1:] if turn["role"] == "user")

@@ -391,16 +391,19 @@ class LiveFlowTests(unittest.TestCase):
         self.assertEqual(self.close_call().status_code, 202)
         self.assertEqual(self.call()["vaga_id"], "V01")
 
-    def use_structured_voice(self, offer, reported_vaga="08:30", answer="Pode sim."):
+    def use_structured_voice(self, offer, reported_vaga="08:30", answer="Pode sim.", *,
+                             reported_answer="Pode sim.", authorization="Tá bom.", withdrawn=False):
         async def conversation(conversation_id):
             lines = [
                 ("agent", "Falo com João?"), ("user", "Sou eu."),
                 ("agent", "Suas informações são sigilosas e protegidas por lei. Posso conversar com você agora sobre o seu acompanhamento de saúde?"),
-                ("user", "Tá bom."), ("agent", "Certo, entendi a escolha. " + offer), ("user", answer),
+                ("user", authorization), ("agent", "Certo, entendi a escolha. " + offer), ("user", answer),
             ]
+            if withdrawn:
+                lines.append(("user", "Prefiro não falar."))
             fields = {
-                "proaps_identidade": "Sou eu.", "proaps_autorizacao": "Tá bom.",
-                "proaps_pergunta_vaga": offer, "proaps_aceite_vaga": "Pode sim.",
+                "proaps_identidade": "Sou eu.", "proaps_autorizacao": authorization,
+                "proaps_pergunta_vaga": offer, "proaps_aceite_vaga": reported_answer,
                 "proaps_dia_vaga": "05/12", "proaps_hora_vaga": reported_vaga,
                 "proaps_modalidade_vaga": "presencial",
             }
@@ -408,6 +411,8 @@ class LiveFlowTests(unittest.TestCase):
                     "analysis": {"data_collection_results": {key: {"value": value} for key, value in fields.items()}}}
 
         async def extract(prompt, payload):
+            if withdrawn:
+                self.fail("Uma recusa explícita deve impedir o envio da transcrição.")
             result = await FakeProviders().complete(prompt, payload)
             return {**result, "modalidade_combinada": "presencial", "vaga_id": "V02"}
 
@@ -432,6 +437,43 @@ class LiveFlowTests(unittest.TestCase):
         self.use_structured_voice("Posso marcar presencial, para o dia cinco às oito e trinta?", answer="Esse dia não posso.")
         self.assertTrue(self.call()["opt_in_lgpd"])
         self.assertIsNone(self.call()["vaga_id"])
+
+    def test_structured_voice_does_not_reserve_after_an_interrogative_echo(self):
+        self.use_structured_voice("Posso marcar presencial, para o dia cinco às oito e trinta?",
+                                  answer="Pode marcar?", reported_answer="Pode marcar?")
+        self.assertTrue(self.call()["opt_in_lgpd"])
+        self.assertIsNone(self.call()["vaga_id"])
+
+    def test_structured_voice_accepts_an_affirmative_reply_with_a_short_comment(self):
+        reply = "Pode sim, esse horário é bom."
+        self.use_structured_voice("Posso marcar presencial, para o dia cinco às oito e trinta?",
+                                  answer=reply, reported_answer=reply)
+        self.assertEqual(self.call()["vaga_id"], "V02")
+
+    def test_structured_voice_does_not_send_dialogue_after_permission_is_withdrawn(self):
+        self.use_structured_voice("Posso marcar presencial, para o dia cinco às oito e trinta?",
+                                  authorization="Sim.", withdrawn=True)
+        call = self.call()
+        self.assertTrue(call["recusa_explicita"])
+        self.assertFalse(call["opt_in_lgpd"])
+        self.assertEqual(call["transcript"], [])
+        self.assertIsNone(call["vaga_id"])
+
+    def test_severe_bleeding_interrupts_a_simulated_call_before_permission(self):
+        async def conversation(conversation_id):
+            return {"transcript": [{"role": "user", "message": "Estou com sangramento intenso."}]}
+
+        async def extract(prompt, payload):
+            self.fail("A detecção local de urgência não deve enviar uma transcrição sem autorização.")
+
+        self.providers.conversation = conversation
+        self.providers.complete = extract
+        self.assertEqual(self.token().status_code, 200)
+        self.assertEqual(self.close_call().status_code, 202)
+        call = self.call()
+        self.assertEqual(call["status_fluxo"], "URGENCIA_SAMU_UPA")
+        self.assertTrue(call["teleconsulta_bloqueada"])
+        self.assertIsNone(call["vaga_id"])
 
     def test_preserves_authorized_transcript_and_slot_options_when_analysis_fails(self):
         self.assertEqual(self.token().status_code, 200)
