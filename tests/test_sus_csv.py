@@ -60,8 +60,12 @@ class SusImportTests(unittest.TestCase):
         self.assertEqual(response.json()["novos"], 100)
         patients = {patient["id"]: patient for patient in self.patients()}
         self.assertEqual(len(patients), 100)
+        names = {patient["nome"] for patient in patients.values()}
+        self.assertEqual(len(names), 100)
+        self.assertTrue(all(len(name.split()) >= 2 for name in names))
         self.assertEqual(sum(case["estratificacao"]["elegivel_semana_atual"] for case in patients.values()), 14)
         joao, sebastiana, luzia = (patients[patient_id] for patient_id in ("P01", "P02", "P03"))
+        self.assertEqual([case["primeiro_nome"] for case in (joao, sebastiana, luzia)], ["João", "Sebastiana", "Luzia"])
         self.assertTrue(joao["estratificacao"]["elegivel_semana_atual"])
         self.assertFalse(sebastiana["estratificacao"]["elegivel_semana_atual"])
         self.assertEqual(sebastiana["alerta_revisao_clinica"]["pressao"], "172/104")

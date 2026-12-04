@@ -333,7 +333,9 @@ async def followup_plan(path, providers, patient_id, data):
     source = aftercare_message.pending_plan(sanitize(data["soap"]["plano"], names), visit)
     existing_plan = data["plano_pos_consulta"]
     plan = existing_plan if aftercare_message.safe_message(existing_plan, source, visit) else None
-    if plan and plan.get("audio_url"):
+    if plan and plan.get("audio_url") and all(
+        plan[field].startswith(contact.ROBOT_INTRO) for field in ("orientacao_simples", "script_audio_tts")
+    ):
         return data
     used_model = False
     if not plan and source.strip():
@@ -355,8 +357,13 @@ async def followup_plan(path, providers, patient_id, data):
     if not plan and not existing_plan:
         return data
 
-    media_id, audio = await prepare_speech(path, providers, plan["script_audio_tts"]) if plan else (None, None)
-    updated = dict(plan, audio_url=f"/api/audio/{media_id}" if media_id else None) if plan else None
+    updated, media_id, audio = None, None, None
+    if plan:
+        updated = dict(plan)
+        for field in ("orientacao_simples", "script_audio_tts"):
+            updated[field] = contact.ROBOT_INTRO + plan[field].removeprefix(contact.ROBOT_INTRO)
+        media_id, audio = await prepare_speech(path, providers, updated["script_audio_tts"])
+        updated["audio_url"] = f"/api/audio/{media_id}" if media_id else None
     with database.connect(path) as connection:
         connection.execute("BEGIN IMMEDIATE")
         current = load_consultation(connection, patient_id)
@@ -390,7 +397,8 @@ async def dispatch(path, providers, patient_id, marker):
         data, item = marker_data(connection, patient_id, marker)
     if item["status"] != "AGENDADO":
         return item, False
-    media_id, audio = await prepare_speech(path, providers, MESSAGES[marker])
+    text = contact.ROBOT_INTRO + MESSAGES[marker]
+    media_id, audio = await prepare_speech(path, providers, text)
     with database.connect(path) as connection:
         connection.execute("BEGIN IMMEDIATE")
         current, item = marker_data(connection, patient_id, marker)
@@ -400,7 +408,7 @@ async def dispatch(path, providers, patient_id, marker):
             return item, False
         if audio:
             database.store_audio(connection, media_id, audio)
-        item.update(status="ENVIADO", mensagem=MESSAGES[marker], audio_url=f"/api/audio/{media_id}" if media_id else None)
+        item.update(status="ENVIADO", mensagem=text, audio_url=f"/api/audio/{media_id}" if media_id else None)
         save(connection, current)
         contact.record_action(connection, patient_id, "ETAPA_6", "REGRA_DETERMINISTICA", "ProAPS",
                               "LEMBRETE_SIMULADO", {"marco": marker})

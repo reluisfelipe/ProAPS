@@ -64,7 +64,12 @@ class MessengerTests(unittest.TestCase):
         initial = self.start(patient)
         self.assertEqual(initial["etapa"], "consentimento")
         self.assertEqual(initial["vagas"], [])
-        self.assertNotIn("diabetes", initial["mensagem_inicial"]["texto"].lower())
+        opening = initial["mensagem_inicial"]["texto"]
+        consent_position = opening.index("Você confirma")
+        for disclosure in ("robô", "Secretaria Municipal de Saúde", "Nunca vou pedir dados bancários", "Pix",
+                           "informação financeira", "dados pessoais sensíveis"):
+            self.assertIn(disclosure, opening[:consent_position])
+        self.assertNotIn("diabetes", opening.lower())
         self.assertEqual(self.submit(patient, initial, "confirmar_vaga", "V01").status_code, 409)
         self.assertEqual(self.submit(patient, initial, "horario_trabalho").status_code, 409)
         offered = self.reach_booking(patient, initial)
@@ -399,11 +404,20 @@ class MessengerTests(unittest.TestCase):
 
         self.assertEqual(self.get(patient)["mensagens"], ended["mensagens"])
         self.assertEqual(self.submit(patient, ended, "aceitar").status_code, 409)
+        old_audio = "tts-abertura-anterior"
+        with database.connect(self.path) as connection:
+            connection.execute(
+                "UPDATE whatsapp_demo SET mensagem = ?, audio_id = ? WHERE chamada_id = ?",
+                ("Olá, aqui é da UBS Jardim do Pequi.", old_audio, ended["chamada_id"]),
+            )
         self.client.post(f'/api/chamadas/{ended["chamada_id"]}/simular', json={"acao": "nao_atendeu"}).raise_for_status()
         reopened = self.get(patient)
         self.assertEqual(reopened["etapa"], "consentimento")
         self.assertGreater(reopened["versao"], ended["versao"])
         self.assertIn("Nova tentativa de contato", reopened["mensagens"][-1]["texto"])
+        self.assertIn("Nunca vou pedir dados bancários, Pix", reopened["mensagem_inicial"]["texto"])
+        self.assertTrue(reopened["mensagem_inicial"]["audio_url"])
+        self.assertNotIn(old_audio, reopened["mensagem_inicial"]["audio_url"])
         self.assertEqual(self.answer(patient, reopened, "mensagem", text="Sim")["etapa"], "sinais")
 
     def test_fallback_can_return_to_phone_but_opt_out_cannot(self):

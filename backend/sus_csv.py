@@ -143,7 +143,7 @@ def normalize(row, seed):
 
     basic = {key: row[key] for key in ("nome", "idade", "microarea", "distancia_ubs_km")}
     basic["id"] = "DEMO-" + identifier
-    patient, _ = build_patient(basic, seed, hosted=False)
+    patient, _ = build_patient(basic, seed, hosted=False, allow_seed_surnames=True)
     if "endereco_adscrito_sintetico" in row:
         value = row["endereco_adscrito_sintetico"]
         match = re.fullmatch(r"(.{1,180}?)\s+\[sint[eé]tico\]", value, flags=re.IGNORECASE)

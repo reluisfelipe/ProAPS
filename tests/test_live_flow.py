@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from backend import consultation, database
+from backend import consultation, contact, database
 from backend.main import create_app
 from backend.providers import ProviderError
 
@@ -204,13 +204,18 @@ class LiveFlowTests(unittest.TestCase):
         self.assertEqual(signed.status_code, 200, signed.text)
         self.assertEqual(signed.json()["consulta"]["status"], "VALIDADO")
         plan = self.client.get("/api/longitudinal/P01").json()["plano_pos_consulta"]
-        self.assertTrue(plan["orientacao_simples"])
+        for field in ("orientacao_simples", "script_audio_tts"):
+            self.assertIn("sou um robô que representa a Secretaria Municipal de Saúde", plan[field])
+            self.assertIn("Nunca vou pedir dados bancários, Pix", plan[field])
         self.assertEqual(self.client.get(plan["audio_url"]).content, b"ID3-ficticio")
 
         self.assertEqual(self.client.post("/api/consultas/P01/validar", json=data).json(), signed.json())
         self.assertEqual(self.client.post(synthesize, files=sample).status_code, 409)
         dispatched = self.client.post("/api/longitudinal/P01/disparar", json={"marco": "D+2"})
         self.assertEqual(dispatched.status_code, 200, dispatched.text)
+        reminder = dispatched.json()["marco"]["mensagem"]
+        self.assertIn("sou um robô que representa a Secretaria Municipal de Saúde", reminder)
+        self.assertIn("Nunca vou pedir dados bancários, Pix", reminder)
         reply = self.client.post("/api/longitudinal/P01/resposta", json={"marco": "D+2", "resposta": "retirei"})
         self.assertEqual(reply.status_code, 200, reply.text)
         self.assertEqual(reply.json()["vinculo"], "em_estabilizacao")
@@ -268,13 +273,13 @@ class LiveFlowTests(unittest.TestCase):
         ):
             prepared = self.client.post("/api/longitudinal/P01/preparar", json={})
         self.assertEqual(prepared.status_code, 200, prepared.text)
-        speech.assert_awaited_once_with(accepted_source)
+        speech.assert_awaited_once_with(contact.ROBOT_INTRO + accepted_source)
         repaired = prepared.json()["consulta"]
         self.assertEqual(repaired["soap"], soap)
         self.assertEqual(repaired["validacao"], old["validacao"])
         self.assertEqual(repaired["regua"], old["regua"])
         plan = self.client.get("/api/longitudinal/P01").json()["plano_pos_consulta"]
-        self.assertEqual(plan["orientacao_simples"], accepted_source)
+        self.assertEqual(plan["orientacao_simples"], contact.ROBOT_INTRO + accepted_source)
         self.assertNotIn("04/12", plan["script_audio_tts"])
         self.assertNotEqual(plan["audio_url"], old["plano_pos_consulta"]["audio_url"])
         self.assertEqual(self.client.get(plan["audio_url"]).status_code, 200)

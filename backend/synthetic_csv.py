@@ -14,6 +14,7 @@ HEADER = [
     "Status da vacina", "Imunobiológico", "Dose",
 ]
 VALID_DOSES = {("DTP", "D2"), ("VIP", "D2"), ("SCR", "D1")}
+VALID_NAMES = {"Pedro", "Pedro Sousa Miranda"}
 
 
 def parse(payload):
@@ -29,7 +30,8 @@ def parse(payload):
             if any((birth, cpf, mobile, home, contact, address)):
                 raise ValueError("O CSV de demonstração deve ter datas de nascimento e contatos em branco.")
             if (
-                [name, age, sex] != ["Pedro", "4", "Masculino"]
+                name not in VALID_NAMES
+                or [age, sex] != ["4", "Masculino"]
                 or identifier != "DEMO-P05"
                 or status != "Atrasada"
                 or (vaccine, dose) not in VALID_DOSES

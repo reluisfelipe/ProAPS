@@ -131,7 +131,7 @@ def numeric(value, label, maximum, *, integer=False):
     return result
 
 
-def build_patient(values, seed, *, hosted):
+def build_patient(values, seed, *, hosted, allow_seed_surnames=False):
     match = PATIENT_ID.fullmatch(values["id"].upper())
     if not match:
         raise ValueError("use um ID iniciado por DEMO-, como DEMO-001.")
@@ -141,8 +141,12 @@ def build_patient(values, seed, *, hosted):
 
     seed_id = match.group(1)
     seed_patient = seed.get(seed_id)
-    if seed_patient and canonical(name) != canonical(seed_patient["nome"]):
-        raise ValueError("este ID pertence a um cenário de exemplo. Escolha outro ID iniciado por DEMO-.")
+    if seed_patient:
+        seed_name = canonical(seed_patient["nome"])
+        imported_name = canonical(name)
+        extends_seed_name = allow_seed_surnames and imported_name.startswith(seed_name + " ")
+        if imported_name != seed_name and not extends_seed_name:
+            raise ValueError("este ID pertence a um cenário de exemplo. Escolha outro ID iniciado por DEMO-.")
     if hosted and not seed_patient:
         raise ValueError("no portal hospedado, use os casos do CSV de exemplo.")
     patient = deepcopy(seed_patient) if seed_patient else {
