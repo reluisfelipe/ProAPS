@@ -104,7 +104,7 @@ O evento `mensageiro_atualizado` entrega somente `paciente_id`, `chamada_id` e `
 | --- | --- | --- |
 | `GET /api/consultas/{paciente_id}/soap` | ID do paciente na rota. | `200 {consulta}`, com `null` se ainda não houver rascunho. |
 | `POST /api/consultas/{paciente_id}/sintetizar` | Áudio fictício como `multipart/form-data`, campo `audio` (`audio/webm`). Uma revisão sem nova gravação usa JSON `{consulta_id, plano}`. | `200 {consulta}`, em estado `RASCUNHO`. |
-| `POST /api/consultas/{paciente_id}/validar` | `{consulta_id, soap, codigos_ciap2, profissional_nome, profissional_registro}`. | `200 {consulta}`, em estado `VALIDADO`. |
+| `POST /api/consultas/{paciente_id}/validar` | `{consulta_id, soap, codigos_ciap2, profissional_nome, profissional_registro}`. | `200 {consulta}`, em estado `VALIDADO`. Se o plano divergir do texto da última síntese ou revisão, a API retorna `409`. |
 
 `consulta` contém `id`, `paciente_id`, `status`, `soap`, `codigos_ciap2[]`, `semaforo_clinico` e `validacao`. `soap` contém `subjetivo`, `objetivo`, `avaliacao` e `plano`, como textos anuláveis no rascunho. `codigos_ciap2` contém códigos em texto. `semaforo_clinico` é anulável e, quando presente, contém `cor` (`verde`, `amarelo` ou `vermelho`), `titulo`, `justificativa_ms` e `sugestao_apoio` (texto anulável). `validacao` passa de `null` para `{profissional_nome, profissional_registro, validado_em}` após a validação humana. Essa confirmação libera a próxima etapa da demonstração. Uma segunda validação idêntica devolve a mesma consulta; alterações em uma consulta já validada recebem `409`.
 

@@ -245,12 +245,56 @@ class LiveFlowTests(unittest.TestCase):
         self.assertIsNone(self.client.get("/api/consultas/P01/soap").json()["consulta"])
         self.assertFalse(any(vaga["ocupada"] for vaga in self.client.get("/api/vagas").json()["vagas"]))
 
+    def test_signing_requires_the_current_plan_to_be_reviewed(self):
+        self.token().raise_for_status()
+        self.close_call().raise_for_status()
+        patient = "/api/consultas/P01"
+        audio = {"audio": ("consulta.webm", b"\x1a\x45\xdf\xa3audio-ficticio", "audio/webm")}
+        draft = self.client.post(patient + "/sintetizar", files=audio).raise_for_status().json()["consulta"]
+        edited = "A equipe vai combinar um retorno na unidade."
+        signature = {"consulta_id": draft["id"], "soap": dict(draft["soap"], plano=edited),
+                     "codigos_ciap2": draft["codigos_ciap2"], "profissional_nome": "Médico demo",
+                     "profissional_registro": "DEMO-01"}
+        forbidden = self.client.post(patient + "/validar", json=signature)
+        self.assertEqual(forbidden.status_code, 409)
+        self.assertIn("Revise o plano atual", forbidden.json()["detail"])
+        self.assertEqual(self.client.get(patient + "/soap").json()["consulta"], draft)
+
+        review = {"consulta_id": draft["id"], "plano": edited}
+        with patch.object(self.providers, "complete", side_effect=ProviderError("Provedor indisponível")):
+            self.assertEqual(self.client.post(patient + "/sintetizar", json=review).status_code, 503)
+        self.assertEqual(self.client.post(patient + "/validar", json=signature).status_code, 409)
+
+        complete = self.providers.complete
+
+        async def review_current_plan(prompt, payload):
+            result = await complete(prompt, payload)
+            if payload.get("plano_proposto") == edited:
+                result["semaforo_clinico"]["titulo"] = "Semáforo do plano revisado"
+            return result
+
+        with patch.object(self.providers, "complete", side_effect=review_current_plan):
+            reviewed = self.client.post(patient + "/sintetizar", json=review).raise_for_status().json()["consulta"]
+        self.assertEqual(reviewed["soap"]["plano"], edited)
+        self.assertNotEqual(reviewed["semaforo_clinico"], draft["semaforo_clinico"])
+        self.assertEqual(self.client.get(patient + "/soap").json()["consulta"], reviewed)
+        for stale_plan in (draft["soap"]["plano"], edited + " Atualização posterior."):
+            premature = self.client.post(patient + "/validar", json={**signature, "soap": dict(signature["soap"], plano=stale_plan)})
+            self.assertEqual(premature.status_code, 409)
+
+        signature["soap"]["subjetivo"] = "Relato sintético editado pela equipe."
+        signed = self.client.post(patient + "/validar", json=signature).raise_for_status().json()["consulta"]
+        self.assertEqual(signed["status"], "VALIDADO")
+        self.assertEqual(signed["soap"], signature["soap"])
+        self.assertEqual(signed["semaforo_clinico"], reviewed["semaforo_clinico"])
+
     def test_rebuilds_cached_orientation_without_the_completed_appointment(self):
         self.assertEqual(self.token().status_code, 200)
         self.assertEqual(self.close_call().status_code, 202)
         sample = {"audio": ("consulta.webm", b"\x1a\x45\xdf\xa3audio-ficticio", "audio/webm")}
         draft = self.client.post("/api/consultas/P01/sintetizar", files=sample).json()["consulta"]
         original = "Teleconsulta agendada para 04/12 às 18h. Renovar receita. Retorno presencial em 09/12 às 08h."
+        self.client.post("/api/consultas/P01/sintetizar", json={"consulta_id": draft["id"], "plano": original}).raise_for_status()
         soap = dict(draft["soap"], plano=original)
         signed = self.client.post("/api/consultas/P01/validar", json={
             "consulta_id": draft["id"], "soap": soap, "codigos_ciap2": ["T90"],

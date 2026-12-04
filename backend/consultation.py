@@ -301,6 +301,9 @@ def sign(path, patient_id, signature):
                 raise HTTPException(409, "A consulta já foi validada com outro conteúdo.")
             return current, False
 
+        if submitted["soap"]["plano"] != current["soap"]["plano"]:
+            raise HTTPException(409, "Revise o plano atual antes de assinar a consulta.")
+
         current.update(
             status="VALIDADO", soap=submitted["soap"], codigos_ciap2=submitted["codigos_ciap2"],
             receita_vence_em=submitted["receita_vence_em"], plano_pos_consulta=None, regua=schedule(signature.receita_vence_em),

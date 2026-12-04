@@ -14,18 +14,25 @@ const fields: [keyof SoapFields, string][] = [
   ['subjetivo', 'S · Subjetivo'], ['objetivo', 'O · Objetivo'], ['avaliacao', 'A · Avaliação'], ['plano', 'P · Plano'],
 ]
 
-function SoapEditor({ patient, initial, onSign }: { patient: Patient; initial: Consultation; onSign: () => Promise<void> }) {
+function SoapEditor({ patient, initial, onReview, onSign }: {
+  patient: Patient
+  initial: Consultation
+  onReview: () => Promise<void>
+  onSign: () => Promise<void>
+}) {
   const [soap, setSoap] = useState(initial.soap)
-  const [signal, setSignal] = useState(initial.semaforo_clinico)
   const [codes, setCodes] = useState(initial.codigos_ciap2.join(', '))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const validation = initial.validacao
   const signed = initial.status === 'VALIDADO'
+  const reviewRequired = !signed && soap.plano !== initial.soap.plano
+  const signal = initial.semaforo_clinico
 
   async function sign(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (busy || signed || reviewRequired) return
     const form = new FormData(event.currentTarget)
     setBusy(true)
     setError('')
@@ -41,14 +48,13 @@ function SoapEditor({ patient, initial, onSign }: { patient: Patient; initial: C
   }
 
   async function revise() {
-    if (!soap.plano?.trim()) return
+    if (busy || !soap.plano?.trim()) return
     setBusy(true)
     setError('')
     setNotice('')
     try {
-      const { consulta } = await revisePlan(patient.id, initial.id, soap.plano)
-      setSoap(current => ({ ...current, plano: consulta.soap.plano }))
-      setSignal(consulta.semaforo_clinico)
+      await revisePlan(patient.id, initial.id, soap.plano)
+      await onReview()
       setNotice('Plano revisado pelo servidor. Confira antes de assinar.')
     } catch (failure) {
       setError(errorMessage(failure))
@@ -64,7 +70,9 @@ function SoapEditor({ patient, initial, onSign }: { patient: Patient; initial: C
       <p>Gravação da consulta</p>
       <audio controls preload="metadata" src={initial.audio_consulta_url} aria-label="Gravação da consulta" />
     </div>}
-    {signal && <Notice tone={{ verde: 'green', amarelo: 'amber', vermelho: 'red' }[signal.cor]}>
+    {reviewRequired ? <Notice tone="amber">
+      <p role="status">Revise o plano atual para atualizar o semáforo e liberar a assinatura.</p>
+    </Notice> : signal && <Notice tone={{ verde: 'green', amarelo: 'amber', vermelho: 'red' }[signal.cor]}>
       <strong>{signal.titulo}</strong><p>{signal.justificativa_ms}</p>
       {signal.sugestao_apoio && <p>{signal.sugestao_apoio}</p>}
     </Notice>}
@@ -83,10 +91,10 @@ function SoapEditor({ patient, initial, onSign }: { patient: Patient; initial: C
         </fieldset>
         <div className="action-stack">
           <button type="button" disabled={busy || !soap.plano?.trim()} onClick={() => void revise()}>Revisar plano</button>
-          <button className="primary" type="submit" disabled={busy}>Confirmar e assinar</button>
+          <button className="primary" type="submit" disabled={busy || reviewRequired}>Confirmar e assinar</button>
         </div>
       </>}
-    {notice && <p role="status">{notice}</p>}
+    {notice && !reviewRequired && <p role="status">{notice}</p>}
     {error && <p role="alert">{error}</p>}
   </form>
 }
@@ -181,7 +189,8 @@ function ConfirmedConsultation({ room, call, patient, resource, onSign }: {
     {room && !current && <JitsiRoom room={room} callId={call.id} open={Boolean(session)} joined={joined}
       admitted={admitted} onOpen={openRoom} onJoined={joinRoom} onClose={closeRoom} />}
     {roomError && <Notice tone="red"><p role="alert">{roomError}</p></Notice>}
-    {current ? <SoapEditor key={current.id} patient={patient} initial={current} onSign={async () => { await resource.retry(); onSign() }} /> :
+    {current ? <SoapEditor key={current.id} patient={patient} initial={current} onReview={resource.retry}
+      onSign={async () => { await resource.retry(); onSign() }} /> :
       resource.data ? <ConsultationAudio patientId={patient.id} withTab={Boolean(room)} joined={joined} ended={ended}
         onRecordingReady={admitGuest} onSkipRecording={admitGuest} onDraft={receiveDraft} /> :
       resource.error ? <Notice tone="red"><span role="alert">{resource.error}</span><button onClick={() => void resource.retry()}>Tentar novamente</button></Notice> :
