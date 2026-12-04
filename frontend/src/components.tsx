@@ -204,9 +204,9 @@ export function ReviewActions({ patient, onApprove }: { patient: Patient; onAppr
 
   return <div className="review-actions">
     <button className="primary" disabled={busy || !eligible} onClick={() => void act(() => approve(patient.id), () => onApprove?.())}><Phone size={16} /> Aprovar e ligar por Wi-Fi</button>
-    <button disabled={busy} onClick={() => setMobileSetup(true)}>Preparar celular</button>
     <button disabled={busy} onClick={() => { setReason(''); setError(''); setMode('reclassificar') }}>Reclassificar prioridade</button>
     <button disabled={busy} onClick={() => { setReason(''); setError(''); setMode('pausar') }}>Pausar / enviar ao ACS</button>
+    <div className="review-demo"><button disabled={busy} onClick={() => setMobileSetup(true)}>Preparar celular</button></div>
     {!eligible && <small className="muted review-hint">Este caso está fora da capacidade atual. Revise a prioridade ou a agenda.</small>}
     {!mode && error && <p className="review-hint" role="alert">{error}</p>}
     {mobileSetup && <Modal title="Preparar o celular para a ligação Wi-Fi" close={() => setMobileSetup(false)}>

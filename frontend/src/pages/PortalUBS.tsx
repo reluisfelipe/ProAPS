@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ArrowRight, Building2, ClipboardList, Download, Eye, EyeOff, FileUp, LockKeyhole } from 'lucide-react'
+import { ArrowRight, Building2, ClipboardList, Eye, EyeOff, FileUp, LockKeyhole } from 'lucide-react'
 import { Brand, LegalBanner } from '../components'
 import { ActionLink, Button } from '../controls'
 import { ThemeToggle } from '../theme'
@@ -85,9 +85,9 @@ export function UnitHome() {
     setBusy(true)
     setUploadError('')
     try {
-      const result = await importTerritorialCsv(file)
+      await importTerritorialCsv(file)
       await refresh()
-      navigate('/painel', { state: { territorialImport: result } })
+      navigate('/painel')
     } catch (err) {
       setUploadError(err instanceof Error ? err.message : 'Falha ao importar o CSV. Tente novamente.')
     } finally {
@@ -97,29 +97,33 @@ export function UnitHome() {
 
   return <div className="portal-home">
     <section className="portal-home-title" aria-labelledby="home-title">
-      <span className="tile-icon"><Building2 size={24} aria-hidden="true" /></span>
-      <div><h1 id="home-title">{unit.nome}</h1><p>{unit.municipio} · Área da equipe</p></div>
+      <h1 id="home-title">{unit.nome}</h1>
+      <p>{unit.municipio} · Área da equipe</p>
     </section>
     <div className="portal-options">
       <section className="surface portal-option" aria-labelledby="upload-title">
-        <span className="tile-icon"><FileUp size={22} aria-hidden="true" /></span>
-        <h2 id="upload-title">Importar planilha CSV</h2>
-        <p>Adicione casos à fila ou atualize os registros com o mesmo ID <span className="demo-text">sintético</span>.</p>
+        <header className="portal-option-heading">
+          <span className="tile-icon"><FileUp size={22} aria-hidden="true" /></span>
+          <div>
+            <h2 id="upload-title">Importar planilha CSV</h2>
+            <p>Adicione casos à fila ou atualize os registros com o mesmo ID <span className="demo-text">sintético</span>.</p>
+          </div>
+        </header>
         <form className="portal-upload" onSubmit={upload} aria-busy={busy}>
-          <label>Planilha de pacientes<input type="file" accept=".csv,text/csv" required disabled={busy} aria-describedby="csv-format" onChange={event => { setFile(event.target.files?.[0] ?? null); setUploadError('') }} /></label>
-          <p id="csv-format">CSV UTF-8, até 256 KB e 500 casos. <span className="demo-text">Envie a extração SUS sintética ou o CSV simples. Para importar vacinação, carregue os pacientes na fila primeiro.</span></p>
+          <label>Planilha de pacientes<input type="file" accept=".csv,text/csv" required disabled={busy} onChange={event => { setFile(event.target.files?.[0] ?? null); setUploadError('') }} /></label>
           <label className="portal-check demo-text"><input type="checkbox" required disabled={busy} /> Confirmo que a planilha contém apenas dados sintéticos.</label>
           {uploadError && <div className="notice red" role="alert"><p>{uploadError}</p></div>}
-          <div className="portal-upload-actions">
-            <Button type="submit" variant="primary" disabled={!file || busy}><FileUp size={16} /> {busy ? 'Importando…' : 'Importar e abrir a fila'}</Button>
-            <a className="portal-template demo-text" href="/api/importacoes/territorial/exemplo" download><Download size={17} /> Baixar CSV de exemplo</a>
-          </div>
+          <Button type="submit" variant="primary" disabled={!file || busy}><FileUp size={16} /> {busy ? 'Importando…' : 'Importar e abrir a fila'}</Button>
         </form>
       </section>
       <section className="surface portal-option portal-queue" aria-labelledby="open-queue-title">
-        <span className="tile-icon"><ClipboardList size={22} aria-hidden="true" /></span>
-        <h2 id="open-queue-title">Fila Territorial</h2>
-        <p>Consulte os casos já importados e acompanhe a busca ativa da unidade.</p>
+        <header className="portal-option-heading">
+          <span className="tile-icon"><ClipboardList size={22} aria-hidden="true" /></span>
+          <div>
+            <h2 id="open-queue-title">Fila Territorial</h2>
+            <p>Consulte os casos já importados e acompanhe a busca ativa da unidade.</p>
+          </div>
+        </header>
         <ActionLink to="/painel">Abrir fila existente <ArrowRight size={17} /></ActionLink>
       </section>
     </div>

@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { ArrowLeft, CalendarClock, ChevronDown, ClipboardList, FileText, LockKeyhole, MapPin, MessageCircle, MessageSquareText, Phone, ShieldCheck, TriangleAlert } from 'lucide-react'
-import { Badge, Bond, Breadcrumb, Empty, FactorList, ImportedDoses, Loading, Notice, ReviewActions, Risk } from '../components'
+import { ArrowLeft, CalendarClock, ChevronDown, ClipboardList, FileText, LockKeyhole, MapPin, MessageCircle, MessageSquareText, Phone, ShieldCheck } from 'lucide-react'
+import { Badge, Bond, Breadcrumb, Empty, FactorList, Loading, Notice, ReviewActions, Risk } from '../components'
 import { ActionLink, Button } from '../controls'
-import { useDashboard } from '../data'
+import { bloodPressureLabel, useDashboard } from '../data'
 import { areaLabel, dateLabel, flowLabels, scoredFactors, slotLabel } from '../model'
 import type { Patient } from '../model'
 import { approve, closeCall, errorMessage, getAftercare, getAudit, getCall, getConsultation, markerTitles, prepareAftercare, scheduled, sendMarker, simulateCall, useWorkflowResource } from '../workflow'
@@ -157,11 +157,53 @@ function Audit({ patient }: { patient: Patient }) {
   </section>
 }
 
+const summaryTabs = [
+  { id: 'contexto', name: 'Contexto do prontuário' },
+  { id: 'estratificacao', name: 'Estratificação auditável' },
+] as const
+
+function PatientSummary({ patient }: { patient: Patient }) {
+  const [tab, setTab] = useState<(typeof summaryTabs)[number]['id']>('contexto')
+  const score = patient.stratification
+  return <aside className="case-aside surface" aria-label="Resumo do prontuário">
+    <div className="tabs summary-tabs" role="tablist" aria-label="Resumo do prontuário" onKeyDown={event => {
+      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+      event.preventDefault()
+      const next = event.key === 'Home' ? 'contexto' : event.key === 'End' ? 'estratificacao' :
+        tab === 'contexto' ? 'estratificacao' : 'contexto'
+      setTab(next)
+      document.getElementById('summary-tab-' + next)?.focus()
+    }}>{summaryTabs.map(({ id, name }) => <button key={id} type="button" role="tab" id={'summary-tab-' + id}
+      aria-controls={'summary-panel-' + id} aria-selected={tab === id} tabIndex={tab === id ? 0 : -1} onClick={() => setTab(id)}>
+      <span>{name}</span>
+    </button>)}</div>
+    <div className="inner-card" role="tabpanel" id="summary-panel-contexto" aria-labelledby="summary-tab-contexto" hidden={tab !== 'contexto'} tabIndex={0}>
+      <p className="aside-address"><MapPin size={15} aria-hidden="true" /> {areaLabel(patient.area)}{patient.distance !== null && ' · ' + patient.distance + ' km da UBS'}</p>
+      <div className="case-care"><h3>{patient.line}</h3><p>{patient.gap}</p></div>
+      {patient.recent.length > 0 && <dl className="recent">{patient.recent.map(([label, value]) => {
+        const elevated = label === bloodPressureLabel && patient.clinicalReview?.codigo === 'PA_ELEVADA_REGISTRADA'
+        return <div key={label}>
+          <dt>{label}</dt><dd>{elevated ? <strong className="clinical-value" title="Pressão arterial elevada registrada">{value}</strong> : value}</dd>
+        </div>
+      })}</dl>}
+    </div>
+    <div className="inner-card" role="tabpanel" id="summary-panel-estratificacao" aria-labelledby="summary-tab-estratificacao" hidden={tab !== 'estratificacao'} tabIndex={0}>
+      <dl className="aside-scores">
+        <div><dt>Risco clínico</dt><dd><Risk patient={patient} /></dd></div>
+        <div><dt>Vínculo</dt><dd><Bond patient={patient} /></dd></div>
+      </dl>
+      <details className="factor-details"><summary>{score ? 'Ver fatores de pontuação' : 'Ver dados de vínculo'}<ChevronDown size={16} aria-hidden="true" /></summary>
+        {score && <FactorList label="Risco clínico" factors={scoredFactors(score.fatores_risco)} />}
+        <FactorList label="Histórico de vínculo" factors={score ? scoredFactors(score.fatores_vinculo) : patient.bondFactors} />
+      </details>
+    </div>
+  </aside>
+}
+
 function Case({ patient }: { patient: Patient }) {
   const callData = useWorkflowResource(patient.id, getCall)
   const call = callData.data?.chamada
   const [tab, setTab] = useState<(typeof tabs)[number]['id']>('contato')
-  const score = patient.stratification
   const signed = patient.status === 'CONDUTA_VALIDADA' || patient.status === 'REGUA_LONGITUDINAL'
   const consultation = useWorkflowResource(scheduled(call) ? patient.id : undefined, getConsultation)
   const validated = signed || consultation.data?.consulta?.status === 'VALIDADO'
@@ -171,13 +213,6 @@ function Case({ patient }: { patient: Patient }) {
       <div className="title-line"><h1>{patient.name}</h1><Badge tone="neutral demo">Paciente sintético</Badge></div>
       <p>{patient.id}{patient.age !== null && ' · ' + patient.age + ' anos'} · {areaLabel(patient.area)}</p>
     </div><Link className="button case-back" to="/painel"><ArrowLeft size={16} aria-hidden="true" /> Voltar à fila</Link></div>
-    {patient.clinicalReview && <section className="notice amber case-alert" aria-label="Revisão clínica prioritária">
-      <TriangleAlert size={20} aria-hidden="true" />
-      <div>
-        <h2>Revisão clínica prioritária</h2>
-        <p>PA registrada <strong>{patient.clinicalReview.pressao} mmHg</strong>. Confira a aferição e o contexto. A equipe da UBS decide a conduta.</p>
-      </div>
-    </section>}
     <div className="case-grid">
       {callData.error && <div className="case-load-error"><Notice tone="red"><span role="alert">{callData.error}</span><button onClick={() => void callData.retry()}>Tentar novamente</button></Notice></div>}
       <div className="case-main surface">
@@ -201,26 +236,7 @@ function Case({ patient }: { patient: Patient }) {
           {id === tab && id === 'auditoria' && <Audit patient={patient} />}
         </div>)}
       </div>
-      <aside className="case-aside" aria-label="Resumo do prontuário">
-        <section className="surface inner-card">
-          <h2>Contexto do prontuário</h2>
-          <p className="aside-address"><MapPin size={15} aria-hidden="true" /> {areaLabel(patient.area)}{patient.distance !== null && ' · ' + patient.distance + ' km da UBS'}</p>
-          <div className="case-care"><h3>{patient.line}</h3><p>{patient.gap}</p></div>
-          {patient.recent.length > 0 && <dl className="recent">{patient.recent.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>}
-          <ImportedDoses doses={patient.vaccines} />
-        </section>
-        <section className="surface inner-card">
-          <h2>Estratificação auditável</h2>
-          <dl className="aside-scores">
-            <div><dt>Risco clínico</dt><dd><Risk patient={patient} /></dd></div>
-            <div><dt>Vínculo</dt><dd><Bond patient={patient} /></dd></div>
-          </dl>
-          <details className="factor-details"><summary>{score ? 'Ver fatores de pontuação' : 'Ver dados de vínculo'}<ChevronDown size={16} aria-hidden="true" /></summary>
-            {score && <FactorList label="Risco clínico" factors={scoredFactors(score.fatores_risco)} />}
-            <FactorList label="Histórico de vínculo" factors={score ? scoredFactors(score.fatores_vinculo) : patient.bondFactors} />
-          </details>
-        </section>
-      </aside>
+      <PatientSummary patient={patient} />
     </div>
   </div>
 }

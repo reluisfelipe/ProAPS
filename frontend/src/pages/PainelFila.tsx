@@ -1,5 +1,5 @@
 import { Fragment, useState } from 'react'
-import { Link, useLocation, useNavigate, useOutletContext } from 'react-router-dom'
+import { Link, useNavigate, useOutletContext } from 'react-router-dom'
 import { ArrowDown, ArrowRight, ChevronDown, CircleHelp, ListFilter, MapPin, Stethoscope } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { Badge, Bond, Empty, FactorList, ImportedDoses, Modal, PageHeading, ReviewActions, Risk } from '../components'
@@ -16,7 +16,6 @@ export default function PainelFila() {
   const areas = [...new Set(patients.map(p => p.area).filter(Boolean))].sort()
   const lines = [...new Set(patients.map(p => p.line))].sort()
   const navigate = useNavigate()
-  const imported = useLocation().state?.territorialImport as { pacientes: number; mapeamento: 'ia' | 'regras' } | undefined
   const hasScenarios = patients.some(p => ['P01', 'P02', 'P03'].includes(p.id))
   const [search, setSearch] = useState('')
   const [area, setArea] = useState('')
@@ -35,9 +34,6 @@ export default function PainelFila() {
     <PageHeading title="Fila Territorial" subtitle={<>Consulte os casos da unidade e organize a busca ativa <span className="demo-text">de demonstração</span>.</>}>
       {hasScenarios && <Button variant="demo" onClick={() => setShowScenarios(true)}><CircleHelp size={17} /> Cenários da demo</Button>}
     </PageHeading>
-    {imported && <div className="notice green" role="status">
-      <p>{imported.pacientes} {imported.pacientes === 1 ? 'paciente processado' : 'pacientes processados'} no CSV. Colunas mapeadas {imported.mapeamento === 'ia' ? 'com auxílio da IA' : 'pelas regras do ProAPS'}.</p>
-    </div>}
     <section className="metrics-grid" aria-label="Indicadores da demonstração">
       {metrics.map(({ title, value, note, icon: Icon, tone, demoNote }) => <div className="metric-card" key={title}>
         <div className="metric-heading"><span className={'metric-icon ' + tone}><Icon size={18} /></span><h2>{title}</h2></div>
@@ -67,7 +63,7 @@ export default function PainelFila() {
                     <ChevronDown size={16} aria-hidden="true" className={expanded ? 'chevron-open' : ''} />
                     <span><strong>{p.name}</strong><small>{p.age !== null && p.age + " anos · "}{p.id}</small></span>
                   </button><small className="location"><MapPin size={13} /> {areaLabel(p.area)}{p.distance !== null && " · " + p.distance + " km"}</small></div></td>
-                  <td data-label="Linha e pendência"><strong>{p.line}</strong><small>{p.gap}</small>{p.vaccines.length > 0 && <small>{p.vaccines.length} pendências vacinais importadas</small>}</td>
+                  <td data-label="Linha e pendência"><strong>{p.line}</strong><small>{p.gap}</small></td>
                   <td data-label="Risco clínico"><Risk patient={p} /></td>
                   <td data-label="Vínculo"><Bond patient={p} /></td>
                   <td data-label="Ação"><ActionLink className="open-button" to={'/paciente/' + p.id}>Abrir ficha <ArrowRight size={15} /></ActionLink>{p.status !== 'ESTRATIFICADO' && <small className="row-status">{flowLabels[p.status]}</small>}</td>

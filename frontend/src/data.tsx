@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import type { BondStatus, FlowStatus, Metric, Patient, Slot, Stratification, VaccineDose } from './model'
 
 export type Unit = { nome: string; municipio: string }
+export const bloodPressureLabel = 'Pressão arterial'
 type Session = { autenticada: boolean; ubs: Unit | null }
 type SourceBond = 'bom' | 'fragil' | 'em_estabilizacao'
 type ReportedPatient = {
@@ -69,7 +70,7 @@ function mapPatient(source: ReportedPatient): Patient {
   const { clinico: c, vinculo: v } = source
   const recent: Metric[] = []
   if (c.hba1c_ultimo !== null) recent.push(['HbA1c', numberFormat.format(c.hba1c_ultimo) + '%'])
-  if (c.pa_ultima) recent.push(['Pressão arterial', c.pa_ultima + ' mmHg'])
+  if (c.pa_ultima) recent.push([bloodPressureLabel, c.pa_ultima + ' mmHg'])
   if (c.ccu_meses_desde_ultimo != null) recent.push(['Último rastreamento de colo do útero', c.ccu_meses_desde_ultimo + ' meses atrás'])
   else if (c.ccu_meses_atraso !== null) recent.push(['Rastreamento de colo do útero', c.ccu_meses_atraso ? c.ccu_meses_atraso + ' meses de atraso' : 'Em dia'])
   if (c.gestante_semanas !== null) recent.push(['Gestação', c.gestante_semanas + ' semanas'])

@@ -23,7 +23,7 @@
 .portal-intro p { color: var(--muted); max-width: 36ch; margin-top: 14px; }
 .portal-auth { padding: clamp(24px, 5vw, 52px); background: var(--canvas); }
 .portal-auth h2 { margin-top: 14px; font-size: clamp(1.5rem, 3vw, 1.9rem); }
-.portal-auth > p, .portal-option > p, .portal-home-title p { margin-top: 6px; color: var(--muted); }
+.portal-auth > p, .portal-option-heading p, .portal-home-title p { margin-top: 6px; color: var(--muted); }
 .portal-auth form { display: grid; gap: 16px; margin-top: 23px; }
 .portal-password { display: grid; gap: 7px; }
 .portal-password > div { position: relative; }
@@ -33,13 +33,12 @@
 .portal-footer { text-align: center; padding: 20px 16px; color: var(--muted); font-size: .8125rem; }
 .portal > header + .portal-login { margin-block: 32px auto; }
 .portal-home { max-width: 1160px; }
-.portal-home-title { display: flex; gap: 14px; align-items: center; margin-bottom: 24px; }
-.portal-home-title .tile-icon { width: 54px; height: 54px; }
+.portal-home-title { margin-bottom: 24px; }
 .portal-options { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 18px; align-items: start; }
 .portal-option { padding: clamp(18px, 3vw, 28px); }
-.portal-option > h2 { margin-top: 14px; }
+.portal-option-heading { display: flex; align-items: flex-start; gap: 12px; }
 .portal-upload { display: grid; gap: 12px; margin-top: 20px; }
-.portal-upload > p { color: var(--muted); font-size: .8125rem; }
+.portal-upload > button { justify-self: start; margin-top: 5px; }
 .portal-upload input[type=file] { border-style: dashed; background: var(--subtle); padding: 12px; cursor: pointer; }
 .portal-upload input::file-selector-button {
   border: 1px solid var(--border); border-radius: 6px; background: var(--canvas);
@@ -47,8 +46,6 @@
 }
 .portal-check { display: flex; align-items: flex-start; gap: 8px; }
 .portal-check input { margin-top: 4px; }
-.portal-upload-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; margin-top: 5px; }
-.portal-template { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; font-size: .8125rem; }
 .portal-queue { background: var(--canvas); }
 .portal-queue > a { margin-top: 20px; }
 .portal-error { margin: 32px auto; width: min(100% - 32px, 600px); }
