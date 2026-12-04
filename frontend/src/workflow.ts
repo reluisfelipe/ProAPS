@@ -9,6 +9,7 @@ export type Call = {
   status_fluxo: FlowStatus
   conversation_id: string | null
   canal?: 'mensageiro'
+  pode_retomar_ligacao?: boolean
   opt_in_lgpd: boolean | null
   recusa_explicita: boolean
   resumo_curto_equipe: string | null
@@ -86,7 +87,8 @@ export function post<T>(path: string, data: object) {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
   })
 }
-export const approve = (id: string) => post(patientPath(id) + '/aprovar', { acao: 'aprovar_ligacao', ...DEMO_PROFESSIONAL })
+export const approve = (id: string, acao: 'aprovar_ligacao' | 'retomar_ligacao' = 'aprovar_ligacao') =>
+  post(patientPath(id) + '/aprovar', { acao, ...DEMO_PROFESSIONAL })
 export const review = (id: string, action: 'pausar' | 'enviar_acs' | 'reclassificar', reason: string, priority?: number) =>
   post(patientPath(id) + '/governanca', {
     acao: action, justificativa: reason, profissional_nome: DEMO_PROFESSIONAL.profissional_nome, nova_prioridade: priority,

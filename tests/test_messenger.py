@@ -1,10 +1,13 @@
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
+import httpx
 from fastapi.testclient import TestClient
 
 from backend.main import create_app
+from backend.providers import AMD_URL, Providers
 from test_live_flow import FakeProviders
 
 
@@ -193,6 +196,107 @@ class MessengerTests(unittest.TestCase):
         self.assertEqual(self.submit(patient, retry, "mensagem", text="Confirmo V99").status_code, 409)
         confirmed = self.answer(patient, retry, "mensagem", text="Confirmo V01")
         self.assertEqual(confirmed["vaga_id"], "V01")
+
+    def retry_phone(self, patient):
+        return self.client.post(f"/api/pacientes/{patient}/aprovar", json={
+            "acao": "retomar_ligacao", "profissional_nome": "Equipe de teste", "profissional_registro": "DEMO-01",
+        })
+
+    def test_natural_messages_and_api_classification_without_sending_consent(self):
+        patient = "P01"
+        calls = []
+
+        def handle_request(request):
+            self.assertEqual(str(request.url), AMD_URL + "/chat/completions")
+            self.assertEqual(request.headers["Authorization"], "Bearer chave-ficticia")
+            body = json.loads(request.content)
+            self.assertEqual(body["model"], "modelo-ficticio")
+            payload = json.loads(body["messages"][-1]["content"])
+            calls.append(payload)
+            self.assertEqual(payload["etapa"], "barreira")
+            self.assertIn("[EMAIL]", payload["mensagem"])
+            self.assertNotIn("equipe@example.com", payload["mensagem"])
+            return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps({
+                "acao": "horario_trabalho", "trecho": "O plantão só termina à noite",
+            })}}]})
+
+        async def classify(prompt, payload):
+            async with httpx.AsyncClient(transport=httpx.MockTransport(handle_request)) as client:
+                provider = Providers(client)
+                provider.amd_key = "chave-ficticia"
+                provider.amd_model = "modelo-ficticio"
+                return await provider.complete(prompt, payload)
+
+        self.providers.complete = classify
+        initial = self.start(patient)
+        greeting = self.answer(patient, initial, "mensagem", text="Olá, boa tarde!")
+        self.assertEqual(greeting["etapa"], "consentimento")
+        consent = self.answer(patient, greeting, "mensagem", text="Sim, pode falar comigo.")
+        self.assertEqual(consent["etapa"], "sinais")
+        safe = self.answer(patient, consent, "mensagem", text="Estou bem.")
+        self.assertEqual(safe["etapa"], "barreira")
+        self.assertEqual(calls, [])
+        offered = self.answer(patient, safe, "mensagem", text="O plantão só termina à noite. Meu e-mail é equipe@example.com.")
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(offered["etapa"], "agendamento")
+        confirmed = self.answer(patient, offered, "mensagem", text="Pode marcar dia 4 às 18h.")
+        self.assertEqual(confirmed["vaga_id"], "V01")
+        logs = self.client.get(f"/api/pacientes/{patient}/auditoria").json()["audit_logs"]
+        self.assertIn("MENSAGEM_CLASSIFICADA", [log["acao"] for log in logs])
+
+    def test_model_can_surface_a_fictional_alarm_but_cannot_skip_safety(self):
+        async def classify(prompt, payload):
+            if payload["etapa"] == "sinais":
+                return {"acao": "sinal_alarme", "trecho": "perdi os movimentos do braço direito"}
+            return {"acao": "confirmar_vaga", "trecho": payload["mensagem"]}
+
+        self.providers.complete = classify
+        patient = "P02"
+        consent = self.answer(patient, self.start(patient), "aceitar")
+        clarified = self.answer(patient, consent, "mensagem", text="Eu não perdi os movimentos do braço direito.")
+        self.assertEqual(clarified["status_fluxo"], "FALLBACK_WHATSAPP")
+        urgent = self.answer(patient, clarified, "mensagem", text="Eu perdi os movimentos do braço direito agora.")
+        self.assertEqual(urgent["status_fluxo"], "URGENCIA_SAMU_UPA")
+        self.assertIsNone(urgent["vaga_id"])
+
+        offered = self.reach_booking("P01", self.start("P01"))
+        undecided = self.answer("P01", offered, "mensagem", text="Ainda estou olhando.")
+        self.assertIsNone(undecided["vaga_id"])
+        self.assertEqual(undecided["etapa"], "agendamento")
+
+    def test_team_can_resume_an_incomplete_contact_and_keep_the_history(self):
+        patient = "P03"
+        start = self.start(patient)
+        consent = self.answer(patient, start, "aceitar")
+        unsure = self.answer(patient, consent, "incompleta")
+        ended = self.answer(patient, unsure, "incompleta")
+        self.assertEqual(ended["status_fluxo"], "ENCAMINHADO_ACS")
+        call = self.client.get(f"/api/pacientes/{patient}/chamada").json()["chamada"]
+        self.assertTrue(call["pode_retomar_ligacao"])
+
+        with self.client.websocket_connect("/ws/demo", headers={"Origin": "http://testserver"}) as socket:
+            result = self.retry_phone(patient)
+            self.assertEqual(result.status_code, 200, result.text)
+            self.assertEqual(result.json()["status_fluxo"], "APROVADO_DISPARO")
+            self.assertEqual(socket.receive_json()["event"], "incoming_call")
+
+        self.assertEqual(self.get(patient)["mensagens"], ended["mensagens"])
+        self.assertEqual(self.submit(patient, ended, "aceitar").status_code, 409)
+        self.client.post(f'/api/chamadas/{ended["chamada_id"]}/simular', json={"acao": "nao_atendeu"}).raise_for_status()
+        reopened = self.get(patient)
+        self.assertEqual(reopened["etapa"], "consentimento")
+        self.assertGreater(reopened["versao"], ended["versao"])
+        self.assertIn("Nova tentativa de contato", reopened["mensagens"][-1]["texto"])
+        self.assertEqual(self.answer(patient, reopened, "mensagem", text="Sim")["etapa"], "sinais")
+
+    def test_fallback_can_return_to_phone_but_opt_out_cannot(self):
+        patient = "P01"
+        fallback = self.start(patient)
+        self.assertTrue(self.client.get(f"/api/pacientes/{patient}/chamada").json()["chamada"]["pode_retomar_ligacao"])
+        self.assertEqual(self.retry_phone(patient).status_code, 200)
+        self.client.post(f'/api/chamadas/{fallback["chamada_id"]}/simular', json={"acao": "nao_atendeu"}).raise_for_status()
+        self.answer(patient, self.get(patient), "recusar")
+        self.assertEqual(self.retry_phone(patient).status_code, 409)
 
     def test_opt_out_closes_automatic_contact_and_keeps_audit(self):
         patient = "P01"

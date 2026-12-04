@@ -5,7 +5,7 @@ import { Badge, Bond, Breadcrumb, Empty, FactorList, ImportedDoses, Loading, Not
 import { useDashboard } from '../data'
 import { areaLabel, dateLabel, flowLabels, scoredFactors, slotLabel } from '../model'
 import type { Patient } from '../model'
-import { closeCall, errorMessage, getAftercare, getAudit, getCall, getConsultation, markerTitles, prepareAftercare, scheduled, sendMarker, simulateCall, useWorkflowResource } from '../workflow'
+import { approve, closeCall, errorMessage, getAftercare, getAudit, getCall, getConsultation, markerTitles, prepareAftercare, scheduled, sendMarker, simulateCall, useWorkflowResource } from '../workflow'
 import type { Call } from '../workflow'
 import ServerConsultation from './ServerConsultation'
 
@@ -54,12 +54,15 @@ function Contact({ patient, call, retry }: { patient: Patient; call?: Call | nul
       <button disabled={busy} onClick={() => void act(() => closeCall(patient.id, call.conversation_id!))}>Tentar analisar novamente</button>
     </div>}
     {call && status === 'FALLBACK_WHATSAPP' && <div className="action-stack">
-        <Link className="button" to={'/whatsapp-paciente?paciente=' + patient.id} target="_blank" rel="noopener"><MessageCircle size={16} /> Abrir mensageiro demo</Link>
+      <Link className="button" to={'/whatsapp-paciente?paciente=' + patient.id} target="_blank" rel="noopener"><MessageCircle size={16} /> Abrir mensageiro demo</Link>
       <button disabled={busy} onClick={() => void act(() => simulateCall(call, 'sem_resposta'))}>Simular sem resposta · Enviar ao ACS</button>
     </div>}
     {status === 'ENCAMINHADO_ACS' && <div className="action-stack">
       <p>{patient.referral?.motivo ?? call?.motivo_roteamento ?? 'Encaminhado à equipe territorial.'}</p>
       <Link className="button" to="/acs">Abrir rota do ACS</Link>
+    </div>}
+    {call?.pode_retomar_ligacao && <div className="action-stack">
+      <button disabled={busy} onClick={() => void act(() => approve(patient.id, 'retomar_ligacao'))}><Phone size={16} /> Retomar ligação</button>
     </div>}
     {(status === 'URGENCIA_SAMU_UPA' || call?.teleconsulta_bloqueada) &&
       <Notice tone="red">Teleconsulta bloqueada neste cenário de urgência. Siga a orientação de encaminhamento do roteiro SAMU / UPA.</Notice>}

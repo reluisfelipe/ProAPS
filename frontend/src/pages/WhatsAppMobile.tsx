@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, MessageCircle } from 'lucide-react'
 import { ClinicIcon, LegalBanner, Loading, Notice } from '../components'
 import { useDashboard } from '../data'
-import { slotLabel } from '../model'
+import { flowLabels, slotLabel } from '../model'
 import type { Step } from '../model'
 import { answerMarker, answerMessenger, answers, errorMessage, getAftercare, getMessenger, markerTitles, useWorkflowResource } from '../workflow'
 import type { MessengerAction } from '../workflow'
@@ -15,9 +15,10 @@ export default function WhatsAppMobile() {
   const { unit, patients, slots, refresh } = useDashboard()
   const requested = params.get('paciente')?.toUpperCase()
   const eligible = patients.filter(p => p.id === requested ||
-    ['FALLBACK_WHATSAPP', 'CONDUTA_VALIDADA', 'REGUA_LONGITUDINAL'].includes(p.status))
+    ['APROVADO_DISPARO', 'EM_LIGACAO_WIFI', 'FALLBACK_WHATSAPP', 'CONDUTA_VALIDADA', 'REGUA_LONGITUDINAL'].includes(p.status))
   const id = requested ?? eligible[0]?.id
   const patient = patients.find(p => p.id === id)
+  const onPhone = patient?.status === 'APROVADO_DISPARO' || patient?.status === 'EM_LIGACAO_WIFI'
   const messenger = useWorkflowResource(patient?.id, getMessenger)
   const aftercare = useWorkflowResource(patient?.id, getAftercare)
   const conversation = messenger.data?.conversa
@@ -80,9 +81,15 @@ export default function WhatsAppMobile() {
         {(messenger.error || aftercare.error) && <button disabled={busy}
           onClick={() => void Promise.all([messenger.retry(), aftercare.retry()])}>Atualizar conversa</button>}
       </Notice>}
+      {onPhone && <Notice><div>
+        <p>{patient.status === 'APROVADO_DISPARO' ? 'A ligação da UBS está pronta para atender.' : 'A ligação da UBS está em andamento.'}</p>
+        <Link className="button" to={'/chamada-paciente?paciente=' + encodeURIComponent(patient.id)}>Abrir discador demo</Link>
+      </div></Notice>}
       {patient && !messenger.data && !messenger.error ? <Loading label="Carregando conversa" /> :
         !conversation && !plan && !markers.length ? <div className="chat-empty">
-          <MessageCircle size={32} /><h1>Aguardando mensagem da UBS</h1><p>As mensagens são enviadas pelo painel da demonstração.</p>
+          <MessageCircle size={32} /><h1>{patient && !onPhone ? flowLabels[patient.status] : 'Mensageiro demo'}</h1>
+          {patient && !onPhone && <Link className="button" to={'/paciente/' + encodeURIComponent(patient.id)}>Abrir ficha do paciente</Link>}
+          {!patient && <p>Abra o mensageiro pela ficha de um caso da demonstração.</p>}
         </div> : <div className="bubbles" aria-label="Conversa da demonstração" role="log">
           {conversation && <>
             <div className="bubble in"><p>{conversation.mensagem_inicial.texto}</p>
