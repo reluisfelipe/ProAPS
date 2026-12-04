@@ -28,6 +28,17 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\iniciar-local.ps1
 
 O SQLite é criado em `data/proaps.db`. Para um ensaio limpo em outro arquivo, defina `PROAPS_DB_PATH` antes de iniciar. Para rodar os testes, execute `python -m unittest discover -s tests -v` com as dependências do projeto ativas.
 
+## Colaboração na Etapa 1
+
+Faça o clone do repositório, crie uma branch a partir de `main` e siga os passos de execução local acima. A estratificação usa regras determinísticas sobre a base sintética do repositório. Para essa etapa, rode o painel e os testes sem criar um arquivo `.env`. O [modelo de configuração](.env.example) lista as variáveis para as etapas com chamadas às APIs.
+
+- [Plano geral do ProAPS](docs/Plano_Desenvolvimento_MVP_ProAPS.md)
+- [Guia da Etapa 1: risco, vínculo e capacidade](docs/plano-etapas/02_Etapa1_Algoritmos_Estratificacao_Risco_e_Vinculo.md)
+- [Divisão em três frentes](docs/plano-etapas/10_Divisao_3_Frentes_Simultaneas.md)
+- [Guias por etapa](docs/plano-etapas/) e [documentos oficiais do concurso](docs/concurso/)
+
+Os guias registram o planejamento. Para conferir o que já roda, use a descrição da Etapa 0 e o contrato inicial deste README.
+
 ## Publicação e serviços
 
 O `Dockerfile` empacota o painel e o servidor. Na VPS, defina `DEMO_USER` e `DEMO_PASSWORD` de 16 caracteres ou mais. O contêiner usa `/state` para o SQLite, que pode ser preservado em um volume Docker. Para o ensaio, o painel está na VPS Oracle com um endereço HTTPS temporário do Cloudflare e acesso por senha. O endereço pode mudar se o túnel for recriado. O arquivo local `demo-access.txt` guarda o endereço testado e o acesso. Compartilhe as credenciais com quem precisa testar a demonstração.
