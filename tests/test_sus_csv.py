@@ -1,0 +1,157 @@
+import csv
+import unittest
+from io import StringIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+from backend.main import create_app
+
+
+HEADERS = [
+    "ID_Registro", "Nome do cidadão", "Nome social (PEC v5.3)", "Data de nascimento", "Idade (PEC)",
+    "Idade (Anos)", "Sexo", "CPF", "CNS", "Telefone celular", "Telefone residencial", "Telefone de contato",
+    "Microárea", "Endereço", "Distância UBS (km)", "Bolsa Família / BPC", "SVI Microárea",
+    "Dificuldade de locomoção", "Grupo-alvo (PEC)", "Status da vacina (PEC)", "Imunobiológico(s) e Dose(s) (PEC)",
+    "Qtd. doses atrasadas (PEC)", "Problemas / CIAP-2 registrados (PEC)", "Última HbA1c (%)",
+    "Última PA aferida (mmHg)", "Idade gestacional (sem)", "Dias pós-parto", "Meses desde último CCU",
+    "Faltas em 12m (no-shows)", "Dias sem consulta APS", "Lead time último agendamento (d)",
+    "Receita contínua vencida", "Dias sem retirada na farmácia", "Passagens UPA (90d)", "Internações hospitalares (12m)",
+]
+ROUTE = "/api/importacoes/territorial"
+CONTENT_TYPE = {"Content-Type": "text/csv"}
+
+
+def record(identifier, name, **fields):
+    return {"ID_Registro": identifier, "Nome do cidadão": name, "CNS": "DEMO-" + identifier, **fields}
+
+
+def export_csv(records, *, delimiter=";", headers=HEADERS):
+    buffer = StringIO(newline="")
+    writer = csv.writer(buffer, delimiter=delimiter)
+    writer.writerow(["PROAPS — EXTRAÇÃO BRUTA SIMULADA DOS SISTEMAS DO SUS (100% SINTÉTICO / EDITAL ITEM 14)"])
+    writer.writerow(["UNIDADE", "UBS Jardim do Pequi (Goiânia-GO)"])
+    writer.writerow(["FONTES BRUTAS", "e-SUS PEC, e-SUS AF/HÓRUS e RNDS"])
+    writer.writerow([])
+    writer.writerow(headers)
+    writer.writerows([[entry.get(header, "") for header in headers] for entry in records])
+    return buffer.getvalue().encode("utf-8-sig")
+
+
+class SusImportTests(unittest.TestCase):
+    def setUp(self):
+        directory = self.enterContext(TemporaryDirectory())
+        self.db_path = Path(directory) / "test.db"
+        self.client = self.enterContext(TestClient(create_app(db_path=self.db_path, credentials=None)))
+        self.assertEqual(self.client.post("/api/login", json={"usuario": "jardimdopequi", "senha": "pequi123"}).status_code, 200)
+
+    def upload(self, records, **options):
+        return self.client.post(ROUTE, content=export_csv(records, **options), headers=CONTENT_TYPE)
+
+    def patients(self):
+        return self.client.get("/api/pacientes").json()["pacientes"]
+
+    def test_raw_sus_normalizes_facts_and_preserves_the_capacity(self):
+        names = ("Alpha", "Beta", "Gama", "Delta", "Epsilon", "Zeta", "Eta", "Teta", "Iota", "Kapa")
+        records = [record(f"P{index + 20:02}", names[index % len(names)]) for index in range(100)]
+        records[0].update({
+            "Idade (Anos)": "49", "Sexo": "Feminino", "Microárea": "04", "Distância UBS (km)": "3,8",
+            "Nome social (PEC v5.3)": "Campo descartado", "Data de nascimento": "01/01/1900",
+            "Endereço": "Endereço fictício a descartar", "Telefone celular": "(62) 99999-0000 [SINTÉTICO]",
+            "Problemas / CIAP-2 registrados (PEC)": "T90, K86, R05",
+            "Última HbA1c (%)": "9,2", "Última PA aferida (mmHg)": "154 / 94",
+            "Meses desde último CCU": "42", "Passagens UPA (90d)": "2",
+            "Dias sem retirada na farmácia": "20", "Faltas em 12m (no-shows)": "2",
+            "Dias sem consulta APS": "1100", "Lead time último agendamento (d)": "58",
+            "Bolsa Família / BPC": "Não", "SVI Microárea": "medio", "Dificuldade de locomoção": "Não",
+            "Idade gestacional (sem)": "28", "Dias pós-parto": "-",
+        })
+        with patch("backend.territorial_csv.infer_headers", side_effect=AssertionError("O formato conhecido não usa IA")):
+            response = self.upload(records)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json(), {"pacientes": 100, "novos": 100, "atualizados": 0, "mapeamento": "regras"})
+        data = self.patients()
+        self.assertEqual(len(data), 100)
+        self.assertEqual(sum(case["estratificacao"]["elegivel_semana_atual"] for case in data), 14)
+        patient = data[0]
+        self.assertEqual((patient["id"], patient["microarea"]), ("DEMO-P20", "04"))
+        self.assertEqual(patient["clinico"]["pa_ultima"], "154/94")
+        self.assertEqual(patient["clinico"]["ccu_meses_desde_ultimo"], 42)
+        self.assertEqual(patient["clinico"]["problemas_ciap2"], ["T90", "K86", "R05"])
+        self.assertEqual(patient["clinico"]["comorbidades_ciap2"], ["T90", "K86"])
+        self.assertEqual(patient["clinico"]["idas_upa_90d"], 2)
+        self.assertIsNone(patient["clinico"]["idas_upa_csap_90d"])
+        self.assertIsNone(patient["clinico"]["pre_natal_atrasado"])
+        self.assertEqual(patient["estratificacao"]["score_clinico"], 75)
+        self.assertEqual(patient["estratificacao"]["score_vinculo"], 85)
+        for private in ("Endereço fictício a descartar", "Campo descartado", "01/01/1900", "99999-0000"):
+            self.assertNotIn(private, str(patient))
+
+    def test_reimport_accepts_reordered_comma_headers_and_preserves_existing_acs_visit(self):
+        patient = record("P03", "Luzia", **{
+            "Sexo": "Feminino", "Idade (Anos)": "49", "Microárea": "04", "Meses desde último CCU": "42",
+        })
+        response = self.upload([patient])
+        self.assertEqual(response.status_code, 200, response.text)
+        governance = self.client.post("/api/pacientes/P03/governanca", json={
+            "acao": "enviar_acs", "justificativa": "Encaminhamento simulado", "profissional_nome": "Profissional fictício",
+        })
+        self.assertEqual(governance.status_code, 200, governance.text)
+        referral = self.patients()[0]["encaminhamento_acs"]
+        visit = {"encaminhamento_id": referral["id"], "paciente_id": "P03", "motivo": referral["motivo"],
+                 "dia": "2026-12-07", "hora": "10:30"}
+        scheduled = self.client.post("/api/acs/visitas", json=visit)
+        self.assertEqual(scheduled.status_code, 200, scheduled.text)
+
+        patient["Microárea"] = "05"
+        patient["Meses desde último CCU"] = ""
+        update = self.upload([patient], delimiter=",", headers=list(reversed(HEADERS)))
+        self.assertEqual(update.status_code, 200, update.text)
+        self.assertEqual(update.json()["novos"], 0)
+        self.assertEqual(len(self.patients()), 1)
+        updated = self.patients()[0]
+        self.assertEqual((updated["microarea"], updated["status_fluxo"]), ("05", "ENCAMINHADO_ACS"))
+        self.assertIsNone(updated["clinico"]["ccu_meses_desde_ultimo"])
+        self.assertEqual(self.client.get("/api/acs/visitas").json()["visitas"], [scheduled.json()["visita"]])
+
+    def test_only_overdue_doses_count_and_legacy_import_stays_independent(self):
+        patient = record("P05", "Pedro", **{
+            "Idade (Anos)": "4", "Status da vacina (PEC)": "Atrasada",
+            "Imunobiológico(s) e Dose(s) (PEC)": "DTP (D2 - Atrasada); Influenza (D - No prazo)",
+            "Qtd. doses atrasadas (PEC)": "1",
+        })
+        self.assertEqual(self.upload([patient]).status_code, 200)
+        child = self.patients()[0]
+        self.assertEqual(child["estratificacao"]["score_clinico"], 20)
+        self.assertEqual(child["clinico"]["vacinas_atrasadas"], ["DTP"])
+        example = self.client.get("/api/importacoes/pec/exemplo").content
+        self.assertEqual(self.client.post("/api/importacoes/pec", content=example, headers=CONTENT_TYPE).status_code, 200)
+        self.assertCountEqual(self.patients()[0]["clinico"]["vacinas_atrasadas"], ["DTP", "SCR", "VIP"])
+        self.assertEqual(len(self.patients()[0]["vacinas_importadas"]), 3)
+
+    def test_invalid_rows_and_duplicates_do_not_write_part_of_the_file(self):
+        good = record("P20", "Alpha")
+        bad_records = [
+            dict(record("P21", "Beta"), CNS="DEMO-P22"),
+            dict(record("P21", "Beta"), CPF="123"),
+            record("P21", "Beta", **{"Telefone celular": "99999-0000"}),
+            record("P21", "Beta", **{"Última PA aferida (mmHg)": "inválida"}),
+            record("P21", "Beta", **{"Qtd. doses atrasadas (PEC)": "2"}),
+            good,
+        ]
+        for bad in bad_records:
+            with self.subTest(fields=list(bad)):
+                response = self.upload([good, bad])
+                self.assertEqual(response.status_code, 422, response.text)
+                self.assertEqual(self.patients(), [])
+
+    def test_hosted_login_accepts_the_declared_sus_profile(self):
+        with patch.dict("os.environ", {"PROAPS_HOSTED": "true", "PROAPS_UBS_USER": "teste", "PROAPS_UBS_PASSWORD": "teste-ubs"}):
+            app = create_app(db_path=self.db_path, credentials=("equipe", "teste-api"))
+        with TestClient(app, base_url="https://testserver") as hosted:
+            self.assertEqual(hosted.post("/api/login", json={"usuario": "teste", "senha": "teste-ubs"}).status_code, 200)
+            response = hosted.post(ROUTE, content=export_csv([record("P20", "Alpha")]), headers=CONTENT_TYPE)
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual(hosted.get("/api/pacientes").json()["pacientes"][0]["id"], "DEMO-P20")

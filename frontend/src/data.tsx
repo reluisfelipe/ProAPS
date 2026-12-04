@@ -21,11 +21,13 @@ type ReportedPatient = {
   vinculo_pos_consulta?: SourceBond | null
   clinico: {
     comorbidades_ciap2: string[]
+    problemas_ciap2?: string[]
     hba1c_ultimo: number | null
     pa_ultima: string | null
     ccu_meses_atraso: number | null
+    ccu_meses_desde_ultimo?: number | null
     gestante_semanas: number | null
-    dias_pos_parto?: number
+    dias_pos_parto?: number | null
     vacinas_atrasadas: string[]
     idas_upa_90d: number | null
     internacao_12m: number | null
@@ -68,9 +70,10 @@ function mapPatient(source: ReportedPatient): Patient {
   const recent: Metric[] = []
   if (c.hba1c_ultimo !== null) recent.push(['HbA1c', numberFormat.format(c.hba1c_ultimo) + '%'])
   if (c.pa_ultima) recent.push(['Pressão arterial', c.pa_ultima + ' mmHg'])
-  if (c.ccu_meses_atraso !== null) recent.push(['Rastreamento de colo do útero', c.ccu_meses_atraso ? c.ccu_meses_atraso + ' meses de atraso' : 'Em dia'])
+  if (c.ccu_meses_desde_ultimo != null) recent.push(['Último rastreamento de colo do útero', c.ccu_meses_desde_ultimo + ' meses atrás'])
+  else if (c.ccu_meses_atraso !== null) recent.push(['Rastreamento de colo do útero', c.ccu_meses_atraso ? c.ccu_meses_atraso + ' meses de atraso' : 'Em dia'])
   if (c.gestante_semanas !== null) recent.push(['Gestação', c.gestante_semanas + ' semanas'])
-  if (c.dias_pos_parto !== undefined) recent.push(['Pós-parto', c.dias_pos_parto + ' dias'])
+  if (c.dias_pos_parto != null) recent.push(['Pós-parto', c.dias_pos_parto + ' dias'])
   if (c.dias_atraso_farmacia && c.dias_atraso_farmacia > 0) recent.push(['Farmácia', c.dias_atraso_farmacia + ' dias de atraso'])
   if (c.receita_vencida) recent.push(['Receita', 'Vencida'])
   if (c.idas_upa_90d && c.idas_upa_90d > 0) recent.push(['Passagens em UPA (90 dias)', String(c.idas_upa_90d)])
@@ -90,7 +93,7 @@ function mapPatient(source: ReportedPatient): Patient {
     bondStatus: source.vinculo_pos_consulta ? bondStatuses[source.vinculo_pos_consulta] : bondStatus,
     bondFactors, recent, vaccines: source.vacinas_importadas,
     status: source.status_fluxo, teamPriority: source.prioridade_equipe, referral: source.encaminhamento_acs,
-    ciap: c.comorbidades_ciap2, stratification: score,
+    ciap: c.problemas_ciap2 ?? c.comorbidades_ciap2, stratification: score,
   }
 }
 

@@ -153,13 +153,17 @@ def load_patients(connection):
                LEFT JOIN fluxo_paciente fl ON fl.paciente_id = p.id ORDER BY p.id"""
         )
     }
+    for patient in patients.values():
+        patient["vacinas_importadas"].extend(patient["clinico"].get("doses_atrasadas_pec", []))
     for patient_id, vaccine, dose in connection.execute(
         "SELECT paciente_id, imunobiologico, dose FROM vacinas_importadas ORDER BY imunobiologico, dose"
     ):
         if patient_id not in patients:
             continue
         patient = patients[patient_id]
-        patient["vacinas_importadas"].append({"imunobiologico": vaccine, "dose": dose})
+        imported_dose = {"imunobiologico": vaccine, "dose": dose}
+        if imported_dose not in patient["vacinas_importadas"]:
+            patient["vacinas_importadas"].append(imported_dose)
         overdue_vaccines = patient["clinico"]["vacinas_atrasadas"]
         if vaccine not in overdue_vaccines:
             overdue_vaccines.append(vaccine)
@@ -309,10 +313,12 @@ def save_territorial_import(path, patients):
                 record = json.loads(previous[0])
                 record["nome"] = patient["nome"]
                 record["primeiro_nome"] = patient["primeiro_nome"]
-                for field in supplied & {"microarea", "linha_cuidado", "pendencia_resumo", "idade", "distancia_ubs_km"}:
-                    record[field] = patient[field]
-                if "status_atual" in supplied:
-                    record["vinculo"]["status_atual"] = patient["vinculo"]["status_atual"]
+                for field_path in supplied:
+                    group, separator, field = field_path.partition(".")
+                    if separator:
+                        record[group][field] = patient[group][field]
+                    else:
+                        record[group] = patient[group]
             else:
                 record = patient
             connection.execute(

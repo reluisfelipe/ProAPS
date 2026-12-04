@@ -38,9 +38,9 @@ Referência comum para o servidor, o painel e o celular durante o hackathon. O a
 | `id`, `nome`, `primeiro_nome`, `sexo`, `microarea`, `linha_cuidado`, `pendencia_resumo` | Texto. Mantenha `microarea` como texto para preservar o zero inicial. |
 | `sintetico`, `idade`, `distancia_ubs_km` | `true`, inteiro em anos e número em quilômetros. |
 | `vulnerabilidade` | `{bolsa_familia_ou_bpc: booleano, area_vulneravel_svi: texto, dificuldade_locomocao: booleano}`. A base contém `medio` e `alto`. |
-| `clinico` | `comorbidades_ciap2` e `vacinas_atrasadas` são listas de texto. `hba1c_ultimo` é número anulável, `pa_ultima` é texto anulável no formato `sistólica/diastólica`. `ccu_meses_atraso` e `gestante_semanas` são inteiros anuláveis. `idas_upa_90d`, `internacao_12m` e `dias_atraso_farmacia` são inteiros. `receita_vencida` é booleano. `dias_pos_parto` é inteiro opcional. |
+| `clinico` | `comorbidades_ciap2` e `vacinas_atrasadas` são listas de texto. `hba1c_ultimo` é número anulável, `pa_ultima` é texto anulável no formato `sistólica/diastólica`. `ccu_meses_atraso`, `ccu_meses_desde_ultimo` (extração SUS) e `gestante_semanas` são inteiros anuláveis. `idas_upa_90d`, `internacao_12m` e `dias_atraso_farmacia` são inteiros. `receita_vencida` é booleano. `dias_pos_parto` é inteiro opcional. |
 | `vinculo` | `ultimo_lead_time_dias` é inteiro anulável. `no_shows_12m` e `dias_sem_consulta_aps` são inteiros. `status_atual` usa `bom`, `em_estabilizacao` ou `fragil`. |
-| `vacinas_importadas` | Lista de objetos `{imunobiologico, dose}`, ambos textos. As vacinas importadas também aparecem em `clinico.vacinas_atrasadas`. |
+| `vacinas_importadas` | Lista de objetos `{imunobiologico, dose}`, ambos textos. Inclui as doses em atraso da extração SUS e as do CSV PEC, sem repetir a mesma dose. As vacinas também aparecem em `clinico.vacinas_atrasadas`. |
 | `estratificacao` | Objeto calculado pela Etapa 1 com os dados disponíveis, incluindo as vacinas importadas. |
 | `status_fluxo`, `prioridade_equipe` | Estado atual do caso, inicialmente `ESTRATIFICADO`, e prioridade manual numérica ou `null`. |
 | `encaminhamento_acs` | Quando encaminhado, objeto `{id, motivo}`. Use o ID como `encaminhamento_id` na agenda do ACS. |
@@ -51,7 +51,7 @@ A lista vem em ordem decrescente de prioridade, com desempate por ID. Quando reg
 
 No bloco de controle clínico, os fatores acumulam até 40 pontos, começando pelo maior peso. O campo `pontos` registra a contribuição efetiva de cada fator. No caso P01, HbA1c contribui com 35 e a pressão com os 5 pontos restantes. O total é 100 de risco, 85 de fragilidade de vínculo e 104 de prioridade, como no JSON v1.
 
-O motor usa somente fatos registrados para aplicar critérios específicos. Na base sintética inicial, os rótulos exatos das pendências de pré-natal e pós-parto funcionam como indicadores retrocompatíveis. Campos opcionais de `clinico` podem registrar essas pendências explicitamente com `pre_natal_atrasado` e `consulta_puerperal_pendente`, o tempo de interrupção com `abandono_saude_mental_dias` e as condições com `doenca_renal_cronica` e `lesao_orgao_alvo`. O intervalo sem consulta por si só entra no vínculo.
+O motor usa somente fatos registrados para aplicar critérios específicos. Na base sintética inicial, os rótulos exatos das pendências de pré-natal e pós-parto funcionam como indicadores retrocompatíveis. Na extração SUS, a idade gestacional e os dias pós-parto só geram pontuação de atraso se a pendência correspondente for registrada. Campos opcionais de `clinico` podem registrar essas pendências explicitamente com `pre_natal_atrasado` e `consulta_puerperal_pendente`, o tempo de interrupção com `abandono_saude_mental_dias` e as condições com `doenca_renal_cronica` e `lesao_orgao_alvo`. O intervalo sem consulta por si só entra no vínculo.
 
 Para o escore, `idas_upa_csap_90d`, quando fornecido, conta apenas as passagens por condições sensíveis à APS. A base sintética inicial usa `idas_upa_90d` para passagens já selecionadas nesse cenário.
 

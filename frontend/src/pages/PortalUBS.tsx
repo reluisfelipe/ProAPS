@@ -126,7 +126,7 @@ export function UnitHome({ unit, onLogout }: { unit: Unit; onLogout: () => Promi
           <p>Adicione casos à fila ou atualize os registros com o mesmo ID sintético.</p>
           <form className="portal-upload" onSubmit={upload} aria-busy={busy}>
             <label>Planilha de pacientes<input type="file" accept=".csv,text/csv" required disabled={busy} aria-describedby="csv-format" onChange={event => { setFile(event.target.files?.[0] ?? null); setUploadError('') }} /></label>
-            <p id="csv-format">CSV UTF-8, até 256 KB. Inclua ID e nome sintéticos. Use IDs iniciados por DEMO-.</p>
+            <p id="csv-format">CSV UTF-8, até 256 KB e 500 casos. Use a extração SUS sintética com seu preâmbulo ou o CSV simples com ID e nome sintéticos.</p>
             <label className="portal-check"><input type="checkbox" required disabled={busy} /> Confirmo que a planilha contém apenas dados sintéticos.</label>
             {uploadError && <div className="notice red" role="alert"><p>{uploadError}</p></div>}
             <div className="portal-upload-actions">

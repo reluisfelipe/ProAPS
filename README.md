@@ -6,9 +6,16 @@ Protótipo de busca ativa em Atenção Primária à Saúde para apresentação. 
 
 Acesse a [página inicial](http://127.0.0.1:8000/) e entre com as credenciais da demonstração. No uso local sem configuração, o usuário padrão é `jardimdopequi`. O portal oferece **Importar planilha CSV** e **Fila Territorial**. Em um banco novo, a fila começa vazia. A atualização de um banco existente preserva os pacientes e as visitas do ACS. Após a importação, o painel abre com os pacientes gravados no SQLite.
 
-O CSV territorial aceita UTF-8, vírgula ou ponto e vírgula, até 256 KB e 500 pacientes. Use uma linha por pessoa, com as colunas `ID sintético` e `Nome sintético`. Os IDs devem começar com `DEMO-`. As colunas opcionais incluem microárea, linha de cuidado, pendência, idade, distância à UBS e vínculo. No portal hospedado, baixe o exemplo e selecione entre os 15 casos já cadastrados. No ambiente local, a equipe pode criar casos fictícios e reimportar o mesmo ID para atualizar campos preenchidos. Mantenha vazios os campos de identificação pessoal e contato.
+O portal aceita arquivos CSV UTF-8, separados por vírgula ou ponto e vírgula, com até 256 KB e 500 pacientes. Use uma linha por pessoa. Os dois formatos disponíveis são:
 
-Para reconhecer cabeçalhos fora dos formatos conhecidos, configure `AMD_API_KEY` e `AMD_MODEL` no ambiente do servidor. O AMD Token Lab recebe somente os nomes de colunas candidatas a mapeamento. O servidor valida e importa as linhas. Com os cabeçalhos do modelo, a importação funciona pelas regras locais, mesmo sem integração externa.
+- **Extração bruta sintética do SUS.** Mantenha o preâmbulo que identifica a extração como 100% sintética e os cabeçalhos do modelo, em qualquer ordem. Use ID de registro como `P01`, CNS fictício correspondente como `DEMO-P01` e CPF em branco. Os telefones podem ficar vazios ou trazer o marcador `[SINTÉTICO]`. O importador descarta o CNS, os telefones, o endereço, a data de nascimento e o nome social. Os campos clínicos, territoriais e de vínculo alimentam os algoritmos pelas regras locais. Esse formato funciona no ambiente local e no portal hospedado.
+- **CSV territorial simples.** Use as colunas `ID sintético` e `Nome sintético` com IDs iniciados por `DEMO-`. Pode incluir microárea, linha de cuidado, pendência, idade, distância à UBS e vínculo. No portal hospedado, esse formato continua limitado aos casos do CSV de exemplo. No ambiente local, pode carregar casos fictícios adicionais.
+
+Reimporte um ID para atualizar seu registro. Na extração SUS, uma célula vazia em um campo clínico representa informação ausente. Uma linha inválida impede a gravação do arquivo inteiro e a interface indica o problema. O sistema mantém os vínculos dos casos já importados, inclusive encaminhamentos, vagas e visitas do ACS.
+
+Na extração SUS, a indicação de atraso vacinal usa as doses discriminadas como atrasadas. A contagem geral de passagens na UPA fica visível na ficha. Para pontuar passagens sensíveis à APS, informe separadamente a coluna opcional `Passagens UPA por CSAP (90d)`. O sistema conserva todos os CIAP-2 registrados. Para o fator de comorbidade, usa `Comorbidades crônicas (CIAP-2)` quando disponível ou o conjunto de códigos crônicos reconhecidos no cenário (K86, R95, R96, T89 e T90). Idade gestacional e dias pós-parto não informam por si só se há consulta em atraso.
+
+Para reconhecer cabeçalhos alternativos do CSV simples no ambiente local, configure `AMD_API_KEY` e `AMD_MODEL` no ambiente do servidor. O AMD Token Lab recebe somente os nomes de colunas candidatas a mapeamento. O servidor valida e importa as linhas. Com os cabeçalhos do modelo, a importação funciona pelas regras locais, mesmo sem integração externa.
 
 ## O que a Etapa 0 entrega
 
@@ -26,7 +33,7 @@ Na rota do ACS, use **Agendar visita** e informe a data e o horário de Goiânia
 
 Abra **Discador demo** no rodapé ou em `/chamada-paciente` no celular, entre na mesma UBS e toque em **Ativar toque do celular**. Use a mesma origem HTTPS nos dois dispositivos para permitir o microfone. A aprovação dispara um evento em `/ws/demo`; o discador confirma a chamada pela API e recupera chamadas pendentes ao recarregar. Apenas o celular que atende abre a sessão de voz. A aprovação, as reservas, o SOAP e a auditoria são gravados no servidor. **Reset Demo** limpa o ensaio e mantém as visitas do ACS e os dados importados.
 
-A fila já recebe da API os escores, os fatores e a prioridade do contrato v1. O painel de ACS organiza a rota pela microárea disponível na base sintética.
+A fila recebe da API os escores, os fatores e a prioridade do contrato v1. O painel de ACS organiza a rota pela microárea. Ao importar mais casos que as vagas disponíveis, só os primeiros na ordem de prioridade ficam elegíveis para aprovação. Para encenar João, Sebastiana e Luzia com a fila maior, a equipe pode reclassificar a prioridade quando necessário.
 
 O fluxo usa voz WebRTC da ElevenLabs e sínteses da AMD. Para exercitar esses serviços, configure o agente e as chaves no ambiente do servidor. O gravador da consulta captura o microfone deste dispositivo. Para usar uma gravação do ensaio completo, anexe o áudio sintético. O [contrato v1](docs/contrato-api-v1.md) descreve as rotas e os eventos.
 

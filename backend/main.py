@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StringConstraints
 
-from . import consultation, contact, database, live_call, risk_engine, synthetic_csv, territorial_csv, ubs_auth
+from . import consultation, contact, database, live_call, risk_engine, sus_csv, synthetic_csv, territorial_csv, ubs_auth
 from .providers import ProviderError, Providers
 from .settings import CSV_EXAMPLE, DATA_DIR, FRONTEND_DIR, demo_credentials, hosted_demo
 
@@ -45,7 +45,11 @@ def import_territorial(path, payload, *, hosted):
         rows = synthetic_csv.parse(payload)
         result = database.save_import(path, rows)
         return {"pacientes": result["pacientes"], "doses": result["novas_doses"], "mapeamento": "regras"}
-    patients, method = territorial_csv.parse(payload, database.demo_seed()["pacientes"], hosted=hosted)
+    seed = database.demo_seed()["pacientes"]
+    if sus_csv.matches(payload):
+        patients, method = sus_csv.parse(payload, seed), "regras"
+    else:
+        patients, method = territorial_csv.parse(payload, seed, hosted=hosted)
     return dict(database.save_territorial_import(path, patients), mapeamento=method)
 
 

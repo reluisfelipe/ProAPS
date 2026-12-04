@@ -40,7 +40,7 @@ def fatores_controle(paciente):
         elif sistolica >= 140 or diastolica >= 90:
             fatores.append(fator(f"PA {pressao} mmHg", 15, "MS CAB 37"))
 
-    ccu = clinico.get("ccu_meses_atraso") or 0
+    ccu = clinico.get("ccu_meses_desde_ultimo", clinico.get("ccu_meses_atraso")) or 0
     if ccu > 36 and paciente.get("sexo") == "F" and idade is not None and 25 <= idade <= 64:
         fatores.append(fator(f"Rastreamento do colo do útero pendente ({ccu} meses)", 25, "Guia da Etapa 1"))
 
