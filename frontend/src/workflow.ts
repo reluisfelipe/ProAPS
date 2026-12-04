@@ -23,7 +23,7 @@ export type Call = {
 }
 export type MessengerAction = 'aceitar' | 'recusar' | 'sinal_alarme' | 'sem_sinal_alarme' | 'incompleta' | 'sem_resposta'
   | 'horario_trabalho' | 'falta_tempo' | 'transporte' | 'efeito_colateral' | 'falta_insumo' | 'duvida_uso' | 'nenhuma'
-  | 'confirmar_vaga' | 'sem_vaga' | 'nao_posso_agendar' | 'mensagem'
+  | 'pedir_horarios' | 'confirmar_vaga' | 'sem_vaga' | 'nao_posso_agendar' | 'mensagem'
 export type MessengerConversation = {
   chamada_id: string
   status_fluxo: FlowStatus
