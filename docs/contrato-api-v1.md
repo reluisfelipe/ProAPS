@@ -23,7 +23,7 @@ Referência comum para o servidor, o painel e o celular durante o hackathon. O a
 | --- | --- |
 | `GET /api/health` | `{status, modo}`, com os valores `ok` e `sintetico`. |
 | `GET /api/pacientes` | `{ubs, pacientes[]}`, com `ubs = {nome, municipio, sintetico}`. |
-| `GET /api/vagas` | `{vagas[]}`. |
+| `GET /api/vagas` | `{vagas[]}`. A agenda inclui `ocupada` e `paciente_id`, que é nulo para um horário disponível. |
 | `GET /api/acs/visitas` | `{visitas[]}` com as visitas persistidas. |
 | `POST /api/acs/visitas` | Recebe `{encaminhamento_id, paciente_id, motivo, dia, hora}` e retorna `{visita}`. |
 | `POST /api/acs/visitas/{visit_id}/realizar` | Marca a visita como realizada e retorna `{visita}`. |

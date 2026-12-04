@@ -353,8 +353,9 @@ mark.alarm-mark { color: var(--red); background: var(--red-bg); }
 
 .agenda { margin-top: 14px; padding: 12px 18px; }
 .agenda ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 285px), 1fr)); gap: 7px 14px; list-style: none; padding: 8px 0 0; }
-.agenda li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 7px 0; border-top: 1px solid var(--border); font-size: .8125rem; }
+.agenda li { display: flex; flex-wrap: wrap; align-content: flex-start; align-items: center; gap: 6px 10px; padding: 7px 0; border-top: 1px solid var(--border); font-size: .8125rem; }
 .agenda time { font-weight: 620; }
+.agenda-patient { flex-basis: 100%; overflow-wrap: anywhere; }
 .acs-filters { grid-template-columns: minmax(100px, 160px) minmax(0, 300px); }
 .acs-route-head { flex-wrap: wrap; }
 .acs-print-button { min-height: 44px; }
@@ -465,8 +466,9 @@ mark.alarm-mark { color: var(--red); background: var(--red-bg); }
 @media (max-width: 595px) {
   .legal { font-size: .64rem; }
   .unit { display: none; }
-  .main-nav { justify-self: stretch; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
-  .main-nav a { justify-content: center; gap: 5px; padding: 5px 2px; font-size: .78rem; line-height: 1.2; white-space: normal; }
+  .main-nav { justify-self: stretch; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
+  .main-nav a { min-height: 44px; justify-content: center; gap: 5px; padding: 5px 2px; font-size: .78rem; line-height: 1.2; white-space: normal; }
+  .main-nav a svg { flex-shrink: 0; }
   .shell-content { padding-block: 19px 12px; }
   .shell-content, .shell-footer, .header-inner { padding-inline: 12px; }
   .page-heading { align-items: flex-start; flex-direction: column; margin-bottom: 14px; }
@@ -503,6 +505,10 @@ mark.alarm-mark { color: var(--red); background: var(--red-bg); }
   .consultation-step .action-stack > :is(button, a) { padding-inline: 9px; }
   .consultation-upload .button { min-height: 44px; }
   .action-stack > :is(button, a), .review-actions button { min-height: 44px; }
+}
+
+@media (max-width: 420px) {
+  .main-nav a { flex-direction: column; text-align: center; }
 }
 
 @media (max-width: 360px) {

@@ -229,6 +229,9 @@ class LiveFlowTests(unittest.TestCase):
         with patch("backend.consultation.local_date", return_value=date(2026, 12, 4)):
             renewal = self.client.post("/api/longitudinal/P01/resposta", json={"marco": "D-5", "resposta": "quero_renovar"})
         self.assertEqual(renewal.json()["marco"]["vaga_id"], "V06")
+        renewal_slot = next(slot for slot in self.client.get("/api/vagas").json()["vagas"] if slot["id"] == "V06")
+        self.assertTrue(renewal_slot["ocupada"])
+        self.assertEqual(renewal_slot["paciente_id"], "P01")
         self.assertEqual(self.client.post("/api/demo/reset", json={"confirmar": True}).status_code, 200)
         self.assertIsNone(self.call())
         self.assertIsNone(self.client.get("/api/consultas/P01/soap").json()["consulta"])

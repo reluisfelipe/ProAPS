@@ -12,6 +12,7 @@ import { ActionLink, Button, DownloadLink } from './controls'
 const navigation = [
   { path: '/inicio', label: 'Início', icon: House },
   { path: '/painel', label: 'Fila Territorial', icon: ClipboardList },
+  { path: '/agenda', label: 'Agenda da UBS', icon: CalendarDays },
   { path: '/acs', label: 'Busca Ativa ACS', icon: MapPinned },
 ]
 
@@ -22,7 +23,7 @@ export function LegalBanner({ compact = false }: { compact?: boolean }) {
 }
 
 export function Brand() {
-  return <Link className="brand" to="/"><span className="brand-mark"><Activity size={23} strokeWidth={2.25} aria-hidden="true" /></span><span>Pro<span className="brand-accent">APS</span><small>Atenção Primária à Saúde</small></span></Link>
+  return <Link className="brand" to="/"><span className="brand-mark"><Activity size={23} strokeWidth={2.25} aria-hidden="true" /></span><span className="brand-wordmark">Pro<span className="brand-accent">APS</span><small>Atenção Primária à Saúde</small></span></Link>
 }
 
 export function Modal({ title, close, children, className }: { title: string; close: () => void; children: ReactNode; className?: string }) {
@@ -108,7 +109,7 @@ export function Shell({ onLogout }: { onLogout: () => Promise<void> }) {
         </header>
       </div>
       <div className="shell-workspace">
-        <main id="conteudo" className="shell-content" tabIndex={-1}><Outlet context={{ metrics, available }} /></main>
+        <main id="conteudo" className="shell-content" tabIndex={-1}><Outlet context={{ metrics }} /></main>
         <footer className="shell-footer demo-text">
           <span>ProAPS · Ambiente de demonstração</span>
           <nav aria-label="Simuladores do paciente">

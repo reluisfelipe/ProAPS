@@ -2,7 +2,14 @@ export const MAX_PRIORITY = 110
 
 export type Metric = [label: string, value: string]
 export type BondStatus = 'Frágil' | 'Em estabilização' | 'Bom vínculo' | 'Não informado'
-export type Slot = { id: string; dia: string; hora: string; modalidade: 'teleconsulta' | 'presencial'; ocupada?: boolean }
+export type Slot = {
+  id: string
+  dia: string
+  hora: string
+  modalidade: 'teleconsulta' | 'presencial'
+  ocupada?: boolean
+  paciente_id?: string | null
+}
 export type VaccineDose = { imunobiologico: string; dose: string }
 type ScoredFactor = { fator: string; pontos: number; fonte: string }
 export type Stratification = {

@@ -5,14 +5,14 @@ import type { LucideIcon } from 'lucide-react'
 import { Badge, Bond, Empty, FactorList, ImportedDoses, Modal, PageHeading, ReviewActions, Risk } from '../components'
 import { ActionLink, Button, SearchField } from '../controls'
 import { useDashboard } from '../data'
-import { areaLabel, canonical, flowLabels, scoredFactors, slotDate } from '../model'
-import type { Slot } from '../model'
+import { areaLabel, canonical, flowLabels, scoredFactors } from '../model'
+import { AgendaHorarios } from './AgendaUBS'
 
 const bounds = ['Frágil', 'Em estabilização', 'Bom vínculo']
-type Dashboard = { available: Slot[]; metrics: { title: string; value: number; note: string; icon: LucideIcon; tone: string; demoNote: boolean }[] }
+type Dashboard = { metrics: { title: string; value: number; note: string; icon: LucideIcon; tone: string; demoNote: boolean }[] }
 
 export default function PainelFila() {
-  const { metrics, available } = useOutletContext<Dashboard>()
+  const { metrics } = useOutletContext<Dashboard>()
   const { patients, slots } = useDashboard()
   const areas = [...new Set(patients.map(p => p.area).filter(Boolean))].sort()
   const lines = [...new Set(patients.map(p => p.line))].sort()
@@ -25,7 +25,6 @@ export default function PainelFila() {
   const [bond, setBond] = useState('')
   const [open, setOpen] = useState('')
   const [showScenarios, setShowScenarios] = useState(false)
-  const openIds = new Set(available.map(slot => slot.id))
   const hasScore = patients.some(p => p.stratification)
   const filtered = patients.filter(p =>
     (!area || p.area === area) && (!line || p.line === line) &&
@@ -97,11 +96,7 @@ export default function PainelFila() {
     </section>
     <details className="surface agenda">
       <summary>Agenda de demonstração · {slots.length} horários</summary>
-      <ul aria-label="Horários da agenda">{slots.map(slot => <li key={slot.id}>
-        <time dateTime={slot.dia + 'T' + slot.hora}>{slotDate(slot)} · {slot.hora}</time>
-        <span>{slot.modalidade === 'teleconsulta' ? 'Teleconsulta' : 'Presencial'}</span>
-        <Badge tone={openIds.has(slot.id) ? 'green' : 'neutral demo'}>{openIds.has(slot.id) ? 'Disponível' : 'Reservada na demonstração'}</Badge>
-      </li>)}</ul>
+      <AgendaHorarios />
     </details>
     {showScenarios && <Modal title="Cenários da demonstração" className="demo-dialog" close={() => setShowScenarios(false)}>
       <div className="scenario-list">

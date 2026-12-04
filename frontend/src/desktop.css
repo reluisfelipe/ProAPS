@@ -101,6 +101,10 @@
   :is(.app-shell, .portal) .brand { gap: var(--space-3); font-size: 21px; letter-spacing: var(--tracking-display); }
   :is(.app-shell, .portal) .brand small { font-size: var(--type-micro); font-weight: var(--weight-meta); }
   :is(.app-shell, .portal) .brand-mark { width: 40px; height: 40px; border-radius: var(--radius-control); }
+  .app-shell .header-identity .brand { max-width: 100%; }
+  .app-shell .header-identity .brand-mark { flex: none; }
+  .app-shell .header-identity .brand-wordmark { min-width: 0; }
+  .app-shell .header-identity .brand small { white-space: normal; overflow-wrap: anywhere; }
   .app-shell .unit { padding: 0; border: 0; color: var(--text); line-height: 1.4; }
   .app-shell .unit small { font-size: var(--type-micro); font-weight: var(--weight-meta); }
   .app-shell .header-actions { margin-top: auto; padding: var(--space-4) var(--space-2) 0; border-top: 1px solid var(--border); }
@@ -131,6 +135,7 @@
   .app-shell .main-nav:has(.active)::before { opacity: 1; }
   .app-shell .main-nav:has(.active:nth-child(2)) { --nav-index: 1; }
   .app-shell .main-nav:has(.active:nth-child(3)) { --nav-index: 2; }
+  .app-shell .main-nav:has(.active:nth-child(4)) { --nav-index: 3; }
   .app-shell .main-nav a { gap: var(--space-3); padding: 0 var(--space-3); border: 0; border-radius: var(--radius-control); }
   .app-shell .main-nav a:hover:not(.active) { background: var(--surface-2); }
 

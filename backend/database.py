@@ -241,18 +241,21 @@ def load_patients(connection):
     return list(patients.values())
 
 
-def list_slots(path):
+def list_slots(path, *, include_patient=False):
     with connect(path) as connection:
-        return load_slots(connection)
+        return load_slots(connection, include_patient=include_patient)
 
 
-def load_slots(connection):
+def load_slots(connection, *, include_patient=False):
     return [
-        dict(json.loads(record), ocupada=bool(reserved))
-        for record, reserved in connection.execute(
-            """SELECT dados, reservas.vaga_id IS NOT NULL OR reservas_renovacao.vaga_id IS NOT NULL
+        dict(json.loads(record), ocupada=patient_id is not None,
+             **({"paciente_id": patient_id} if include_patient else {}))
+        for record, patient_id in connection.execute(
+            """SELECT vagas.dados, COALESCE(reservas.paciente_id, consultas.paciente_id)
                FROM vagas LEFT JOIN reservas ON reservas.vaga_id = vagas.id
-               LEFT JOIN reservas_renovacao ON reservas_renovacao.vaga_id = vagas.id ORDER BY id"""
+               LEFT JOIN reservas_renovacao ON reservas_renovacao.vaga_id = vagas.id
+               LEFT JOIN consultas ON consultas.id = reservas_renovacao.consulta_id
+               ORDER BY vagas.id"""
         )
     ]
 

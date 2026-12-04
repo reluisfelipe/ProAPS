@@ -158,7 +158,7 @@ def create_app(*, db_path=None, credentials=READ_CREDENTIALS, providers=None):
 
     @app.get("/api/vagas")
     def slots():
-        return {"vagas": database.list_slots(path)}
+        return {"vagas": database.list_slots(path, include_patient=True)}
 
     @app.get("/api/acs/visitas")
     def acs_visits():
@@ -444,6 +444,7 @@ def create_app(*, db_path=None, credentials=READ_CREDENTIALS, providers=None):
     @app.get("/login")
     @app.get("/inicio")
     @app.get("/painel")
+    @app.get("/agenda")
     @app.get("/acs")
     @app.get("/chamada-paciente")
     @app.get("/whatsapp-paciente")

@@ -161,7 +161,11 @@ class MessengerTests(unittest.TestCase):
         slot = explained["vagas"][0]["id"]
         confirmed = self.answer(patient, explained, "confirmar_vaga", slot)
         self.assertEqual(confirmed["vaga_id"], slot)
-        self.assertEqual(sum(v["ocupada"] for v in self.client.get("/api/vagas").json()["vagas"]), 1)
+        with TestClient(create_app(db_path=self.path, credentials=None)) as reopened:
+            self.login(reopened)
+            booked = [v for v in reopened.get("/api/vagas").json()["vagas"] if v["ocupada"]]
+            self.assertEqual([(v["id"], v["paciente_id"]) for v in booked], [(slot, patient)])
+            self.assertEqual(reopened.get(f"/api/pacientes/{patient}/chamada").json()["chamada"]["vaga_id"], slot)
 
     def test_consultation_intent_from_model_and_quick_reply_use_the_same_agenda(self):
         async def complete(_, payload):
