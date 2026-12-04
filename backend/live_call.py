@@ -7,7 +7,7 @@ from typing import Annotated, Literal
 from fastapi import HTTPException
 from pydantic import BaseModel, Field, StrictBool, StringConstraints, ValidationError
 
-from . import contact, database, safety_router
+from . import contact, database, safety_router, sus_csv
 from .pii_sanitizer import sanitize
 from .providers import ProviderError
 
@@ -62,7 +62,14 @@ def token_context(path, request):
         if call_id != request.chamada_id or status not in {contact.APPROVED, IN_CALL}:
             raise HTTPException(409, "A chamada não está autorizada para este caso.")
         (data,) = connection.execute("SELECT dados FROM pacientes WHERE id = ?", (request.paciente_id,)).fetchone()
-        return status, json.loads(data), [slot for slot in database.load_slots(connection) if not slot["ocupada"]]
+        patient = json.loads(data)
+        vaccines = patient["clinico"].setdefault("vacinas_atrasadas", [])
+        for (vaccine,) in connection.execute(
+            "SELECT DISTINCT imunobiologico FROM vacinas_importadas WHERE paciente_id = ?", (request.paciente_id,)
+        ):
+            if vaccine not in vaccines:
+                vaccines.append(vaccine)
+        return status, patient, [slot for slot in database.load_slots(connection) if not slot["ocupada"]]
 
 
 def dynamic_variables(ubs, patient, slots):
@@ -73,9 +80,19 @@ def dynamic_variables(ubs, patient, slots):
         ]
         return ", ".join(options[:3]) or "Sem vagas disponíveis"
 
+    clinical = patient["clinico"]
+    items = [part.strip() for part in patient["pendencia_resumo"].split(";") if part.strip()]
+    items.extend(sus_csv.registered_gaps(patient, clinical))
+    if clinical.get("pre_natal_atrasado"):
+        items.append("Retorno de pré-natal pendente")
+    if clinical.get("consulta_puerperal_pendente"):
+        items.append("Retorno pós-parto pendente")
+    pending = {}
+    for item in items:
+        pending.setdefault(safety_router.canonical(item), item)
     return {
         "primeiro_nome": patient["primeiro_nome"], "nome_ubs": ubs["nome"],
-        "pendencias_pos_consentimento": patient["pendencia_resumo"],
+        "pendencias_pos_consentimento": "; ".join(pending.values()),
         "vagas_tele": describe("teleconsulta"), "vagas_presencial": describe("presencial"),
     }
 

@@ -116,6 +116,20 @@ def delayed_doses(row):
     return doses
 
 
+def registered_gaps(patient, clinical):
+    gaps = []
+    if clinical.get("vacinas_atrasadas") or clinical.get("doses_atrasadas_pec"):
+        gaps.append("Vacinação com doses em atraso")
+    ccu = clinical.get("ccu_meses_desde_ultimo", clinical.get("ccu_meses_atraso"))
+    if ccu and ccu > 36 and patient["sexo"] == "F" and 25 <= (patient["idade"] or 0) <= 64:
+        gaps.append("Rastreamento de colo do útero a revisar")
+    if clinical.get("receita_vencida"):
+        gaps.append("Receita contínua vencida")
+    if clinical.get("dias_atraso_farmacia"):
+        gaps.append(f'Farmácia: {clinical["dias_atraso_farmacia"]} dias sem retirada')
+    return gaps
+
+
 def normalize(row, seed):
     identifier = row["id"].upper()
     if not RAW_ID.fullmatch(identifier) or row["cns"].upper() != "DEMO-" + identifier:
@@ -171,16 +185,7 @@ def normalize(row, seed):
         "dificuldade_locomocao": select(row["dificuldade_locomocao"], "dificuldade_locomocao", BOOL),
     }
     bond = {name: integer(row[name], COLUMNS[name], 36500) for name in ("no_shows_12m", "dias_sem_consulta_aps", "ultimo_lead_time_dias")}
-    gaps = []
-    if doses:
-        gaps.append("Vacinação com doses em atraso")
-    ccu = clinical["ccu_meses_desde_ultimo"]
-    if ccu and ccu > 36 and patient["sexo"] == "F" and 25 <= (patient["idade"] or 0) <= 64:
-        gaps.append("Rastreamento de colo do útero a revisar")
-    if clinical["receita_vencida"]:
-        gaps.append("Receita contínua vencida")
-    if clinical["dias_atraso_farmacia"]:
-        gaps.append(f'Farmácia: {clinical["dias_atraso_farmacia"]} dias sem retirada')
+    gaps = registered_gaps(patient, clinical)
     patient["pendencia_resumo"] = row.get("pendencia_resumo") or "; ".join(gaps) or "Revisar acompanhamento com a equipe"
 
     supplied = {"idade", "sexo", "microarea", "distancia_ubs_km", "linha_cuidado", "pendencia_resumo"}

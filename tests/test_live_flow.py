@@ -93,6 +93,18 @@ class LiveFlowTests(unittest.TestCase):
         self.assertEqual(self.close_call().status_code, 200)
         self.assertEqual(sum(vaga.get("ocupada", False) for vaga in self.client.get("/api/vagas").json()["vagas"]), 1)
 
+    def test_voice_receives_structured_gaps_alongside_summary_from_demo_csv(self):
+        csv_path = Path(__file__).resolve().parents[1] / "data" / "extracao_sus_100_ubs_jardim_do_pequi_ensaio.csv"
+        imported = self.client.post("/api/importacoes/territorial", content=csv_path.read_bytes(),
+                                    headers={"Content-Type": "text/csv"})
+        self.assertEqual(imported.status_code, 200, imported.text)
+        token = self.token()
+        self.assertEqual(token.status_code, 200, token.text)
+        pending = token.json()["dynamic_variables"]["pendencias_pos_consentimento"]
+        self.assertIn("revisar retirada de medicamento", pending)
+        self.assertIn("Receita contínua vencida", pending)
+        self.assertIn("Farmácia: 20 dias sem retirada", pending)
+
     def test_resumes_interrupted_processing_on_restart(self):
         self.assertEqual(self.token().status_code, 200)
         with patch("backend.live_call.process", return_value=None):
@@ -200,8 +212,10 @@ class LiveFlowTests(unittest.TestCase):
             lines = [
                 ("agent", "Falo com João, do nosso caso fictício?"),
                 ("user", "Sim, sou o João."),
+                ("agent", "Seus dados são protegidos pela Lei Geral de Proteção de Dados, a LGPD. "
+                          "Você autoriza que eu fale sobre seu acompanhamento nesta demonstração?"),
                 ("user", "Sim, autorizo você a falar sobre meu acompanhamento."),
-                ("agent", "Pode ser dia 4 às 18h, vaga V01?"),
+                ("agent", "Posso marcar para o dia 4 às 18h?"),
                 ("user", "Sim, pode marcar."),
             ]
             return {"status": "done", "transcript": [
