@@ -25,9 +25,15 @@ A demonstração mantém 14 horários fictícios. Abra **Opções da demonstraç
 
 A [fila territorial](http://127.0.0.1:8000/painel) consulta pacientes, vagas e doses importadas pela API da mesma origem. O rodapé oferece o download e a importação do CSV de vacinação em **Opções da demonstração**. A agenda da demonstração fica abaixo da fila. A ficha do paciente também exibe as doses registradas.
 
-- **João · P01** · aprove o contato no computador. No discador, atenda e confirme o consentimento no diálogo com o agente, combine uma vaga que o agente tenha oferecido e desligue. Abra a sala Jitsi da vaga confirmada. Grave o microfone da demonstração ou anexe um áudio sintético, revise o SOAP, assine e simule o retorno **D+2** no mensageiro.
-- **Sebastiana · P02** · atenda e use a fala de alerta do roteiro fictício. Ao encerrar, a ficha deve mostrar a urgência e bloquear a teleconsulta.
-- **Luzia · P03** · simule falta de resposta à ligação e à mensagem. Abra a rota da microárea 04, escolha uma data e um horário e registre a realização da visita.
+Para o teste de ponta a ponta do [Ebook, página 6](docs/concurso/Ebook%20IA%20Med%20Challenge%202026.pdf#page=6), importe a [extração SUS com 100 casos sintéticos](data/extracao_sus_100_ubs_jardim_do_pequi_ensaio.csv) pelo portal. Use um banco de ensaio vazio para verificar 100 pacientes e 14 elegíveis. Busque a ficha pelo ID sintético.
+
+| Cenário | O que simular | Resultado esperado |
+| --- | --- | --- |
+| **Típico · João (P01)** | Atenda, confirme a identidade, autorize a conversa e aceite uma vaga oferecida pelo agente. Na consulta, envie áudio e revise o SOAP. | A vaga abre a sala Jitsi. A assinatura humana libera a régua. No mensageiro, confirme a retirada no D+2. |
+| **Incompleto · Luzia (P03)** | Confira as lacunas de pressão, tempo de espera e dificuldade de locomoção. Simule **Não atendeu** no discador e **Sem resposta** no mensageiro. | Os dados ausentes permanecem sem registro. O contato segue para o ACS da microárea 04, sem reserva automática. A equipe agenda e registra a visita. |
+| **Alerta · Sebastiana (P02)** | Confira o alerta de revisão da pressão histórica. No diálogo fictício, a paciente relata “aperto no peito e suor frio agora”. | O relato dispara o fluxo de urgência, bloqueia a teleconsulta e impede a reserva. A equipe confere o encaminhamento. |
+
+Se o caso estiver fora dos 14 elegíveis, use **Reclassificar prioridade** com a justificativa do ensaio e confirme a elegibilidade antes de aprovar. A reclassificação é uma decisão da equipe registrada na auditoria. No arquivo de ensaio, João já começa elegível. Sebastiana e Luzia começam fora do limite.
 
 Na rota do ACS, use **Agendar visita** e informe a data e o horário de Goiânia. A visita fica **Agendada** até o ACS usar **Registrar visita realizada**. O SQLite mantém o horário combinado e o momento do registro.
 
