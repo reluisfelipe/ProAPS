@@ -1,0 +1,657 @@
+{
+  "ubs": {
+    "nome": "UBS Jardim do Pequi",
+    "municipio": "Goiânia – GO",
+    "sintetico": true,
+    "vagas_ociosas_semana": [
+      {
+        "id": "V01",
+        "dia": "2026-12-04",
+        "hora": "18:00",
+        "modalidade": "teleconsulta",
+        "sintetico": true
+      },
+      {
+        "id": "V02",
+        "dia": "2026-12-05",
+        "hora": "08:30",
+        "modalidade": "presencial",
+        "sintetico": true
+      },
+      {
+        "id": "V03",
+        "dia": "2026-12-05",
+        "hora": "14:00",
+        "modalidade": "presencial",
+        "sintetico": true
+      },
+      {
+        "id": "V04",
+        "dia": "2026-12-04",
+        "hora": "17:30",
+        "modalidade": "teleconsulta",
+        "sintetico": true
+      },
+      {
+        "id": "V05",
+        "dia": "2026-12-07",
+        "hora": "08:00",
+        "modalidade": "presencial",
+        "sintetico": true
+      },
+      {
+        "id": "V06",
+        "dia": "2026-12-07",
+        "hora": "10:00",
+        "modalidade": "teleconsulta",
+        "sintetico": true
+      },
+      {
+        "id": "V07",
+        "dia": "2026-12-07",
+        "hora": "14:30",
+        "modalidade": "presencial",
+        "sintetico": true
+      },
+      {
+        "id": "V08",
+        "dia": "2026-12-07",
+        "hora": "17:00",
+        "modalidade": "teleconsulta",
+        "sintetico": true
+      },
+      {
+        "id": "V09",
+        "dia": "2026-12-08",
+        "hora": "08:30",
+        "modalidade": "presencial",
+        "sintetico": true
+      },
+      {
+        "id": "V10",
+        "dia": "2026-12-08",
+        "hora": "11:00",
+        "modalidade": "teleconsulta",
+        "sintetico": true
+      },
+      {
+        "id": "V11",
+        "dia": "2026-12-08",
+        "hora": "14:00",
+        "modalidade": "presencial",
+        "sintetico": true
+      },
+      {
+        "id": "V12",
+        "dia": "2026-12-08",
+        "hora": "18:00",
+        "modalidade": "teleconsulta",
+        "sintetico": true
+      },
+      {
+        "id": "V13",
+        "dia": "2026-12-09",
+        "hora": "09:00",
+        "modalidade": "presencial",
+        "sintetico": true
+      },
+      {
+        "id": "V14",
+        "dia": "2026-12-09",
+        "hora": "14:00",
+        "modalidade": "teleconsulta",
+        "sintetico": true
+      }
+    ]
+  },
+  "pacientes": [
+    {
+      "id": "P01",
+      "sintetico": true,
+      "nome": "João",
+      "primeiro_nome": "João",
+      "idade": 58,
+      "sexo": "M",
+      "microarea": "02",
+      "distancia_ubs_km": 3.8,
+      "linha_cuidado": "Condições crônicas",
+      "pendencia_resumo": "Diabetes e hipertensão em acompanhamento",
+      "vulnerabilidade": {
+        "bolsa_familia_ou_bpc": false,
+        "area_vulneravel_svi": "medio",
+        "dificuldade_locomocao": false
+      },
+      "clinico": {
+        "comorbidades_ciap2": [
+          "T90",
+          "K86"
+        ],
+        "hba1c_ultimo": 9.2,
+        "pa_ultima": "154/94",
+        "ccu_meses_atraso": null,
+        "gestante_semanas": null,
+        "vacinas_atrasadas": [],
+        "idas_upa_90d": 1,
+        "internacao_12m": 0,
+        "dias_atraso_farmacia": 20,
+        "receita_vencida": true
+      },
+      "vinculo": {
+        "ultimo_lead_time_dias": 58,
+        "no_shows_12m": 2,
+        "dias_sem_consulta_aps": 210,
+        "status_atual": "fragil"
+      }
+    },
+    {
+      "id": "P02",
+      "sintetico": true,
+      "nome": "Sebastiana",
+      "primeiro_nome": "Sebastiana",
+      "idade": 67,
+      "sexo": "F",
+      "microarea": "01",
+      "distancia_ubs_km": 2.5,
+      "linha_cuidado": "Condições crônicas",
+      "pendencia_resumo": "Hipertensão com histórico de ida à UPA",
+      "vulnerabilidade": {
+        "bolsa_familia_ou_bpc": false,
+        "area_vulneravel_svi": "medio",
+        "dificuldade_locomocao": false
+      },
+      "clinico": {
+        "comorbidades_ciap2": [
+          "K86"
+        ],
+        "hba1c_ultimo": null,
+        "pa_ultima": "172/104",
+        "ccu_meses_atraso": null,
+        "gestante_semanas": null,
+        "vacinas_atrasadas": [],
+        "idas_upa_90d": 2,
+        "internacao_12m": 0,
+        "dias_atraso_farmacia": 30,
+        "receita_vencida": true
+      },
+      "vinculo": {
+        "ultimo_lead_time_dias": null,
+        "no_shows_12m": 2,
+        "dias_sem_consulta_aps": 185,
+        "status_atual": "fragil"
+      }
+    },
+    {
+      "id": "P03",
+      "sintetico": true,
+      "nome": "Luzia",
+      "primeiro_nome": "Luzia",
+      "idade": 49,
+      "sexo": "F",
+      "microarea": "04",
+      "distancia_ubs_km": 4,
+      "linha_cuidado": "Saúde da mulher",
+      "pendencia_resumo": "Rastreamento do colo do útero pendente",
+      "vulnerabilidade": {
+        "bolsa_familia_ou_bpc": true,
+        "area_vulneravel_svi": "alto",
+        "dificuldade_locomocao": false
+      },
+      "clinico": {
+        "comorbidades_ciap2": [],
+        "hba1c_ultimo": null,
+        "pa_ultima": null,
+        "ccu_meses_atraso": 42,
+        "gestante_semanas": null,
+        "vacinas_atrasadas": [],
+        "idas_upa_90d": 0,
+        "internacao_12m": 0,
+        "dias_atraso_farmacia": 0,
+        "receita_vencida": false
+      },
+      "vinculo": {
+        "ultimo_lead_time_dias": null,
+        "no_shows_12m": 3,
+        "dias_sem_consulta_aps": 400,
+        "status_atual": "fragil"
+      }
+    },
+    {
+      "id": "P04",
+      "sintetico": true,
+      "nome": "Mariana",
+      "primeiro_nome": "Mariana",
+      "idade": 27,
+      "sexo": "F",
+      "microarea": "03",
+      "distancia_ubs_km": 1.8,
+      "linha_cuidado": "Materno-infantil",
+      "pendencia_resumo": "Retorno de pré-natal pendente",
+      "vulnerabilidade": {
+        "bolsa_familia_ou_bpc": false,
+        "area_vulneravel_svi": "medio",
+        "dificuldade_locomocao": false
+      },
+      "clinico": {
+        "comorbidades_ciap2": [],
+        "hba1c_ultimo": null,
+        "pa_ultima": null,
+        "ccu_meses_atraso": null,
+        "gestante_semanas": 28,
+        "vacinas_atrasadas": [],
+        "idas_upa_90d": 0,
+        "internacao_12m": 0,
+        "dias_atraso_farmacia": 0,
+        "receita_vencida": false
+      },
+      "vinculo": {
+        "ultimo_lead_time_dias": null,
+        "no_shows_12m": 2,
+        "dias_sem_consulta_aps": 96,
+        "status_atual": "fragil"
+      }
+    },
+    {
+      "id": "P05",
+      "sintetico": true,
+      "nome": "Pedro",
+      "primeiro_nome": "Pedro",
+      "idade": 4,
+      "sexo": "M",
+      "microarea": "04",
+      "distancia_ubs_km": 1.4,
+      "linha_cuidado": "Vacinação",
+      "pendencia_resumo": "Registro de vacinação para importar",
+      "vulnerabilidade": {
+        "bolsa_familia_ou_bpc": false,
+        "area_vulneravel_svi": "medio",
+        "dificuldade_locomocao": false
+      },
+      "clinico": {
+        "comorbidades_ciap2": [],
+        "hba1c_ultimo": null,
+        "pa_ultima": null,
+        "ccu_meses_atraso": null,
+        "gestante_semanas": null,
+        "vacinas_atrasadas": [],
+        "idas_upa_90d": 0,
+        "internacao_12m": 0,
+        "dias_atraso_farmacia": 0,
+        "receita_vencida": false
+      },
+      "vinculo": {
+        "ultimo_lead_time_dias": null,
+        "no_shows_12m": 1,
+        "dias_sem_consulta_aps": 154,
+        "status_atual": "em_estabilizacao"
+      }
+    },
+    {
+      "id": "P06",
+      "sintetico": true,
+      "nome": "Raimundo",
+      "primeiro_nome": "Raimundo",
+      "idade": 71,
+      "sexo": "M",
+      "microarea": "05",
+      "distancia_ubs_km": 3.5,
+      "linha_cuidado": "Condições crônicas",
+      "pendencia_resumo": "Avaliação do pé pendente",
+      "vulnerabilidade": {
+        "bolsa_familia_ou_bpc": true,
+        "area_vulneravel_svi": "alto",
+        "dificuldade_locomocao": true
+      },
+      "clinico": {
+        "comorbidades_ciap2": [
+          "T90"
+        ],
+        "hba1c_ultimo": 8.5,
+        "pa_ultima": null,
+        "ccu_meses_atraso": null,
+        "gestante_semanas": null,
+        "vacinas_atrasadas": [],
+        "idas_upa_90d": 0,
+        "internacao_12m": 0,
+        "dias_atraso_farmacia": 0,
+        "receita_vencida": false
+      },
+      "vinculo": {
+        "ultimo_lead_time_dias": null,
+        "no_shows_12m": 2,
+        "dias_sem_consulta_aps": 270,
+        "status_atual": "fragil"
+      }
+    },
+    {
+      "id": "P07",
+      "sintetico": true,
+      "nome": "Cláudia",
+      "primeiro_nome": "Cláudia",
+      "idade": 38,
+      "sexo": "F",
+      "microarea": "01",
+      "distancia_ubs_km": 2.8,
+      "linha_cuidado": "Saúde mental",
+      "pendencia_resumo": "Retorno de acompanhamento pendente",
+      "vulnerabilidade": {
+        "bolsa_familia_ou_bpc": false,
+        "area_vulneravel_svi": "medio",
+        "dificuldade_locomocao": false
+      },
+      "clinico": {
+        "comorbidades_ciap2": [],
+        "hba1c_ultimo": null,
+        "pa_ultima": null,
+        "ccu_meses_atraso": null,
+        "gestante_semanas": null,
+        "vacinas_atrasadas": [],
+        "idas_upa_90d": 0,
+        "internacao_12m": 0,
+        "dias_atraso_farmacia": 10,
+        "receita_vencida": true
+      },
+      "vinculo": {
+        "ultimo_lead_time_dias": null,
+        "no_shows_12m": 1,
+        "dias_sem_consulta_aps": 170,
+        "status_atual": "fragil"
+      }
+    },
+    {
+      "id": "P08",
+      "sintetico": true,
+      "nome": "Antônio",
+      "primeiro_nome": "Antônio",
+      "idade": 63,
+      "sexo": "M",
+      "microarea": "02",
+      "distancia_ubs_km": 2.1,
+      "linha_cuidado": "Condições crônicas",
+      "pendencia_resumo": "Acompanhamento regular de hipertensão",
+      "vulnerabilidade": {
+        "bolsa_familia_ou_bpc": false,
+        "area_vulneravel_svi": "medio",
+        "dificuldade_locomocao": false
+      },
+      "clinico": {
+        "comorbidades_ciap2": [
+          "K86"
+        ],
+        "hba1c_ultimo": null,
+        "pa_ultima": "126/80",
+        "ccu_meses_atraso": null,
+        "gestante_semanas": null,
+        "vacinas_atrasadas": [],
+        "idas_upa_90d": 0,
+        "internacao_12m": 0,
+        "dias_atraso_farmacia": 0,
+        "receita_vencida": false
+      },
+      "vinculo": {
+        "ultimo_lead_time_dias": null,
+        "no_shows_12m": 0,
+        "dias_sem_consulta_aps": 60,
+        "status_atual": "bom"
+      }
+    },
+    {
+      "id": "P09",
+      "sintetico": true,
+      "nome": "Tereza",
+      "primeiro_nome": "Tereza",
+      "idade": 54,
+      "sexo": "F",
+      "microarea": "03",
+      "distancia_ubs_km": 2.9,
+      "linha_cuidado": "Saúde da mulher",
+      "pendencia_resumo": "Rastreamento preventivo pendente",
+      "vulnerabilidade": {
+        "bolsa_familia_ou_bpc": false,
+        "area_vulneravel_svi": "medio",
+        "dificuldade_locomocao": false
+      },
+      "clinico": {
+        "comorbidades_ciap2": [],
+        "hba1c_ultimo": null,
+        "pa_ultima": null,
+        "ccu_meses_atraso": 38,
+        "gestante_semanas": null,
+        "vacinas_atrasadas": [],
+        "idas_upa_90d": 0,
+        "internacao_12m": 0,
+        "dias_atraso_farmacia": 0,
+        "receita_vencida": false
+      },
+      "vinculo": {
+        "ultimo_lead_time_dias": null,
+        "no_shows_12m": 1,
+        "dias_sem_consulta_aps": 290,
+        "status_atual": "fragil"
+      }
+    },
+    {
+      "id": "P10",
+      "sintetico": true,
+      "nome": "Lucas",
+      "primeiro_nome": "Lucas",
+      "idade": 15,
+      "sexo": "M",
+      "microarea": "04",
+      "distancia_ubs_km": 2.6,
+      "linha_cuidado": "Vacinação",
+      "pendencia_resumo": "Revisão do cartão de vacinas pendente",
+      "vulnerabilidade": {
+        "bolsa_familia_ou_bpc": false,
+        "area_vulneravel_svi": "medio",
+        "dificuldade_locomocao": false
+      },
+      "clinico": {
+        "comorbidades_ciap2": [],
+        "hba1c_ultimo": null,
+        "pa_ultima": null,
+        "ccu_meses_atraso": null,
+        "gestante_semanas": null,
+        "vacinas_atrasadas": [
+          "HPV",
+          "Meningocócica ACWY"
+        ],
+        "idas_upa_90d": 0,
+        "internacao_12m": 0,
+        "dias_atraso_farmacia": 0,
+        "receita_vencida": false
+      },
+      "vinculo": {
+        "ultimo_lead_time_dias": null,
+        "no_shows_12m": 1,
+        "dias_sem_consulta_aps": 120,
+        "status_atual": "em_estabilizacao"
+      }
+    },
+    {
+      "id": "P11",
+      "sintetico": true,
+      "nome": "Helena",
+      "primeiro_nome": "Helena",
+      "idade": 66,
+      "sexo": "F",
+      "microarea": "05",
+      "distancia_ubs_km": 3.2,
+      "linha_cuidado": "Condições crônicas",
+      "pendencia_resumo": "Acompanhamento de diabetes e vacinação",
+      "vulnerabilidade": {
+        "bolsa_familia_ou_bpc": false,
+        "area_vulneravel_svi": "medio",
+        "dificuldade_locomocao": false
+      },
+      "clinico": {
+        "comorbidades_ciap2": [
+          "T90"
+        ],
+        "hba1c_ultimo": 8.1,
+        "pa_ultima": null,
+        "ccu_meses_atraso": null,
+        "gestante_semanas": null,
+        "vacinas_atrasadas": [
+          "Pneumocócica",
+          "Influenza"
+        ],
+        "idas_upa_90d": 0,
+        "internacao_12m": 0,
+        "dias_atraso_farmacia": 0,
+        "receita_vencida": false
+      },
+      "vinculo": {
+        "ultimo_lead_time_dias": null,
+        "no_shows_12m": 1,
+        "dias_sem_consulta_aps": 198,
+        "status_atual": "em_estabilizacao"
+      }
+    },
+    {
+      "id": "P12",
+      "sintetico": true,
+      "nome": "Marcos",
+      "primeiro_nome": "Marcos",
+      "idade": 44,
+      "sexo": "M",
+      "microarea": "01",
+      "distancia_ubs_km": 2.5,
+      "linha_cuidado": "Condições crônicas",
+      "pendencia_resumo": "Retorno com barreira de horário de trabalho",
+      "vulnerabilidade": {
+        "bolsa_familia_ou_bpc": false,
+        "area_vulneravel_svi": "medio",
+        "dificuldade_locomocao": false
+      },
+      "clinico": {
+        "comorbidades_ciap2": [
+          "K86"
+        ],
+        "hba1c_ultimo": null,
+        "pa_ultima": "148/92",
+        "ccu_meses_atraso": null,
+        "gestante_semanas": null,
+        "vacinas_atrasadas": [],
+        "idas_upa_90d": 0,
+        "internacao_12m": 0,
+        "dias_atraso_farmacia": 0,
+        "receita_vencida": false
+      },
+      "vinculo": {
+        "ultimo_lead_time_dias": 28,
+        "no_shows_12m": 1,
+        "dias_sem_consulta_aps": 150,
+        "status_atual": "em_estabilizacao"
+      }
+    },
+    {
+      "id": "P13",
+      "sintetico": true,
+      "nome": "Patrícia",
+      "primeiro_nome": "Patrícia",
+      "idade": 31,
+      "sexo": "F",
+      "microarea": "02",
+      "distancia_ubs_km": 1.2,
+      "linha_cuidado": "Materno-infantil",
+      "pendencia_resumo": "Retorno pós-parto pendente",
+      "vulnerabilidade": {
+        "bolsa_familia_ou_bpc": false,
+        "area_vulneravel_svi": "medio",
+        "dificuldade_locomocao": false
+      },
+      "clinico": {
+        "comorbidades_ciap2": [],
+        "hba1c_ultimo": null,
+        "pa_ultima": null,
+        "ccu_meses_atraso": null,
+        "gestante_semanas": null,
+        "vacinas_atrasadas": [],
+        "idas_upa_90d": 0,
+        "internacao_12m": 0,
+        "dias_atraso_farmacia": 0,
+        "receita_vencida": false,
+        "dias_pos_parto": 25
+      },
+      "vinculo": {
+        "ultimo_lead_time_dias": null,
+        "no_shows_12m": 1,
+        "dias_sem_consulta_aps": 40,
+        "status_atual": "em_estabilizacao"
+      }
+    },
+    {
+      "id": "P14",
+      "sintetico": true,
+      "nome": "José",
+      "primeiro_nome": "José",
+      "idade": 74,
+      "sexo": "M",
+      "microarea": "05",
+      "distancia_ubs_km": 4.8,
+      "linha_cuidado": "Condições crônicas",
+      "pendencia_resumo": "Pessoa idosa sem celular próprio no cenário",
+      "vulnerabilidade": {
+        "bolsa_familia_ou_bpc": true,
+        "area_vulneravel_svi": "alto",
+        "dificuldade_locomocao": true
+      },
+      "clinico": {
+        "comorbidades_ciap2": [
+          "K86",
+          "R95"
+        ],
+        "hba1c_ultimo": null,
+        "pa_ultima": null,
+        "ccu_meses_atraso": null,
+        "gestante_semanas": null,
+        "vacinas_atrasadas": [],
+        "idas_upa_90d": 0,
+        "internacao_12m": 0,
+        "dias_atraso_farmacia": 0,
+        "receita_vencida": false
+      },
+      "vinculo": {
+        "ultimo_lead_time_dias": null,
+        "no_shows_12m": 3,
+        "dias_sem_consulta_aps": 218,
+        "status_atual": "fragil"
+      }
+    },
+    {
+      "id": "P15",
+      "sintetico": true,
+      "nome": "Beatriz",
+      "primeiro_nome": "Beatriz",
+      "idade": 29,
+      "sexo": "F",
+      "microarea": "03",
+      "distancia_ubs_km": 1.6,
+      "linha_cuidado": "Saúde da mulher",
+      "pendencia_resumo": "Acompanhamento preventivo em dia",
+      "vulnerabilidade": {
+        "bolsa_familia_ou_bpc": false,
+        "area_vulneravel_svi": "medio",
+        "dificuldade_locomocao": false
+      },
+      "clinico": {
+        "comorbidades_ciap2": [],
+        "hba1c_ultimo": null,
+        "pa_ultima": null,
+        "ccu_meses_atraso": 0,
+        "gestante_semanas": null,
+        "vacinas_atrasadas": [],
+        "idas_upa_90d": 0,
+        "internacao_12m": 0,
+        "dias_atraso_farmacia": 0,
+        "receita_vencida": false
+      },
+      "vinculo": {
+        "ultimo_lead_time_dias": null,
+        "no_shows_12m": 0,
+        "dias_sem_consulta_aps": 85,
+        "status_atual": "bom"
+      }
+    }
+  ]
+}

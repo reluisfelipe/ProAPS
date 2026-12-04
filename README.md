@@ -1,0 +1,59 @@
+# ProAPS · IA Med Challenge 2026 · Trilha 1
+
+Protótipo de busca ativa em Atenção Primária à Saúde para apresentação. A UBS Jardim do Pequi é fictícia. Pacientes, históricos, pendências e horários são 100% sintéticos. O painel é de uso demonstrativo, sem uso clínico.
+
+## O que a Etapa 0 entrega
+
+O painel abre com 15 casos e 14 horários fictícios. Clique em **Importar CSV de exemplo** para vincular as três pendências vacinais ao caso P05, Pedro. Abra o registro para ver as doses. A segunda importação não duplica registros. O CSV reproduz 13 nomes de coluna e metadados inspirados na Figura 11.8 do manual do PEC, usa um identificador explícito de teste e deixa campos pessoais em branco. A compatibilidade com exportações reais do PEC depende de validação posterior.
+
+As outras etapas do plano ficam com a estratificação de risco, a decisão profissional, a ligação no celular, a ficha da consulta e o seguimento. O protótipo inicial apenas carrega, importa e exibe a base. Nenhum contato, diagnóstico, agendamento ou encaminhamento real sai desta versão.
+
+## Abrir no computador
+
+Neste computador, com as dependências instaladas, execute na pasta do projeto:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\iniciar-local.ps1
+```
+
+Abra [a Fila Territorial](http://127.0.0.1:8000/painel). Para preparar outra máquina com Python 3.12+ e Node.js 24:
+
+```powershell
+python -m venv .venv
+& .\.venv\Scripts\python.exe -m pip install -r backend/requirements-dev.txt
+npm.cmd --prefix frontend ci
+npm.cmd --prefix frontend run build
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\iniciar-local.ps1
+```
+
+O SQLite é criado em `data/proaps.db`. Para um ensaio limpo em outro arquivo, defina `PROAPS_DB_PATH` antes de iniciar. Para rodar os testes, execute `python -m unittest discover -s tests -v` com as dependências do projeto ativas.
+
+## Publicação e serviços
+
+O `Dockerfile` empacota o painel e o servidor. Na VPS, defina `DEMO_USER` e `DEMO_PASSWORD` de 16 caracteres ou mais. O contêiner usa `/state` para o SQLite, que pode ser preservado em um volume Docker. O painel remoto exige essas credenciais. Entregue o acesso ao avaliador junto com o link, se aplicável.
+
+Para conferir os serviços antes das próximas etapas, copie `.env.example` para `.env` e preencha apenas as credenciais necessárias no próprio computador. Execute `python scripts/checar_servicos.py` com as dependências de teste. O comando tenta obter um token WebRTC, gerar e transcrever uma frase de teste, receber um objeto do AMD Token Lab e abrir o script do Jitsi. O resultado informa os serviços pendentes e omite chaves, tokens, áudios e respostas. No ElevenLabs, o transporte WebRTC usa um token de conversa. URLs assinadas são para o transporte por WebSocket.
+
+## Declaração para o edital, item 12
+
+| Papel | Componentes |
+| --- | --- |
+| Em uso nesta etapa | React, Vite, CSS, FastAPI, Uvicorn e SQLite. O Docker prepara a execução na VPS Oracle. |
+| Configuração externa | ElevenLabs ProAPS Demo, separado do painel. Jitsi Meet, Scribe, síntese de voz e AMD Token Lab são integrações previstas nos planos. Informe os modelos efetivamente utilizados e os resultados dos testes na versão final. |
+| Apoio ao desenvolvimento | Codex e ChatGPT auxiliaram a revisão dos documentos, a geração da base sintética, o código e os testes. A equipe inscrita deve revisar a implementação e informar as contribuições efetivas na entrega. |
+| Desenvolvimento desta etapa | Base sintética, painel navegável, importação de vacinação, persistência e testes. Bibliotecas e serviços externos são componentes preexistentes. |
+| Fonte dos dados | Cenários artificiais criados para o ProAPS. [Manual do Ministério da Saúde, capítulo 11](https://sisaps.saude.gov.br/sistemas/esusaps/docs/manual/PEC/PEC_11_busca_ativa/) utilizado como referência de formato. |
+
+Preencha o nome da equipe e os integrantes oficialmente inscritos antes da submissão. Os materiais finais devem refletir o que foi demonstrado e desenvolvido na janela oficial do concurso.
+
+## Contrato inicial entre as frentes
+
+| Rota | Resposta ou efeito |
+| --- | --- |
+| `GET /api/health` | Estado do servidor e modo sintético. |
+| `GET /api/pacientes` | `ubs` e `pacientes[]`. Cada caso traz `id`, `clinico`, `vinculo`, `vulnerabilidade` e `vacinas_importadas[]`. |
+| `GET /api/vagas` | `vagas[]`, com `id`, `dia` (AAAA-MM-DD), `hora` e `modalidade`. |
+| `GET /api/importacoes/pec/exemplo` | Arquivo da demonstração. |
+| `POST /api/importacoes/pec` | Recebe o arquivo em `text/csv` e devolve `linhas`, `pacientes` e `novas_doses`. |
+
+Para os contratos previstos de chamada, ficha, revisão e auditoria, consulte os guias 03 a 08 da pasta de planejamento. O [edital oficial](https://hubgoias.org/wp-content/uploads/2026/11/Edital_Final_IA_Med_Hackathon_2026.pdf) fixa a entrega do MVP às 11h de 5/12/2026, horário de Goiânia.

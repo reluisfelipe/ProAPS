@@ -1,0 +1,15 @@
+.git
+.env
+.env.*
+.venv
+.vendor
+.npm-cache
+frontend/node_modules
+frontend/dist
+audio_cache
+**/__pycache__
+**/*.db*
+**/*.sqlite*
+tests
+demo-access.txt
+*.local.md
