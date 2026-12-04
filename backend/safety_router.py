@@ -35,6 +35,13 @@ def canonical(text):
     return normalize("NFKD", text.lower()).encode("ascii", "ignore").decode("ascii")
 
 
+def without_opening_interjection(text):
+    first, separator, rest = text.partition(" ")
+    if separator and first.rstrip(",.! ") in {"uai", "ue", "ah", "oh", "oi", "ola"}:
+        return rest.lstrip()
+    return text
+
+
 def consent(turns):
     identity_confirmed = False
     consent_confirmed = False
@@ -46,7 +53,8 @@ def consent(turns):
             continue
         asks_permission = bool(PERMISSION.search(asked_about))
         asks_identity = bool(IDENTITY.search(asked_about))
-        if REFUSAL.search(text) or (asks_permission and re.match(r"^(?:nao|agora nao|prefiro nao)\b", text)):
+        reply = without_opening_interjection(text)
+        if REFUSAL.search(reply) or (asks_permission and re.match(r"^(?:nao|agora nao|prefiro nao)\b", reply)):
             return False, True
         if (
             identity_confirmed and PATIENT_PERMISSION.search(text)

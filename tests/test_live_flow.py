@@ -392,17 +392,20 @@ class LiveFlowTests(unittest.TestCase):
         self.assertEqual(self.call()["vaga_id"], "V01")
 
     def use_structured_voice(self, offer, reported_vaga="08:30", answer="Pode sim.", *,
-                             reported_answer="Pode sim.", authorization="Tá bom.", withdrawn=False):
+                             reported_answer="Pode sim.", authorization="Tá bom.", withdrawn=False,
+                             identity="Sou eu.", refusal=None):
         async def conversation(conversation_id):
             lines = [
-                ("agent", "Falo com João?"), ("user", "Sou eu."),
+                ("agent", "Falo com João?"), ("user", identity),
                 ("agent", "Suas informações são sigilosas e protegidas por lei. Posso conversar com você agora sobre o seu acompanhamento de saúde?"),
                 ("user", authorization), ("agent", "Certo, entendi a escolha. " + offer), ("user", answer),
             ]
             if withdrawn:
-                lines.append(("user", "Prefiro não falar."))
+                if refusal:
+                    lines.append(("agent", "Posso conversar sobre seu acompanhamento?"))
+                lines.append(("user", refusal or "Prefiro não falar."))
             fields = {
-                "proaps_identidade": "Sou eu.", "proaps_autorizacao": authorization,
+                "proaps_identidade": identity, "proaps_autorizacao": authorization,
                 "proaps_pergunta_vaga": offer, "proaps_aceite_vaga": reported_answer,
                 "proaps_dia_vaga": "05/12", "proaps_hora_vaga": reported_vaga,
                 "proaps_modalidade_vaga": "presencial",
@@ -427,6 +430,22 @@ class LiveFlowTests(unittest.TestCase):
         self.assertTrue(call["opt_in_lgpd"])
         self.assertEqual(call["status_fluxo"], "AGENDADO_PRESENCIAL")
         self.assertEqual(call["vaga_id"], "V02")
+
+    def test_authorization_with_uai_is_registered_at_the_end_of_the_call(self):
+        self.use_structured_voice("Posso marcar presencial, para o dia cinco às oito e trinta?",
+                                  identity="Sim, é o João.", authorization="Uai, pode.")
+        call = self.call()
+        self.assertTrue(call["opt_in_lgpd"])
+        self.assertTrue(call["transcript"])
+        self.assertEqual(call["vaga_id"], "V02")
+
+    def test_interjection_does_not_hide_a_later_refusal(self):
+        self.use_structured_voice("Posso marcar presencial, para o dia cinco às oito e trinta?",
+                                  authorization="Sim.", withdrawn=True, refusal="Uai, agora não.")
+        call = self.call()
+        self.assertTrue(call["recusa_explicita"])
+        self.assertFalse(call["opt_in_lgpd"])
+        self.assertIsNone(call["vaga_id"])
 
     def test_structured_voice_does_not_book_when_provider_and_agenda_disagree(self):
         self.use_structured_voice("Posso marcar presencial, para o dia cinco às oito e trinta?", reported_vaga="14:00")
