@@ -1,6 +1,6 @@
 import unittest
 
-from backend.risk_engine import calcular_estratificacao, ordenar_fila
+from backend.risk_engine import alerta_revisao_clinica, calcular_estratificacao, ordenar_fila
 
 
 def patient(patient_id="P01", clinico=None, vinculo=None, **fields):
@@ -22,6 +22,15 @@ class RiskEngineTests(unittest.TestCase):
         score = calcular_estratificacao(data)
         self.assertEqual(score["score_clinico"], 35)
         self.assertEqual(score["score_vinculo"], 25)
+
+    def test_adult_clinical_review_flag_accepts_either_pressure_threshold(self):
+        for reading, age, expected in (
+            ("160/90", 18, "160/90"), ("150 / 100", 67, "150/100"), ("159/99", 67, None),
+            ("172/104", 17, None), ("172/104", None, None), (None, 67, None), ("inválida", 67, None),
+        ):
+            with self.subTest(reading=reading, age=age):
+                result = alerta_revisao_clinica(patient(idade=age, clinico={"pa_ultima": reading}))
+                self.assertEqual(result, {"codigo": "PA_ELEVADA_REGISTRADA", "pressao": expected} if expected else None)
 
     def test_only_qualifying_emergency_unit_visits_count(self):
         data = patient(clinico={"idas_upa_90d": 2, "idas_upa_csap_90d": 0})

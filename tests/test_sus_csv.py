@@ -89,6 +89,34 @@ class SusImportTests(unittest.TestCase):
         for private in ("Endereço fictício a descartar", "Campo descartado", "01/01/1900", "99999-0000"):
             self.assertNotIn(private, str(patient))
 
+    def test_patient_outside_weekly_capacity_still_gets_clinical_review_flag(self):
+        priority_cases = [
+            record(f"P{i}", "Caso Fictício", **{
+                "Idade (Anos)": "70", "Última HbA1c (%)": "9.5", "Última PA aferida (mmHg)": "160/100",
+                "Internações hospitalares (12m)": "1", "Dias sem retirada na farmácia": "22",
+                "Problemas / CIAP-2 registrados (PEC)": "T90, K86", "Faltas em 12m (no-shows)": "2",
+                "Dias sem consulta APS": "400", "Lead time último agendamento (d)": "52",
+                "Distância UBS (km)": "4", "Bolsa Família / BPC": "Sim",
+            }) for i in range(20, 34)
+        ]
+        sebastiana = record("P02", "Sebastiana", **{
+            "Idade (Anos)": "67", "Última PA aferida (mmHg)": "172/104",
+            "Dias sem retirada na farmácia": "30", "Problemas / CIAP-2 registrados (PEC)": "K86",
+            "Dias sem consulta APS": "185", "Faltas em 12m (no-shows)": "2",
+        })
+        imported = self.upload([sebastiana, *priority_cases])
+        self.assertEqual(imported.status_code, 200, imported.text)
+        patients = self.patients()
+        self.assertEqual(len(patients), 15)
+        self.assertEqual(sum(p["estratificacao"]["elegivel_semana_atual"] for p in patients), 14)
+        last = patients[-1]
+        self.assertEqual(last["id"], "P02")
+        self.assertEqual(last["estratificacao"]["prioridade_final"], 70)
+        self.assertFalse(last["estratificacao"]["elegivel_semana_atual"])
+        self.assertEqual(last["alerta_revisao_clinica"], {"codigo": "PA_ELEVADA_REGISTRADA", "pressao": "172/104"})
+        self.assertEqual(self.client.get("/api/pacientes/P02/chamada").json(), {"chamada": None})
+        self.assertTrue(all(not slot["ocupada"] for slot in self.client.get("/api/vagas").json()["vagas"]))
+
     def test_reimport_accepts_reordered_comma_headers_and_preserves_existing_acs_visit(self):
         patient = record("P03", "Luzia", **{
             "Sexo": "Feminino", "Idade (Anos)": "49", "Microárea": "04", "Meses desde último CCU": "42",

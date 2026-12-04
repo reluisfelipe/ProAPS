@@ -138,6 +138,12 @@ function Case({ patient }: { patient: Patient }) {
       <div className="title-line"><h1>{patient.name}</h1><Badge tone="blue">Paciente sintético</Badge></div>
       <p>Ficha online · {patient.id} · {patient.age !== null && patient.age + ' anos · '}{areaLabel(patient.area)}</p>
     </div><Link className="button" to="/painel">Voltar à fila</Link></div>
+    {patient.clinicalReview && <div className="clinical-review-notice">
+      <Notice tone="amber">
+        <h2>Revisão clínica prioritária</h2>
+        <p>PA registrada <strong>{patient.clinicalReview.pressao} mmHg</strong>. Confira a aferição e o contexto. A equipe da UBS decide a conduta.</p>
+      </Notice>
+    </div>}
     <div className="case-grid">
       <aside className="case-aside">
         <section className="surface inner-card">
