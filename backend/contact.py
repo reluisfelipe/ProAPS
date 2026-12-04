@@ -19,6 +19,11 @@ ACS = "ENCAMINHADO_ACS"
 PAUSED = "PAUSADO_EQUIPE"
 NO_REPLY = "Sem resposta na ligação e no mensageiro."
 INCOMPLETE = "A resposta continuou incompleta após o pedido de esclarecimento. A equipe territorial vai revisar o caso."
+ROBOT_INTRO = (
+    "Olá! Nesta simulação do ProAPS, sou um robô que representa a Secretaria Municipal de Saúde. "
+    "Nunca vou pedir dados bancários, Pix, dinheiro ou qualquer informação financeira, "
+    "nem outros dados pessoais sensíveis. "
+)
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 Note = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
 OptionalNote = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
@@ -191,14 +196,14 @@ def whatsapp_message(connection, call_id):
     return {"texto": message, "audio_url": f"/api/audio/{audio_id}" if audio_id else None}
 
 
-def save_whatsapp_audio(path, call_id, media_id, audio):
+def save_whatsapp_audio(path, call_id, message, media_id, audio):
     with connect(path) as connection:
         connection.execute("BEGIN IMMEDIATE")
         changed = connection.execute(
             """UPDATE whatsapp_demo SET audio_id = ? WHERE chamada_id = ?
-               AND audio_id IS NULL
+               AND mensagem = ? AND audio_id IS NULL
                AND EXISTS (SELECT 1 FROM fluxo_paciente WHERE chamada_id = ? AND status_fluxo = ?)""",
-            (media_id, call_id, call_id, WHATSAPP),
+            (media_id, call_id, message, call_id, WHATSAPP),
         ).rowcount
         if changed and audio:
             store_audio(connection, media_id, audio)
@@ -217,6 +222,8 @@ def start_messenger(path, call_id, ubs):
         if status not in {APPROVED, WHATSAPP}:
             raise HTTPException(409, "A simulação não corresponde à etapa atual da chamada.")
 
+        text = (ROBOT_INTRO + f"Tentamos ligar há pouco pela {ubs}. "
+                "Você confirma que é a pessoa do caso e autoriza conversar sobre seu acompanhamento por aqui?")
         changed = status == APPROVED
         if changed:
             connection.execute("UPDATE fluxo_paciente SET status_fluxo = ? WHERE chamada_id = ?", (WHATSAPP, call_id))
@@ -224,8 +231,6 @@ def start_messenger(path, call_id, ubs):
                 connection, patient_id, "ETAPA_3", "REGRA_DETERMINISTICA", "Simulação ProAPS",
                 WHATSAPP, {"chamada_id": call_id, "acao_simulada": "nao_atendeu"},
             )
-            text = (f"Olá, aqui é da {ubs}. Tentamos ligar há pouco. "
-                    "Você confirma que é a pessoa do caso e autoriza conversar sobre seu acompanhamento por aqui?")
             initial = connection.execute(
                 "INSERT OR IGNORE INTO whatsapp_demo (chamada_id, mensagem) VALUES (?, ?)", (call_id, text),
             )
@@ -241,6 +246,11 @@ def start_messenger(path, call_id, ubs):
                     connection.execute("UPDATE conversas_mensageiro SET dados = ? WHERE chamada_id = ?",
                                        (json.dumps(history, ensure_ascii=False), call_id))
 
+        connection.execute(
+            """UPDATE whatsapp_demo SET mensagem = ?, audio_id = NULL
+               WHERE chamada_id = ? AND mensagem <> ? AND (? OR audio_id IS NULL)""",
+            (text, call_id, text, changed),
+        )
         result = call_response(patient_id, call_id, WHATSAPP)
         result["mensagem_whatsapp"] = whatsapp_message(connection, call_id)
         return result, changed

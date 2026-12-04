@@ -409,7 +409,7 @@ def create_app(*, db_path=None, credentials=READ_CREDENTIALS, providers=None):
 
     async def add_whatsapp_audio(call, message):
         media_id, audio = await consultation.prepare_speech(path, app.state.providers, message)
-        if media_id and contact.save_whatsapp_audio(path, call["id"], media_id, audio):
+        if media_id and contact.save_whatsapp_audio(path, call["id"], message, media_id, audio):
             await publish_event({
                 "event": "whatsapp_audio_ready", "paciente_id": call["paciente_id"],
                 "chamada_id": call["id"], "status_fluxo": contact.WHATSAPP,

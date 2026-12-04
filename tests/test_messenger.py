@@ -70,7 +70,12 @@ class MessengerTests(unittest.TestCase):
         initial = self.start(patient)
         self.assertEqual(initial["etapa"], "consentimento")
         self.assertEqual(initial["vagas"], [])
-        self.assertNotIn("diabetes", initial["mensagem_inicial"]["texto"].lower())
+        opening = initial["mensagem_inicial"]["texto"]
+        consent_position = opening.index("Você confirma")
+        for disclosure in ("robô", "Secretaria Municipal de Saúde", "Nunca vou pedir dados bancários", "Pix",
+                           "informação financeira", "dados pessoais sensíveis"):
+            self.assertIn(disclosure, opening[:consent_position])
+        self.assertNotIn("diabetes", opening.lower())
         self.assertEqual(self.submit(patient, initial, "confirmar_vaga", "V01").status_code, 409)
         self.assertEqual(self.submit(patient, initial, "horario_trabalho").status_code, 409)
         offered = self.reach_booking(patient, initial)
@@ -106,6 +111,23 @@ class MessengerTests(unittest.TestCase):
         self.assertNotIn(slot, {item["id"] for item in refreshed["vagas"]})
         self.assertEqual(self.answer(patient, refreshed, "nao_posso_agendar")["status_fluxo"], "ENCAMINHADO_ACS")
         self.assertEqual(sum(v["ocupada"] for v in self.client.get("/api/vagas").json()["vagas"]), 1)
+
+    def test_retrying_pending_audio_uses_the_new_opening_without_restarting_the_messenger(self):
+        initial = self.start("P01")
+        call_id = initial["chamada_id"]
+        with database.connect(self.path) as connection:
+            connection.execute(
+                "UPDATE whatsapp_demo SET mensagem = ?, audio_id = NULL WHERE chamada_id = ?",
+                ("Olá, aqui é da UBS Jardim do Pequi.", call_id),
+            )
+
+        retried = self.client.post(f"/api/chamadas/{call_id}/simular", json={"acao": "nao_atendeu"})
+        self.assertEqual(retried.status_code, 200, retried.text)
+        current = self.get("P01")
+        self.assertEqual(current["versao"], initial["versao"])
+        self.assertEqual(current["mensagens"], initial["mensagens"])
+        self.assertIn("Nunca vou pedir dados bancários, Pix", current["mensagem_inicial"]["texto"])
+        self.assertTrue(current["mensagem_inicial"]["audio_url"])
 
     def test_urgency_interrupts_booking_and_blocks_synthesis(self):
         patient = "P02"
@@ -405,11 +427,20 @@ class MessengerTests(unittest.TestCase):
 
         self.assertEqual(self.get(patient)["mensagens"], ended["mensagens"])
         self.assertEqual(self.submit(patient, ended, "aceitar").status_code, 409)
+        old_audio = "tts-abertura-anterior"
+        with database.connect(self.path) as connection:
+            connection.execute(
+                "UPDATE whatsapp_demo SET mensagem = ?, audio_id = ? WHERE chamada_id = ?",
+                ("Olá, aqui é da UBS Jardim do Pequi.", old_audio, ended["chamada_id"]),
+            )
         self.client.post(f'/api/chamadas/{ended["chamada_id"]}/simular', json={"acao": "nao_atendeu"}).raise_for_status()
         reopened = self.get(patient)
         self.assertEqual(reopened["etapa"], "consentimento")
         self.assertGreater(reopened["versao"], ended["versao"])
         self.assertIn("Nova tentativa de contato", reopened["mensagens"][-1]["texto"])
+        self.assertIn("Nunca vou pedir dados bancários, Pix", reopened["mensagem_inicial"]["texto"])
+        self.assertTrue(reopened["mensagem_inicial"]["audio_url"])
+        self.assertNotIn(old_audio, reopened["mensagem_inicial"]["audio_url"])
         self.assertEqual(self.answer(patient, reopened, "mensagem", text="Sim")["etapa"], "sinais")
 
     def test_fallback_can_return_to_phone_but_opt_out_cannot(self):

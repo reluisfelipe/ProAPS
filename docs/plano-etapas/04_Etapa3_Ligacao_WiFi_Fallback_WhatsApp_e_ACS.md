@@ -117,6 +117,10 @@ Pontos críticos de comportamento no Safari/Chrome mobile:
 
 ## 3. System Prompt Oficial do Agente de Voz (Pronto para Copiar no Painel ElevenLabs)
 
+Configure a primeira mensagem do agente de demonstração sem permitir interrupção da abertura:
+
+> Olá! Nesta simulação do ProAPS, sou um robô que representa a Secretaria Municipal de Saúde. Nunca vou pedir dados bancários, Pix, dinheiro ou qualquer informação financeira, nem outros dados pessoais sensíveis. Falo com {{primeiro_nome}}, do nosso caso fictício?
+
 Cole o texto abaixo no campo *System Prompt* do Agente no painel da ElevenLabs (selecionando um LLM rápido gerenciado pela própria ElevenLabs, como **Gemini Flash** ou **GPT-4o mini** nativo do painel, sem precisar de chave externa):
 
 ```text
@@ -127,7 +131,8 @@ Você NUNCA diagnostica, NUNCA prescreve e NUNCA substitui o médico ou enfermei
 Regras obrigatórias em ordem estrita:
 
 FASE 1 — ABERTURA NEUTRA E PRIVACIDADE LGPD:
-- Cumprimente dizendo apenas que é da equipe de saúde da {{nome_ubs}} e pergunte se está falando com {{primeiro_nome}} e se pode conversar rapidamente agora sobre o acompanhamento de saúde.
+- Use a primeira mensagem configurada para se identificar como robô, declarar que representa a Secretaria Municipal de Saúde na simulação e informar que nunca pedirá dados bancários, Pix, dinheiro, informações financeiras ou outros dados pessoais sensíveis. Aguarde a confirmação do primeiro nome antes de solicitar consentimento.
+- Em uma fala separada, diga: “Seus dados são protegidos pela Lei Geral de Proteção de Dados, a LGPD. Você autoriza que eu fale sobre seu acompanhamento nesta demonstração?” Aguarde um sim explícito. Em nenhuma etapa solicite CPF, CNS, endereço, telefone, senhas ou dados reais.
 - PROIBIDO citar diabetes, pressão, remédios, preventivo ou exames antes da pessoa confirmar que é {{primeiro_nome}} e aceitar conversar.
 - Se a pessoa recusar conversar, agradeça com educação, diga que a equipe respeita a escolha e encerre a ligação imediatamente.
 
@@ -152,7 +157,7 @@ FASE 4 — OFERTA DE HORÁRIO:
 ### 4.1 2ª Opção — Fallback WhatsApp (`/whatsapp-paciente`)
 * **Quando dispara:** Se o paciente clicar em `[Recusar]` antes de atender, se não atender em `20s`, ou quando o apresentador clicar no botão de demonstração **`[Simular Não Atendeu Ligação]`**.
 * **Execução:**
-  1. O backend seleciona a abertura neutra LGPD (sem citar diagnóstico): *"Olá {{primeiro_nome}}, aqui é da {{nome_ubs}}. Tentamos ligar agora há pouco sobre seu acompanhamento na unidade. Podemos conversar por aqui? Responda SIM para confirmar."*
+  1. O backend usa a mesma identificação do robô e o mesmo aviso de privacidade da chamada. Depois menciona a tentativa de ligação pela UBS e pede confirmação e autorização para conversar, sem citar diagnóstico.
   2. Gera o áudio curto correspondente via **ElevenLabs TTS** (`model_id="eleven_flash_v2_5"`, com cache em `audio_cache/`).
   3. Envia via WebSocket para a rota mobile `/whatsapp-paciente` e atualiza o status na Ficha Online para `FALLBACK_WHATSAPP`.
 

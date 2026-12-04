@@ -90,7 +90,9 @@ class DemoTests(unittest.TestCase):
         self.assertEqual(child_score(), 0)
         self.assertEqual(self.import_csv(self.csv).status_code, 200)
         self.assertEqual(child_score(), 20)
-        self.assertEqual(self.import_csv(self.csv).json()["novas_doses"], 0)
+        legacy = self.csv.replace(b"Pedro Sousa Miranda;", b"Pedro;")
+        self.assertNotEqual(legacy, self.csv)
+        self.assertEqual(self.import_csv(legacy).json()["novas_doses"], 0)
         self.assertEqual(child_score(), 20)
 
     def test_approval_signals_mobile_and_persists_call_and_audit(self):
