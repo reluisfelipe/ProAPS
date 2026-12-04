@@ -86,7 +86,7 @@ def infer_headers(headers, available):
         return {}
 
 
-def map_headers(headers):
+def scan_headers(headers):
     fields = {}
     protected = []
     unrecognized = {}
@@ -102,8 +102,12 @@ def map_headers(headers):
         elif re.fullmatch(r"[\w ()/.-]{1,64}", header, flags=re.UNICODE) and not re.search(r"\d{4,}", header):
             unrecognized[str(index)] = header
 
+    return fields, protected, unrecognized
+
+
+def complete_mapping(fields, unrecognized, *, hosted):
     available = FIELDS.keys() - fields.keys()
-    guesses = infer_headers(unrecognized, available) if unrecognized and available else {}
+    guesses = infer_headers(unrecognized, available) if not hosted and unrecognized and available else {}
     accepted = False
     for index in unrecognized:
         field = guesses.get(index)
@@ -112,7 +116,7 @@ def map_headers(headers):
             accepted = True
     if not REQUIRED <= fields.keys():
         raise ValueError("Inclua as colunas ID sintético e Nome sintético. Você pode baixar um CSV de exemplo.")
-    return fields, protected, "ia" if accepted else "regras"
+    return "ia" if accepted else "regras"
 
 
 def numeric(value, label, maximum, *, integer=False):
@@ -127,7 +131,7 @@ def numeric(value, label, maximum, *, integer=False):
     return result
 
 
-def build_patient(values, seed):
+def build_patient(values, seed, *, hosted):
     match = PATIENT_ID.fullmatch(values["id"].upper())
     if not match:
         raise ValueError("use um ID iniciado por DEMO-, como DEMO-001.")
@@ -139,6 +143,8 @@ def build_patient(values, seed):
     seed_patient = seed.get(seed_id)
     if seed_patient and canonical(name) != canonical(seed_patient["nome"]):
         raise ValueError("este ID pertence a um cenário de exemplo. Escolha outro ID iniciado por DEMO-.")
+    if hosted and not seed_patient:
+        raise ValueError("no portal hospedado, use os casos do CSV de exemplo.")
     patient = deepcopy(seed_patient) if seed_patient else {
         "id": f"DEMO-{seed_id}",
         "sintetico": True,
@@ -174,13 +180,20 @@ def build_patient(values, seed):
         if not bond:
             raise ValueError("use Bom, Frágil ou Em estabilização para o vínculo.")
         patient["vinculo"]["status_atual"] = bond
-    return patient, {field for field, value in values.items() if value}
+    supplied = {field for field, value in values.items() if value}
+    if hosted:
+        fields = supplied & {"microarea", "linha_cuidado", "pendencia_resumo", "idade", "distancia_ubs_km"}
+        changed = any(patient[field] != seed_patient.get(field) for field in fields)
+        changed |= "status_atual" in supplied and patient["vinculo"]["status_atual"] != seed_patient["vinculo"]["status_atual"]
+        if changed:
+            raise ValueError("os campos dos casos hospedados devem corresponder ao CSV de exemplo.")
+        return seed_patient, supplied
+    return patient, supplied
 
 
-def parse(payload, seed_patients):
+def parse(payload, seed_patients, *, hosted=False):
     try:
         content = payload.decode("utf-8-sig")
-        first = next((line for line in content.splitlines() if line.strip()), "")
         for delimiter in (";", ","):
             reader = csv.reader(StringIO(content, newline=""), delimiter=delimiter, strict=True)
             headers = next((row for row in reader if any(value.strip() for value in row)), [])
@@ -189,24 +202,35 @@ def parse(payload, seed_patients):
         if not 2 <= len(headers) <= MAX_COLUMNS or any(not item.strip() or len(item) > 100 for item in headers):
             raise ValueError("O CSV precisa de uma linha de cabeçalhos com até 40 colunas identificadas.")
 
-        fields, protected, method = map_headers([column.strip() for column in headers])
-        seed = {patient["id"]: patient for patient in seed_patients}
-        patients = {}
+        fields, protected, unrecognized = scan_headers([column.strip() for column in headers])
+        rows = []
         for row in reader:
             if not any(value.strip() for value in row):
                 continue
             line = reader.line_num
-            if len(patients) >= MAX_ROWS:
+            if len(rows) >= MAX_ROWS:
                 raise ValueError(f"Importe até {MAX_ROWS} pacientes por arquivo.")
             if len(row) != len(headers):
                 raise ValueError(f"Linha {line}: o número de valores difere do cabeçalho.")
             if any(row[index].strip() for index in protected):
                 raise ValueError(f"Linha {line}: deixe campos de identificação pessoal e contato vazios.")
-            values = {field: row[index].strip() for field, index in fields.items()}
+            values = [value.strip() for value in row]
+            ids = [values[fields["id"]]] if "id" in fields else values
+            if not any(PATIENT_ID.fullmatch(value.upper()) for value in ids):
+                raise ValueError(f"Linha {line}: use um ID iniciado por DEMO-.")
+            rows.append((line, values))
+
+        if not rows:
+            raise ValueError("O CSV está sem pacientes.")
+        method = complete_mapping(fields, unrecognized, hosted=hosted)
+        seed = {patient["id"]: patient for patient in seed_patients}
+        patients = {}
+        for line, row in rows:
+            values = {field: row[index] for field, index in fields.items()}
             if any(len(value) > 280 or any(not char.isprintable() for char in value) for value in values.values()):
                 raise ValueError(f"Linha {line}: há um valor longo demais ou com caracteres inválidos.")
             try:
-                patient, supplied = build_patient(values, seed)
+                patient, supplied = build_patient(values, seed, hosted=hosted)
             except ValueError as error:
                 raise ValueError(f"Linha {line}: {error}") from error
             if patient["id"] in patients:
@@ -214,8 +238,6 @@ def parse(payload, seed_patients):
             patients[patient["id"]] = patient, supplied
     except (UnicodeError, csv.Error) as error:
         raise ValueError("Salve a planilha como CSV UTF-8, separado por ponto e vírgula ou vírgula.") from error
-    if not patients:
-        raise ValueError("O CSV está sem pacientes.")
     return list(patients.values()), method
 
 

@@ -4,9 +4,9 @@ Protótipo de busca ativa em Atenção Primária à Saúde para apresentação. 
 
 ## Portal da UBS Jardim do Pequi
 
-Acesse a [página inicial](http://127.0.0.1:8000/) e entre como `jardimdopequi` com a senha compartilhada pela equipe para a demonstração. O portal oferece **Importar planilha CSV** e **Fila Territorial**. Em um banco novo, a fila começa vazia. Após a importação, o painel abre com os pacientes gravados no SQLite. Reimporte o mesmo ID para atualizar as colunas preenchidas sem duplicar o paciente.
+Acesse a [página inicial](http://127.0.0.1:8000/) e entre com as credenciais da demonstração. No uso local sem configuração, o usuário padrão é `jardimdopequi`. O portal oferece **Importar planilha CSV** e **Fila Territorial**. Em um banco novo, a fila começa vazia. A atualização de um banco existente preserva os pacientes e as visitas do ACS. Após a importação, o painel abre com os pacientes gravados no SQLite.
 
-O CSV territorial aceita UTF-8, vírgula ou ponto e vírgula, até 256 KB e 500 pacientes. Use uma linha por pessoa, com as colunas `ID sintético` e `Nome sintético`. Os IDs devem começar com `DEMO-`. As colunas opcionais incluem microárea, linha de cuidado, pendência, idade, distância à UBS e vínculo. Baixe o CSV de exemplo no portal para testar com os 15 casos da demonstração. Use apenas dados fictícios e mantenha vazios os campos de identificação pessoal e contato.
+O CSV territorial aceita UTF-8, vírgula ou ponto e vírgula, até 256 KB e 500 pacientes. Use uma linha por pessoa, com as colunas `ID sintético` e `Nome sintético`. Os IDs devem começar com `DEMO-`. As colunas opcionais incluem microárea, linha de cuidado, pendência, idade, distância à UBS e vínculo. No portal hospedado, baixe o exemplo e selecione entre os 15 casos já cadastrados. No ambiente local, a equipe pode criar casos fictícios e reimportar o mesmo ID para atualizar campos preenchidos. Mantenha vazios os campos de identificação pessoal e contato.
 
 Para reconhecer cabeçalhos fora dos formatos conhecidos, configure `AMD_API_KEY` e `AMD_MODEL` no ambiente do servidor. O AMD Token Lab recebe somente os nomes de colunas candidatas a mapeamento. O servidor valida e importa as linhas. Com os cabeçalhos do modelo, a importação funciona pelas regras locais, mesmo sem integração externa.
 
@@ -22,7 +22,9 @@ A [fila territorial](http://127.0.0.1:8000/painel) consulta pacientes, vagas e d
 - **Sebastiana · P02** · simule o contato e confira o bloqueio de teleconsulta no cenário de alerta.
 - **Luzia · P03** · simule falta de resposta à ligação e à mensagem. Confira a rota da microárea 04 no painel do ACS.
 
-Discador e mensageiro trocam eventos simulados entre abas da mesma origem e do mesmo perfil de navegador. A revisão, a agenda reservada no ensaio, o SOAP e a auditoria da jornada ficam no navegador. **Reset Demo** limpa essa jornada local. O servidor preserva as doses do CSV no SQLite. O discador simulado usa apenas o toque do navegador e espera uma confirmação de consentimento explícita antes de preparar o resumo.
+Na rota do ACS, use **Agendar visita** e informe a data e o horário de Goiânia. A visita fica **Agendada** até o ACS usar **Registrar visita realizada**. O SQLite mantém o horário combinado e o momento do registro.
+
+Discador e mensageiro trocam eventos simulados entre abas da mesma origem e do mesmo perfil de navegador. A revisão, a reserva de consultas, o SOAP e a auditoria da jornada ficam no navegador. **Reset Demo** limpa essa jornada local. O servidor preserva as visitas agendadas e realizadas e as doses do CSV no SQLite. O discador simulado usa apenas o toque do navegador e espera uma confirmação de consentimento explícita antes de preparar o resumo.
 
 Quando a API fornecer `estratificacao`, a fila exibe os escores, os fatores e a prioridade do contrato v1. Os casos retornados somente com os campos da Etapa 0 mostram o vínculo da base e aparecem com **Sem escore**. O painel de ACS organiza a rota pela microárea disponível na base sintética.
 
@@ -59,7 +61,7 @@ Os guias registram o planejamento. Para conferir o que já roda, use a descriç�
 
 ## Publicação e serviços
 
-O portal está configurado para [proaps.luisfelipe.me](https://proaps.luisfelipe.me/). O login da UBS protege o acesso aos dados do painel. Os operadores podem configurar `PROAPS_UBS_USER` e `PROAPS_UBS_PASSWORD` no ambiente do servidor para substituir a conta sintética padrão.
+Na hospedagem, o login da UBS usa `DEMO_USER` e `DEMO_PASSWORD`. Para configurar uma conta própria do portal, defina `PROAPS_UBS_USER` e `PROAPS_UBS_PASSWORD` juntos. O navegador recebe uma sessão da UBS. O mapeamento de CSV hospedado usa cabeçalhos reconhecidos localmente. A consulta opcional ao AMD Token Lab fica disponível no ambiente local, depois da validação estrutural do arquivo sintético.
 
 O `Dockerfile` empacota o painel e o servidor. Na VPS, defina `DEMO_USER` e `DEMO_PASSWORD` de pelo menos quatro caracteres para manter o acesso HTTP Basic à API que a Etapa 0 já oferece. O contêiner usa `/state` para o SQLite, que pode ser preservado em um volume Docker. O Caddy usa o [Caddyfile](Caddyfile) na rede Docker do ProAPS e publica o serviço apenas em `127.0.0.1:18740` na VPS. A rota do Cloudflare Tunnel encaminha `proaps.luisfelipe.me` para esse serviço e oferece HTTPS no endereço público.
 

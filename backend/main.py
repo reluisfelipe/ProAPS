@@ -2,16 +2,19 @@ import base64
 import binascii
 import os
 from contextlib import asynccontextmanager
+from datetime import date
 from pathlib import Path
 from secrets import compare_digest
+from typing import Annotated
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field, StringConstraints
 
 from . import database, synthetic_csv, territorial_csv, ubs_auth
-from .settings import CSV_EXAMPLE, DATA_DIR, FRONTEND_DIR, demo_credentials
+from .settings import CSV_EXAMPLE, DATA_DIR, FRONTEND_DIR, demo_credentials, hosted_demo
 
 
 READ_CREDENTIALS = object()
@@ -32,13 +35,21 @@ async def read_csv(request, size, size_message):
     return payload
 
 
-def import_territorial(path, payload):
+def import_territorial(path, payload, *, hosted):
     if payload.removeprefix(b"\xef\xbb\xbf").startswith(synthetic_csv.MARKER[0].encode("utf-8")):
         rows = synthetic_csv.parse(payload)
         result = database.save_import(path, rows)
         return {"pacientes": result["pacientes"], "doses": result["novas_doses"], "mapeamento": "regras"}
-    patients, method = territorial_csv.parse(payload, database.demo_seed()["pacientes"])
+    patients, method = territorial_csv.parse(payload, database.demo_seed()["pacientes"], hosted=hosted)
     return dict(database.save_territorial_import(path, patients), mapeamento=method)
+
+
+class AcsSchedule(BaseModel):
+    encaminhamento_id: str = Field(pattern=r"^[a-zA-Z0-9-]{1,100}$")
+    paciente_id: str = Field(min_length=1, max_length=100)
+    motivo: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
+    dia: date
+    hora: str = Field(pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")
 
 
 def valid_credentials(authorization, expected):
@@ -56,6 +67,7 @@ def valid_credentials(authorization, expected):
 
 def create_app(*, db_path=None, credentials=READ_CREDENTIALS):
     path = Path(db_path or os.getenv("PROAPS_DB_PATH") or DATA_DIR / "proaps.db")
+    hosted = hosted_demo()
     if credentials is READ_CREDENTIALS:
         credentials = demo_credentials()
 
@@ -66,7 +78,7 @@ def create_app(*, db_path=None, credentials=READ_CREDENTIALS):
 
     app = FastAPI(title="ProAPS · Demonstração", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 
-    ubs_auth.register_routes(app, path)
+    ubs_auth.register_routes(app, path, credentials, hosted=hosted)
 
     @app.middleware("http")
     async def demo_access(request, call_next):
@@ -97,6 +109,30 @@ def create_app(*, db_path=None, credentials=READ_CREDENTIALS):
     def slots():
         return {"vagas": database.list_slots(path)}
 
+    @app.get("/api/acs/visitas")
+    def acs_visits():
+        return {"visitas": database.list_acs_visits(path)}
+
+    @app.post("/api/acs/visitas")
+    def schedule_visit(schedule: AcsSchedule):
+        try:
+            visit = database.schedule_acs_visit(
+                path, schedule.encaminhamento_id, schedule.paciente_id,
+                schedule.motivo, schedule.dia.isoformat(), schedule.hora,
+            )
+        except ValueError as error:
+            raise HTTPException(409, str(error)) from error
+        if visit is None:
+            raise HTTPException(404, "Paciente sintético não encontrado.")
+        return {"visita": visit}
+
+    @app.post("/api/acs/visitas/{visit_id}/realizar")
+    def complete_visit(visit_id: str):
+        visit = database.complete_acs_visit(path, visit_id)
+        if visit is None:
+            raise HTTPException(404, "Visita agendada não encontrada.")
+        return {"visita": visit}
+
     @app.get("/api/importacoes/pec/exemplo")
     def example():
         return FileResponse(CSV_EXAMPLE, media_type="text/csv", filename=CSV_EXAMPLE.name)
@@ -122,7 +158,7 @@ def create_app(*, db_path=None, credentials=READ_CREDENTIALS):
     async def territorial_import(request: Request):
         payload = await read_csv(request, MAX_TERRITORIAL_BYTES, "O CSV sintético ultrapassa 256 KB.")
         try:
-            return await run_in_threadpool(import_territorial, path, payload)
+            return await run_in_threadpool(import_territorial, path, payload, hosted=hosted)
         except ValueError as error:
             raise HTTPException(422, str(error)) from error
 

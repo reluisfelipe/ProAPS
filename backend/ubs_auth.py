@@ -36,10 +36,19 @@ def authenticated(path, request: Request):
     return digest is not None and database.active_ubs_session(path, digest, int(time.time()))
 
 
-def register_routes(app: FastAPI, path):
-    username = os.getenv("PROAPS_UBS_USER") or "jardimdopequi"
+def register_routes(app: FastAPI, path, credentials, *, hosted):
+    username = os.getenv("PROAPS_UBS_USER")
     password = os.getenv("PROAPS_UBS_PASSWORD")
+    if bool(username) != bool(password):
+        raise RuntimeError("Configure PROAPS_UBS_USER e PROAPS_UBS_PASSWORD juntos.")
+    if not username and credentials:
+        username, password = credentials
+    if hosted and not username:
+        raise RuntimeError("O portal hospedado exige credenciais próprias da demonstração.")
+    username = username or "jardimdopequi"
     expected = password_digest(password) if password else DEMO_DIGEST
+    if hosted and username == "jardimdopequi" and compare_digest(expected, DEMO_DIGEST):
+        raise RuntimeError("Use uma credencial da equipe para hospedar a demonstração.")
 
     @app.get("/api/sessao")
     def session(request: Request):
@@ -57,7 +66,7 @@ def register_routes(app: FastAPI, path):
         digest = hashlib.sha256(token.encode("ascii")).hexdigest()
         now = int(time.time())
         database.create_ubs_session(path, digest, now, now + SESSION_SECONDS, session_hash(request))
-        secure = request.url.scheme == "https" or os.getenv("PROAPS_HOSTED", "").lower() in {"1", "true"}
+        secure = request.url.scheme == "https" or hosted
         response.set_cookie(
             COOKIE, token, max_age=SESSION_SECONDS, httponly=True, secure=secure, samesite="lax", path="/",
         )
