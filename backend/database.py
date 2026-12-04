@@ -27,6 +27,24 @@ CREATE TABLE IF NOT EXISTS importacoes_auditoria (
     pacientes INTEGER NOT NULL,
     novas_doses INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS fluxo_paciente (
+    paciente_id TEXT PRIMARY KEY REFERENCES pacientes(id),
+    status_fluxo TEXT NOT NULL,
+    chamada_id TEXT UNIQUE,
+    prioridade_equipe REAL
+);
+CREATE TABLE IF NOT EXISTS audit_logs (
+    id INTEGER PRIMARY KEY,
+    timestamp_utc TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    paciente_id TEXT NOT NULL REFERENCES pacientes(id),
+    etapa TEXT NOT NULL,
+    tipo_ator TEXT NOT NULL,
+    identificacao_ator TEXT NOT NULL,
+    acao TEXT NOT NULL,
+    pii_sanitizado_antes_llm INTEGER,
+    detalhes_json TEXT
+);
+CREATE INDEX IF NOT EXISTS audit_logs_paciente ON audit_logs (paciente_id, timestamp_utc, id);
 """
 
 
@@ -56,8 +74,13 @@ def initialize(path):
 def list_patients(path):
     with connect(path) as connection:
         patients = {
-            patient_id: dict(json.loads(record), vacinas_importadas=[])
-            for patient_id, record in connection.execute("SELECT id, dados FROM pacientes ORDER BY id")
+            patient_id: dict(
+                json.loads(record), vacinas_importadas=[], status_fluxo=status, prioridade_equipe=priority,
+            )
+            for patient_id, record, status, priority in connection.execute(
+                """SELECT id, dados, COALESCE(status_fluxo, 'ESTRATIFICADO'), prioridade_equipe
+                   FROM pacientes LEFT JOIN fluxo_paciente ON paciente_id = id ORDER BY id"""
+            )
         }
         for patient_id, vaccine, dose in connection.execute(
             "SELECT paciente_id, imunobiologico, dose FROM vacinas_importadas ORDER BY imunobiologico, dose"

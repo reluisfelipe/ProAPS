@@ -98,9 +98,11 @@ Onde:
 $$B_{\text{interseção}} = \begin{cases} 10, & \text{se } S_{\text{clínico}} \ge 60 \text{ e } S_{\text{vínculo}} \ge 50 \\ 0, & \text{caso contrário} \end{cases}$$
 
 **Exemplo real no Dataset Sintético (João Silva — `P01`):**
-* $S_{\text{clínico}} = 35\text{ (HbA1c 9,2\%)} + 25\text{ (UPA 90d)} + 25\text{ (farmácia 20d)} + 10\text{ (DM2+HAS)} = 95$ *(Alto Risco)*.
+* $S_{\text{clínico}} = 40\text{ (35 HbA1c + 5 PA após o teto)} + 25\text{ (UPA 90d)} + 25\text{ (farmácia 20d)} + 10\text{ (DM2+HAS)} = 100$ *(Alto Risco)*.
 * $S_{\text{vínculo}} = 35\text{ (2 faltas)} + 25\text{ (210d sem APS)} + 15\text{ (espera 58d)} + 10\text{ (3,8 km)} = 85$ *(Vínculo Frágil)*.
-* $P_{\text{final}} = 0{,}60(95) + 0{,}40(85) + 10 = 57 + 34 + 10 = 101$ → **Topo absoluto da fila!**
+* $P_{\text{final}} = 0{,}60(100) + 0{,}40(85) + 10 = 60 + 34 + 10 = 104$.
+
+O [contrato v1](../contrato-api-v1.md) define a saída de integração, incluindo a contribuição efetiva de cada fator após o teto.
 
 **Regra de Acoplamento (`Capacity-Coupled`):** Se a equipe possui $V_{\text{ociosas}} = 14$ vagas ociosas na semana, a fila marca os **Top-14** pacientes ordenados por $P_{\text{final}}$ com a tag `Elegível Semana Atual`, impedindo que a busca ativa crie demanda reprimida sem vaga.
 

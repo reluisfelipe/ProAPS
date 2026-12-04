@@ -5,8 +5,9 @@ Referência comum para o servidor, o painel e o celular durante o hackathon. O a
 | Parte | Situação |
 | --- | --- |
 | Pacientes, vagas e importação | Rotas implementadas na Etapa 0. A estrutura atual permanece como base. |
-| Estratificação | Extensão prevista para a Etapa 1, com base no motor de regras do guia. |
-| Revisão, chamada, SOAP e auditoria | Formatos definidos aqui para as próximas etapas. As respostas de exemplo podem ser usadas enquanto as rotas são implementadas. |
+| Estratificação | Implementada em `GET /api/pacientes`, com base no motor de regras do guia. |
+| Revisão, chamada simulada e auditoria | Aprovação, governança, leitura de chamada, simulações, auditoria e WebSocket implementados. |
+| ElevenLabs, resumo pós-chamada e SOAP | Formatos definidos para as próximas etapas. |
 
 ## Convenções
 
@@ -36,23 +37,32 @@ Referência comum para o servidor, o painel e o celular durante o hackathon. O a
 | `clinico` | `comorbidades_ciap2` e `vacinas_atrasadas` são listas de texto. `hba1c_ultimo` é número anulável, `pa_ultima` é texto anulável no formato `sistólica/diastólica`. `ccu_meses_atraso` e `gestante_semanas` são inteiros anuláveis. `idas_upa_90d`, `internacao_12m` e `dias_atraso_farmacia` são inteiros. `receita_vencida` é booleano. `dias_pos_parto` é inteiro opcional. |
 | `vinculo` | `ultimo_lead_time_dias` é inteiro anulável. `no_shows_12m` e `dias_sem_consulta_aps` são inteiros. `status_atual` usa `bom`, `em_estabilizacao` ou `fragil`. |
 | `vacinas_importadas` | Lista de objetos `{imunobiologico, dose}`, ambos textos. As vacinas importadas também aparecem em `clinico.vacinas_atrasadas`. |
-| `estratificacao` | Objeto acrescido pela Etapa 1. Enquanto estiver ausente, a interface pode exibir o caso sem escore. Os campos atuais permanecem. |
+| `estratificacao` | Objeto calculado pela Etapa 1 com os dados disponíveis, incluindo as vacinas importadas. |
+| `status_fluxo`, `prioridade_equipe` | Estado atual do caso, inicialmente `ESTRATIFICADO`, e prioridade manual numérica ou `null`. |
 
 A Etapa 1 acrescenta `score_clinico` e `score_vinculo` (inteiros de 0 a 100), `classe_risco` (`baixo`, `moderado` ou `alto`), `classe_vinculo` (`bom`, `estabilizacao` ou `fragil`), `fatores_risco` e `fatores_vinculo` (listas de `{fator: texto, pontos: inteiro, fonte: texto}`), `intersecao_critica` (booleano) e `prioridade_final` (número com uma casa decimal, podendo ultrapassar 100 pelo bônus). Os tetos valem para os escores. A interface usa os escores retornados pelo motor e os fatores para explicá-los.
+
+A lista vem em ordem decrescente de prioridade, com desempate por ID. Quando registrada, `prioridade_equipe` define a posição do caso. `estratificacao.elegivel_semana_atual` sinaliza os primeiros casos aguardando revisão até o limite de vagas livres da demonstração. O indicador apoia a revisão da equipe. A reserva de uma vaga acontece durante o fluxo de contato.
+
+No bloco de controle clínico, os fatores acumulam até 40 pontos, começando pelo maior peso. O campo `pontos` registra a contribuição efetiva de cada fator. No caso P01, HbA1c contribui com 35 e a pressão com os 5 pontos restantes. O total é 100 de risco, 85 de fragilidade de vínculo e 104 de prioridade, como no JSON v1.
+
+O motor usa somente fatos registrados para aplicar critérios específicos. Na base sintética inicial, os rótulos exatos das pendências de pré-natal e pós-parto funcionam como indicadores retrocompatíveis. Campos opcionais de `clinico` podem registrar essas pendências explicitamente com `pre_natal_atrasado` e `consulta_puerperal_pendente`, o tempo de interrupção com `abandono_saude_mental_dias` e as condições com `doenca_renal_cronica` e `lesao_orgao_alvo`. O intervalo sem consulta por si só entra no vínculo.
+
+Para o escore, `idas_upa_csap_90d`, quando fornecido, conta apenas as passagens por condições sensíveis à APS. A base sintética inicial usa `idas_upa_90d` para passagens já selecionadas nesse cenário.
 
 Cada vaga tem `id`, `dia`, `hora`, `modalidade` (`teleconsulta` ou `presencial`) e `sintetico: true`. A Etapa 4 pode acrescentar `ocupada` (booleano). A Etapa 0 lista a agenda estática. Quando a reserva simulada estiver pronta, o servidor confirma e vincula o ID da vaga em uma mesma operação.
 
 ## Revisão e chamada · Etapas 2 a 4
 
-| Rota prevista | Entrada | Resposta de sucesso |
-| --- | --- | --- |
-| `POST /api/pacientes/{paciente_id}/aprovar` | `{acao, profissional_nome, profissional_registro, observacao_territorial}`. `acao = "aprovar_ligacao"`. A observação é texto anulável. | `200 {paciente_id, status_fluxo, chamada_id}`, com `status_fluxo = "APROVADO_DISPARO"`. |
-| `POST /api/pacientes/{paciente_id}/governanca` | `{acao, justificativa, profissional_nome}`. Ações `pausar`, `enviar_acs`, `reclassificar`. Nesta última, inclua `nova_prioridade` numérica. | `200 {paciente_id, status_fluxo}`. `PAUSADO_EQUIPE` ou `ENCAMINHADO_ACS` para as duas primeiras ações. Reclassificar preserva o estado atual. |
-| `POST /api/convai/token` | `{paciente_id, chamada_id}`, depois da aprovação e ao tocar em **Atender**. | `200 {chamada_id, token, conversation_id, dynamic_variables}`. `dynamic_variables` oferece `primeiro_nome`, `nome_ubs`, `pendencias_pos_consentimento`, `vagas_tele` e `vagas_presencial`, todos textos sintéticos. |
-| `POST /api/chamadas/encerrar` | `{paciente_id, conversation_id}`. O servidor verifica o vínculo com a chamada autorizada. | `202 {paciente_id, chamada_id, status_fluxo}`, com `status_fluxo = "POS_CONTATO_ANALISE"` enquanto processa. Se já processada, `200` com o mesmo formato e estado final. |
-| `POST /api/chamadas/{chamada_id}/simular` | `{acao}`. `nao_atendeu` aplica-se após aprovação, antes do início da conversa. `sem_resposta` aplica-se após o início do WhatsApp simulado. | `200 {chamada}` em `FALLBACK_WHATSAPP` ou `ENCAMINHADO_ACS`, respectivamente. |
-| `GET /api/pacientes/{paciente_id}/chamada` | ID do paciente na rota. | `200 {chamada}`, com `null` antes do primeiro contato. |
-| `WS /ws/demo` | Mesma origem e acesso da demonstração. | Eventos no formato `{event, paciente_id, chamada_id, status_fluxo}`. O navegador busca a chamada atual ao reconectar. |
+| Rota | Situação | Entrada | Resposta de sucesso |
+| --- | --- | --- | --- |
+| `POST /api/pacientes/{paciente_id}/aprovar` | Implementada | `{acao, profissional_nome, profissional_registro, observacao_territorial}`. `acao = "aprovar_ligacao"`. A observação é texto anulável. | `200 {paciente_id, status_fluxo, chamada_id}`, com `status_fluxo = "APROVADO_DISPARO"`. Repetir a aprovação nessa etapa retorna a mesma chamada. |
+| `POST /api/pacientes/{paciente_id}/governanca` | Implementada | `{acao, justificativa, profissional_nome}`. Ações `pausar`, `enviar_acs`, `reclassificar`. Nesta última, inclua `nova_prioridade` entre 0 e 110. | `200 {paciente_id, status_fluxo}`. `PAUSADO_EQUIPE` ou `ENCAMINHADO_ACS` para as duas primeiras ações. Reclassificar preserva o estado atual. |
+| `POST /api/convai/token` | Prevista | `{paciente_id, chamada_id}`, depois da aprovação e ao tocar em **Atender**. | `200 {chamada_id, token, conversation_id, dynamic_variables}`. `dynamic_variables` oferece `primeiro_nome`, `nome_ubs`, `pendencias_pos_consentimento`, `vagas_tele` e `vagas_presencial`, todos textos sintéticos. |
+| `POST /api/chamadas/encerrar` | Prevista | `{paciente_id, conversation_id}`. O servidor verifica o vínculo com a chamada autorizada. | `202 {paciente_id, chamada_id, status_fluxo}`, com `status_fluxo = "POS_CONTATO_ANALISE"` enquanto processa. Se já processada, `200` com o mesmo formato e estado final. |
+| `POST /api/chamadas/{chamada_id}/simular` | Implementada | `{acao}`. `nao_atendeu` aplica-se após aprovação, antes do início da conversa. `sem_resposta` aplica-se após o início do WhatsApp simulado. | `200 {chamada}` em `FALLBACK_WHATSAPP` ou `ENCAMINHADO_ACS`, respectivamente. |
+| `GET /api/pacientes/{paciente_id}/chamada` | Implementada | ID do paciente na rota. | `200 {chamada}`, com `null` antes do primeiro contato. |
+| `WS /ws/demo` | Implementado | Mesma origem e acesso da demonstração. | Eventos no formato `{event, paciente_id, chamada_id, status_fluxo}`. Use o evento como sinal e confirme o estado pelo GET da chamada. Após reconectar, o celular pode localizar casos em `APROVADO_DISPARO` por `GET /api/pacientes`. |
 
 O servidor obtém o [token de conversa da ElevenLabs](https://elevenlabs.io/docs/eleven-agents/api-reference/conversations/get-webrtc-token) e envia o token temporário apenas na resposta de `POST /api/convai/token`. O [SDK JavaScript](https://elevenlabs.io/docs/eleven-agents/libraries/java-script) recebe esse valor em `conversationToken` para WebRTC. A referência antiga a `signed-url` no guia da Etapa 3 usa o fluxo de WebSocket do provedor. Senhas, chaves e tokens ficam fora dos eventos e da auditoria.
 
@@ -74,7 +84,7 @@ O servidor obtém o [token de conversa da ElevenLabs](https://elevenlabs.io/docs
 
 ## Auditoria · Etapa 7
 
-`GET /api/pacientes/{paciente_id}/auditoria` retorna `200 {audit_logs[]}` com ordem crescente por `timestamp_utc` e `id`. Para um paciente conhecido sem eventos, retorne a lista vazia.
+`GET /api/pacientes/{paciente_id}/auditoria` retorna `200 {audit_logs[]}` com ordem crescente por `timestamp_utc` e `id`. Para um paciente conhecido sem eventos, a API retorna uma lista vazia. As rotas atuais registram as ações da revisão da equipe e as transições simuladas da chamada.
 
 | Campo | Tipo ou valores |
 | --- | --- |

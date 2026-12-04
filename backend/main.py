@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import binascii
 import os
@@ -5,12 +6,13 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from secrets import compare_digest
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.concurrency import run_in_threadpool
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import database, synthetic_csv
+from . import contact, database, risk_engine, synthetic_csv
 from .settings import CSV_EXAMPLE, DATA_DIR, FRONTEND_DIR, demo_credentials
 
 
@@ -33,6 +35,7 @@ def valid_credentials(authorization, expected):
 
 def create_app(*, db_path=None, credentials=READ_CREDENTIALS):
     path = Path(db_path or os.getenv("PROAPS_DB_PATH") or DATA_DIR / "proaps.db")
+    public_origin = os.getenv("PROAPS_PUBLIC_ORIGIN") or None
     if credentials is READ_CREDENTIALS:
         credentials = demo_credentials()
 
@@ -42,6 +45,17 @@ def create_app(*, db_path=None, credentials=READ_CREDENTIALS):
         yield
 
     app = FastAPI(title="ProAPS · Demonstração", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+    demo_sockets: set[WebSocket] = set()
+    event_lock = asyncio.Lock()
+
+    async def publish_event(event):
+        async def send(websocket):
+            try:
+                await asyncio.wait_for(websocket.send_json(event), timeout=1)
+            except (OSError, RuntimeError, TimeoutError, WebSocketDisconnect):
+                demo_sockets.discard(websocket)
+
+        await asyncio.gather(*(send(websocket) for websocket in tuple(demo_sockets)))
 
     @app.middleware("http")
     async def demo_access(request, call_next):
@@ -61,13 +75,69 @@ def create_app(*, db_path=None, credentials=READ_CREDENTIALS):
     def health():
         return {"status": "ok", "modo": "sintetico"}
 
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(request, error):
+        return JSONResponse({"detail": "Confira os campos exigidos para esta ação."}, status_code=422)
+
     @app.get("/api/pacientes")
     def patients():
-        return {"ubs": app.state.ubs, "pacientes": database.list_patients(path)}
+        patients = risk_engine.ordenar_fila(database.list_patients(path), database.list_slots(path))
+        return {"ubs": app.state.ubs, "pacientes": patients}
 
     @app.get("/api/vagas")
     def slots():
         return {"vagas": database.list_slots(path)}
+
+    @app.websocket("/ws/demo")
+    async def demo_events(websocket: WebSocket):
+        origin = websocket.headers.get("origin")
+        scheme = "https" if websocket.url.scheme == "wss" else "http"
+        expected_origin = public_origin or f"{scheme}://{websocket.url.netloc}"
+        if origin != expected_origin:
+            await websocket.close(code=1008)
+            return
+        if credentials and not valid_credentials(websocket.headers.get("authorization", ""), credentials):
+            await websocket.close(code=1008)
+            return
+
+        await websocket.accept()
+        demo_sockets.add(websocket)
+        try:
+            while (await websocket.receive())["type"] != "websocket.disconnect":
+                pass
+        finally:
+            demo_sockets.discard(websocket)
+
+    @app.post("/api/pacientes/{paciente_id}/aprovar")
+    async def approve_patient(paciente_id: str, approval: contact.Approval):
+        async with event_lock:
+            result, created = await run_in_threadpool(contact.approve, path, paciente_id, approval)
+            if created:
+                await publish_event({"event": "incoming_call", **result})
+        return result
+
+    @app.post("/api/pacientes/{paciente_id}/governanca")
+    def review_patient(paciente_id: str, review: contact.Review):
+        return contact.review(path, paciente_id, review)
+
+    @app.get("/api/pacientes/{paciente_id}/chamada")
+    def patient_call(paciente_id: str):
+        return contact.current_call(path, paciente_id)
+
+    @app.get("/api/pacientes/{paciente_id}/auditoria")
+    def patient_audit(paciente_id: str):
+        return contact.audit(path, paciente_id)
+
+    @app.post("/api/chamadas/{chamada_id}/simular")
+    async def simulate_call(chamada_id: str, simulation: contact.Simulation):
+        async with event_lock:
+            call, changed = await run_in_threadpool(contact.simulate, path, chamada_id, simulation.acao)
+            if changed:
+                await publish_event({
+                    "event": "call_status_changed", "paciente_id": call["paciente_id"],
+                    "chamada_id": chamada_id, "status_fluxo": call["status_fluxo"],
+                })
+        return {"chamada": call}
 
     @app.get("/api/importacoes/pec/exemplo")
     def example():
