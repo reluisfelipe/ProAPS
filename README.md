@@ -4,7 +4,7 @@ Protótipo de busca ativa em Atenção Primária à Saúde para apresentação. 
 
 ## Portal da UBS Jardim do Pequi
 
-Acesse a [página inicial](http://127.0.0.1:8000/) e entre com as credenciais da demonstração. No uso local sem configuração, o usuário padrão é `jardimdopequi`. O portal oferece **Importar planilha CSV** e **Fila Territorial**. Em um banco novo, a fila começa vazia. Na primeira atualização de um banco anterior ao portal, os casos do catálogo só entram na fila se tiverem dados alterados ou atividade registrada, como vacinação, visita ou contato. As filas já existentes são preservadas. Após a importação, o painel abre com os pacientes gravados no SQLite.
+Acesse a [página inicial]([http://127.0.0.1:8000/](https://proaps.luisfelipe.me/login)) e entre com as credenciais da demonstração. No uso local sem configuração, o usuário padrão é `jardimdopequi`. O portal oferece **Importar planilha CSV** e **Fila Territorial**. Em um banco novo, a fila começa vazia. Na primeira atualização de um banco anterior ao portal, os casos do catálogo só entram na fila se tiverem dados alterados ou atividade registrada, como vacinação, visita ou contato. As filas já existentes são preservadas. Após a importação, o painel abre com os pacientes gravados no SQLite.
 
 O portal aceita arquivos CSV UTF-8, separados por vírgula ou ponto e vírgula, com até 256 KB e 500 pacientes. Use uma linha por pessoa. Os dois formatos disponíveis são:
 
