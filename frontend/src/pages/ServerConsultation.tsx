@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useState } from 'react'
 import type { FormEvent } from 'react'
-import { Mic, Video } from 'lucide-react'
+import { Video } from 'lucide-react'
 import { Badge, Empty, Loading, Notice } from '../components'
 import { dateLabel } from '../model'
 import type { Patient } from '../model'
-import { DEMO_PROFESSIONAL, errorMessage, revisePlan, scheduled, signConsultation, synthesize } from '../workflow'
+import { DEMO_PROFESSIONAL, errorMessage, revisePlan, scheduled, signConsultation } from '../workflow'
 import type { Call, Consultation, SoapFields } from '../workflow'
+import ConsultationAudio from './ConsultationAudio'
+import JitsiRoom from './JitsiRoom'
 
 const fields: [keyof SoapFields, string][] = [
   ['subjetivo', 'S · Subjetivo'], ['objetivo', 'O · Objetivo'], ['avaliacao', 'A · Avaliação'], ['plano', 'P · Plano'],
@@ -77,91 +79,6 @@ function SoapEditor({ patient, initial, onSign }: { patient: Patient; initial: C
   </form>
 }
 
-function ConsultationAudio({ patient, onSuccess }: { patient: Patient; onSuccess: () => Promise<void> }) {
-  const recorder = useRef<MediaRecorder | null>(null)
-  const stream = useRef<MediaStream | null>(null)
-  const mounted = useRef(true)
-  const [recording, setRecording] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [audio, setAudio] = useState<Blob | null>(null)
-  const [error, setError] = useState('')
-
-  useEffect(() => {
-    mounted.current = true
-    return () => {
-      mounted.current = false
-      if (recorder.current?.state === 'recording') recorder.current.stop()
-      stream.current?.getTracks().forEach(track => track.stop())
-    }
-  }, [])
-
-  async function prepareRecording() {
-    setBusy(true)
-    setError('')
-    let media: MediaStream | undefined
-    try {
-      if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
-        throw new Error('A gravação exige um navegador compatível em HTTPS ou no computador local.')
-      }
-      media = await navigator.mediaDevices.getUserMedia({ audio: true })
-      if (!mounted.current) {
-        media.getTracks().forEach(track => track.stop())
-        return
-      }
-      const current = new MediaRecorder(media)
-      const chunks: Blob[] = []
-      current.ondataavailable = event => { if (event.data.size) chunks.push(event.data) }
-      current.onstop = () => {
-        media?.getTracks().forEach(track => track.stop())
-        if (!mounted.current) return
-        setRecording(false)
-        if (chunks.length) setAudio(new Blob(chunks, { type: current.mimeType }))
-        else setError('Nenhum áudio foi gravado. Tente novamente.')
-      }
-      current.start()
-      stream.current = media
-      recorder.current = current
-      setAudio(null)
-      setRecording(true)
-    } catch (failure) {
-      media?.getTracks().forEach(track => track.stop())
-      if (mounted.current) setError(errorMessage(failure))
-    } finally {
-      if (mounted.current) setBusy(false)
-    }
-  }
-
-  async function send() {
-    if (!audio) return
-    if (audio.size > 6 * 1024 * 1024) {
-      setError('O áudio excede 6 MB. Selecione um trecho menor.')
-      return
-    }
-    setBusy(true)
-    setError('')
-    try {
-      await synthesize(patient.id, audio)
-      await onSuccess()
-    } catch (failure) {
-      setError(errorMessage(failure))
-    } finally {
-      setBusy(false)
-    }
-  }
-  return <div className="inner-card">
-    <p>Grave o microfone deste dispositivo ou anexe um áudio fictício de até 6 MB.</p>
-    <div className="action-stack">
-      {recording ? <button onClick={() => recorder.current?.stop()}>Parar gravação</button> :
-        <button disabled={busy} onClick={() => void prepareRecording()}><Mic size={16} /> Gravar áudio</button>}
-      <button className="primary" disabled={!audio || recording || busy} onClick={() => void send()}>{busy && audio ? 'Processando…' : 'Enviar áudio e sintetizar SOAP'}</button>
-    </div>
-    <label>Arquivo de áudio<input type="file" accept="audio/webm,audio/ogg,audio/wav,audio/mp4,.webm,.ogg,.wav,.m4a" disabled={recording || busy}
-      onChange={event => { setAudio(event.target.files?.[0] ?? null); setError('') }} /></label>
-    {audio && <p role="status">Áudio pronto para envio.</p>}
-    {error && <p role="alert">{error}</p>}
-  </div>
-}
-
 export default function ServerConsultation({ patient, call, resource, onSign }: {
   patient: Patient; call?: Call | null
   resource: { data?: { consulta: Consultation | null }; error: string; retry: () => Promise<void> }
@@ -170,14 +87,26 @@ export default function ServerConsultation({ patient, call, resource, onSign }: 
   if (!call || !scheduled(call)) return <section className="surface"><Empty
     title={call?.teleconsulta_bloqueada || call?.status_fluxo === 'URGENCIA_SAMU_UPA' ? 'Teleconsulta bloqueada' : 'Aguardando vaga confirmada'}
     body="A consulta da demonstração fica disponível após a confirmação de uma vaga pelo servidor." /></section>
+  const room = call.status_fluxo === 'AGENDADO_TELECONSULTA' ? call.jitsi_room ?? null : null
+  return <ConfirmedConsultation key={room ?? patient.id} room={room} patient={patient} resource={resource} onSign={onSign} />
+}
+
+function ConfirmedConsultation({ room, patient, resource, onSign }: {
+  room: string | null; patient: Patient
+  resource: { data?: { consulta: Consultation | null }; error: string; retry: () => Promise<void> }
+  onSign: () => void
+}) {
   const current = resource.data?.consulta
-  const room = call.status_fluxo === 'AGENDADO_TELECONSULTA' ? call.jitsi_room : null
+  const [roomOpen, setRoomOpen] = useState(false)
+  const [joined, setJoined] = useState(false)
+  const closeRoom = useCallback(() => { setJoined(false); setRoomOpen(false) }, [])
   return <section className="surface inner-card">
     <div className="card-heading"><span className="tile-icon"><Video size={20} /></span><div><h2>Consulta e SOAP</h2><p>Revise e assine o registro da consulta sintética.</p></div></div>
-    {room && <a className="button" href={'https://meet.jit.si/' + encodeURIComponent(room)} target="_blank" rel="noopener noreferrer"><Video size={16} /> Abrir sala Jitsi</a>}
+    {room && <JitsiRoom room={room} open={roomOpen} joined={joined} onOpen={() => setRoomOpen(true)}
+      onJoined={setJoined} onClose={closeRoom} />}
     {resource.error ? <Notice tone="red"><span role="alert">{resource.error}</span><button onClick={() => void resource.retry()}>Tentar novamente</button></Notice> :
       !resource.data ? <Loading label="Carregando a consulta" /> :
         current ? <SoapEditor key={current.id} patient={patient} initial={current} onSign={async () => { await resource.retry(); onSign() }} /> :
-        <ConsultationAudio patient={patient} onSuccess={resource.retry} />}
+        <ConsultationAudio patientId={patient.id} withTab={Boolean(room)} joined={joined} onSuccess={resource.retry} />}
   </section>
 }
