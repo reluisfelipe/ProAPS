@@ -137,6 +137,11 @@ class LiveFlowTests(unittest.TestCase):
             return details
 
         self.providers.conversation = emergency
+        review = self.client.post("/api/pacientes/P02/governanca", json={
+            "acao": "reclassificar", "profissional_nome": "Enfermeira demo",
+            "justificativa": "Ensaio de urgência.", "nova_prioridade": 110,
+        })
+        self.assertEqual(review.status_code, 200, review.text)
         self.assertEqual(self.token("P02").status_code, 200)
         self.assertEqual(self.close_call("P02").status_code, 202)
         call = self.call("P02")

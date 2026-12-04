@@ -4,14 +4,14 @@ Protótipo de busca ativa em Atenção Primária à Saúde para apresentação. 
 
 ## Portal da UBS Jardim do Pequi
 
-Acesse a [página inicial da demonstração](https://proaps.luisfelipe.me/login) e entre com as credenciais da unidade. No uso local sem configuração, o usuário padrão é `jardimdopequi`. O portal oferece **Importar planilha CSV** e **Fila Territorial**. Em um banco novo, a fila começa vazia. Na primeira atualização de um banco anterior ao portal, os casos do catálogo só entram na fila se tiverem dados alterados ou atividade registrada, como vacinação, visita ou contato. As filas já existentes são preservadas. Após a importação, o painel abre com os pacientes gravados no SQLite.
+Acesse a [página inicial da demonstração](https://proaps.luisfelipe.me/login) e entre com as credenciais da unidade. No uso local sem configuração, o usuário padrão é `jardimdopequi`. O portal começa com a agenda da UBS e uma fila vazia em cada banco novo. Para inserir pacientes, selecione o arquivo em **Importar planilha CSV** e confirme o envio. O painel lê do SQLite os dados enviados nas planilhas. Publicar o site, reiniciá-lo ou baixar a planilha de exemplo preserva a fila existente.
 
 O portal aceita arquivos CSV UTF-8, separados por vírgula ou ponto e vírgula, com até 256 KB e 500 pacientes. Use uma linha por pessoa. Os dois formatos disponíveis são:
 
 - **Extração bruta sintética do SUS.** Mantenha o preâmbulo que identifica a extração como 100% sintética e os cabeçalhos do modelo, em qualquer ordem. Use ID de registro como `P01`, CNS fictício correspondente como `DEMO-P01` e CPF em branco. Os telefones podem ficar vazios ou trazer o marcador `[SINTÉTICO]`. O importador descarta o CNS, os telefones, o campo de endereço do PEC, a data de nascimento e o nome social. Para o exercício do SAMU, a coluna opcional `Endereço adscrito simulado` aceita um endereço fictício seguido de `[SINTÉTICO]`. Ele aparece no alerta do mensageiro após o consentimento, com um lembrete para informar a localização atual ao SAMU. Os campos clínicos, territoriais e de vínculo alimentam os algoritmos pelas regras locais. Esse formato funciona no ambiente local e no portal hospedado.
-- **CSV territorial simples.** Use as colunas `ID sintético` e `Nome sintético` com IDs iniciados por `DEMO-`. Pode incluir microárea, linha de cuidado, pendência, idade, distância à UBS e vínculo. No portal hospedado, esse formato continua limitado aos casos do CSV de exemplo. No ambiente local, pode carregar casos fictícios adicionais.
+- **CSV territorial simples.** Use as colunas `ID sintético` e `Nome sintético` com IDs iniciados por `DEMO-`. Pode incluir microárea, linha de cuidado, pendência, idade, distância à UBS e vínculo. O formato funciona no ambiente local e no portal hospedado.
 
-Reimporte um ID para atualizar seu registro. Na extração SUS, uma célula vazia em um campo clínico representa informação ausente. Uma linha inválida impede a gravação do arquivo inteiro e a interface indica o problema. O sistema mantém os vínculos dos casos já importados, inclusive encaminhamentos, vagas e visitas do ACS.
+Reimporte um ID para atualizar o registro do mesmo paciente. Na extração SUS, uma célula vazia em um campo clínico representa informação ausente. Uma linha inválida impede a gravação do arquivo inteiro e a interface indica o problema. O sistema mantém os vínculos dos casos já importados, inclusive encaminhamentos, vagas e visitas do ACS. Use um novo ID para outro paciente quando o registro já tiver histórico de atendimento.
 
 Na extração SUS, a indicação de atraso vacinal usa as doses discriminadas como atrasadas. A contagem geral de passagens na UPA fica visível na ficha. Para pontuar passagens sensíveis à APS, informe separadamente a coluna opcional `Passagens UPA por CSAP (90d)`. O sistema conserva todos os CIAP-2 registrados. Para o fator de comorbidade, usa `Comorbidades crônicas (CIAP-2)` quando disponível ou o conjunto de códigos crônicos reconhecidos no cenário (K86, R95, R96, T89 e T90). Idade gestacional e dias pós-parto não informam por si só se há consulta em atraso.
 
@@ -19,11 +19,11 @@ Para reconhecer cabeçalhos alternativos do CSV simples no ambiente local, confi
 
 ## O que a Etapa 0 entrega
 
-A demonstração mantém 14 horários fictícios. Abra **Opções da demonstração** no rodapé e use **Importar CSV de vacinação** para vincular as três pendências vacinais ao caso P05, Pedro. O CSV reproduz nomes de coluna e metadados inspirados na Figura 11.8 do manual do PEC. Usa identificadores de teste e campos pessoais vazios. A segunda importação preserva uma cópia de cada dose. A compatibilidade com exportações reais do PEC depende de validação posterior.
+A demonstração mantém 14 horários fictícios. Após carregar a fila pelo portal, baixe o CSV de vacinação em **Opções da demonstração** e envie o arquivo por **Importar planilha CSV**. As pendências do exemplo são vinculadas ao caso P05, Pedro, se ele já estiver na fila. O CSV usa metadados inspirados na Figura 11.8 do manual do PEC, identificadores de teste e campos pessoais vazios. A segunda importação preserva uma cópia de cada dose. A compatibilidade com exportações reais do PEC depende de validação posterior.
 
 ## Ensaio integrado das Frentes 1 e 2
 
-A [fila territorial](http://127.0.0.1:8000/painel) consulta pacientes, vagas e doses importadas pela API da mesma origem. O rodapé oferece o download e a importação do CSV de vacinação em **Opções da demonstração**. A agenda da demonstração fica abaixo da fila. A ficha do paciente também exibe as doses registradas.
+A [fila territorial](http://127.0.0.1:8000/painel) consulta pacientes, vagas e doses importadas pela API da mesma origem. O rodapé oferece o download do CSV de vacinação e um atalho para o envio manual em **Opções da demonstração**. A agenda da demonstração fica abaixo da fila. A ficha do paciente também exibe as doses registradas.
 
 Para o teste de ponta a ponta do [Ebook, página 6](docs/concurso/Ebook%20IA%20Med%20Challenge%202026.pdf#page=6), importe a [extração SUS com 100 casos sintéticos](data/extracao_sus_100_ubs_jardim_do_pequi_ensaio.csv) pelo portal. Use um banco de ensaio vazio para verificar 100 pacientes e 14 elegíveis. Busque a ficha pelo ID sintético.
 
@@ -117,7 +117,7 @@ Use o [contrato de dados v1](docs/contrato-api-v1.md) como referência para a in
 | `GET /api/pacientes` | `ubs` e `pacientes[]`. Cada caso traz `id`, `clinico`, `vinculo`, `vulnerabilidade` e `vacinas_importadas[]`. |
 | `GET /api/vagas` | `vagas[]`, com `id`, `dia` (AAAA-MM-DD), `hora` e `modalidade`. |
 | `POST /api/login`, `GET /api/sessao`, `POST /api/logout` | Abre, consulta e encerra a sessão da UBS. |
-| `GET /api/importacoes/territorial/exemplo` | Baixa o CSV sintético do portal. |
+| `GET /api/importacoes/territorial/exemplo` | Baixa a planilha de ensaio versionada no Git. |
 | `POST /api/importacoes/territorial` | Recebe o CSV em `text/csv` e grava os pacientes na fila. Retorna o número de pacientes processados e o método de mapeamento. |
 | `GET /api/importacoes/pec/exemplo` | Arquivo da demonstração. |
 | `POST /api/importacoes/pec` | Recebe o arquivo em `text/csv` e devolve `linhas`, `pacientes` e `novas_doses`. |

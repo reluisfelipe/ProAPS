@@ -5,6 +5,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 DATA_DIR = ROOT / "data"
 CSV_EXAMPLE = DATA_DIR / "busca_ativa_pec_exemplo.csv"
+TERRITORIAL_EXAMPLE = DATA_DIR / "extracao_sus_100_ubs_jardim_do_pequi_ensaio.csv"
 FRONTEND_DIR = ROOT / "frontend" / "dist"
 
 

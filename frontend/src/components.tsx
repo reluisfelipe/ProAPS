@@ -2,12 +2,12 @@ import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link, matchPath, Outlet, useLocation } from 'react-router-dom'
 import { Activity, CalendarDays, Check, ChevronRight, ClipboardList, Download, FileUp, HeartPulse, House, Info, LogOut, MapPinned, MessageCircle, Phone, RotateCcw, ShieldAlert, Users, X } from 'lucide-react'
-import { importSample, useDashboard } from './data'
+import { useDashboard } from './data'
 import { approve, errorMessage, resetWorkflow, review } from './workflow'
 import { MAX_PRIORITY } from './model'
 import type { Metric, Patient, VaccineDose } from './model'
 import { ThemeToggle } from './theme'
-import { Button, DownloadLink } from './controls'
+import { ActionLink, Button, DownloadLink } from './controls'
 
 const navigation = [
   { path: '/inicio', label: 'Início', icon: House },
@@ -41,7 +41,6 @@ export function Shell({ onLogout }: { onLogout: () => Promise<void> }) {
   const [resetOpen, setResetOpen] = useState(false)
   const [resetting, setResetting] = useState(false)
   const [resetError, setResetError] = useState('')
-  const [importing, setImporting] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
   const [notice, setNotice] = useState<{ text: string; error?: boolean; demo?: boolean } | null>(null)
   useEffect(() => {
@@ -58,22 +57,6 @@ export function Shell({ onLogout }: { onLogout: () => Promise<void> }) {
     { title: 'Pendências importadas', value: imported, note: 'Doses registradas no servidor', icon: ClipboardList, tone: 'green', demoNote: false },
     { title: 'Contatos em andamento', value: patients.filter(p => ['APROVADO_DISPARO', 'EM_LIGACAO_WIFI', 'FALLBACK_WHATSAPP', 'POS_CONTATO_ANALISE'].includes(p.status)).length, note: 'Acompanhados no servidor', icon: MessageCircle, tone: 'neutral', demoNote: false },
   ]
-  async function runImport() {
-    setImporting(true)
-    setNotice(null)
-    try {
-      const result = await importSample()
-      const text = result.novas_doses === 0
-        ? 'Esse CSV já foi importado. Nenhuma pendência foi duplicada.'
-        : result.novas_doses + (result.novas_doses === 1 ? ' pendência incluída' : ' pendências incluídas') + ' a partir do CSV de exemplo.'
-      await refresh()
-      setNotice({ text, demo: true })
-    } catch (error) {
-      setNotice({ text: error instanceof Error ? error.message : 'Não foi possível importar o CSV.', error: true })
-    } finally {
-      setImporting(false)
-    }
-  }
   async function reset() {
     setResetting(true)
     setResetError('')
@@ -119,7 +102,7 @@ export function Shell({ onLogout }: { onLogout: () => Promise<void> }) {
             </nav>
             <div className="header-actions">
               <ThemeToggle />
-              <Button className="header-signout" onClick={() => void signOut()} disabled={signingOut || importing}><LogOut size={17} aria-hidden="true" /> Sair</Button>
+              <Button className="header-signout" onClick={() => void signOut()} disabled={signingOut}><LogOut size={17} aria-hidden="true" /> Sair</Button>
             </div>
           </div>
         </header>
@@ -136,7 +119,7 @@ export function Shell({ onLogout }: { onLogout: () => Promise<void> }) {
             <summary>Opções da demonstração</summary>
             <div className="demo-tools-actions">
               <DownloadLink variant="demo" href="/api/importacoes/pec/exemplo"><Download size={16} /> Baixar CSV de vacinação</DownloadLink>
-              <Button variant="demo" onClick={() => void runImport()} disabled={importing}><FileUp size={16} /> {importing ? 'Importando…' : 'Importar CSV de vacinação'}</Button>
+              <ActionLink variant="demo" to="/inicio"><FileUp size={16} /> Enviar CSV de vacinação</ActionLink>
               <Button variant="demo" onClick={() => { setResetError(''); setResetOpen(true) }}><RotateCcw size={16} /> Reiniciar demo</Button>
             </div>
           </details>

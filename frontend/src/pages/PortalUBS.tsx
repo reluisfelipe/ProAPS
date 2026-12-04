@@ -107,7 +107,7 @@ export function UnitHome() {
         <p>Adicione casos à fila ou atualize os registros com o mesmo ID <span className="demo-text">sintético</span>.</p>
         <form className="portal-upload" onSubmit={upload} aria-busy={busy}>
           <label>Planilha de pacientes<input type="file" accept=".csv,text/csv" required disabled={busy} aria-describedby="csv-format" onChange={event => { setFile(event.target.files?.[0] ?? null); setUploadError('') }} /></label>
-          <p id="csv-format">CSV UTF-8, até 256 KB e 500 casos. <span className="demo-text">Use a extração SUS sintética com seu preâmbulo ou o CSV simples com ID e nome sintéticos.</span></p>
+          <p id="csv-format">CSV UTF-8, até 256 KB e 500 casos. <span className="demo-text">Envie a extração SUS sintética ou o CSV simples. Para importar vacinação, carregue os pacientes na fila primeiro.</span></p>
           <label className="portal-check demo-text"><input type="checkbox" required disabled={busy} /> Confirmo que a planilha contém apenas dados sintéticos.</label>
           {uploadError && <div className="notice red" role="alert"><p>{uploadError}</p></div>}
           <div className="portal-upload-actions">
