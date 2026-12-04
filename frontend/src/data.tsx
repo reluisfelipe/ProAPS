@@ -1,0 +1,146 @@
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
+import type { BondStatus, Metric, Patient, Slot, Stratification, VaccineDose } from './model'
+
+type Unit = { nome: string; municipio: string }
+type SourceBond = 'bom' | 'fragil' | 'em_estabilizacao'
+type ReportedPatient = {
+  id: string
+  nome: string
+  idade: number
+  microarea: string
+  distancia_ubs_km: number
+  linha_cuidado: string
+  pendencia_resumo: string
+  vacinas_importadas: VaccineDose[]
+  estratificacao?: Stratification | null
+  clinico: {
+    comorbidades_ciap2: string[]
+    hba1c_ultimo: number | null
+    pa_ultima: string | null
+    ccu_meses_atraso: number | null
+    gestante_semanas: number | null
+    dias_pos_parto?: number
+    vacinas_atrasadas: string[]
+    idas_upa_90d: number
+    internacao_12m: number
+    dias_atraso_farmacia: number
+    receita_vencida: boolean
+  }
+  vinculo: {
+    status_atual: SourceBond
+    no_shows_12m: number
+    dias_sem_consulta_aps: number
+    ultimo_lead_time_dias: number | null
+  }
+  vulnerabilidade: {
+    dificuldade_locomocao: boolean
+  }
+}
+
+type Dashboard = { unit: Unit; patients: Patient[]; slots: Slot[] }
+type ImportResult = { linhas: number; pacientes: number; novas_doses: number }
+
+const bondStatuses: Record<SourceBond, BondStatus> = {
+  bom: 'Bom vínculo',
+  fragil: 'Frágil',
+  em_estabilizacao: 'Em estabilização',
+}
+const numberFormat = new Intl.NumberFormat('pt-BR')
+const dashContext = createContext<(Dashboard & { refresh: () => Promise<void> }) | null>(null)
+
+function mapPatient(source: ReportedPatient): Patient {
+  const { clinico: c, vinculo: v } = source
+  const recent: Metric[] = []
+  if (c.hba1c_ultimo !== null) recent.push(['HbA1c', numberFormat.format(c.hba1c_ultimo) + '%'])
+  if (c.pa_ultima) recent.push(['Pressão arterial', c.pa_ultima + ' mmHg'])
+  if (c.ccu_meses_atraso !== null) recent.push(['Rastreamento de colo do útero', c.ccu_meses_atraso ? c.ccu_meses_atraso + ' meses de atraso' : 'Em dia'])
+  if (c.gestante_semanas !== null) recent.push(['Gestação', c.gestante_semanas + ' semanas'])
+  if (c.dias_pos_parto !== undefined) recent.push(['Pós-parto', c.dias_pos_parto + ' dias'])
+  if (c.dias_atraso_farmacia > 0) recent.push(['Farmácia', c.dias_atraso_farmacia + ' dias de atraso'])
+  if (c.receita_vencida) recent.push(['Receita', 'Vencida'])
+  if (c.idas_upa_90d > 0) recent.push(['Passagens em UPA (90 dias)', String(c.idas_upa_90d)])
+  if (c.internacao_12m > 0) recent.push(['Internações (12 meses)', String(c.internacao_12m)])
+  if (c.vacinas_atrasadas.length > 0) recent.push(['Vacinas em atraso', c.vacinas_atrasadas.join(', ')])
+  const bondFactors: Metric[] = [['Faltas (12 meses)', String(v.no_shows_12m)], ['Dias sem consulta APS', String(v.dias_sem_consulta_aps)]]
+  if (v.ultimo_lead_time_dias !== null) bondFactors.push(['Espera pelo último atendimento', v.ultimo_lead_time_dias + ' dias'])
+  if (source.vulnerabilidade.dificuldade_locomocao) bondFactors.push(['Dificuldade de locomoção', 'Registrada no cenário'])
+  const score = source.estratificacao ?? undefined
+  const bondStatus = score ? bondStatuses[score.classe_vinculo === 'estabilizacao' ? 'em_estabilizacao' : score.classe_vinculo] : bondStatuses[v.status_atual]
+  return {
+    id: source.id, name: source.nome, age: source.idade, area: source.microarea,
+    distance: numberFormat.format(source.distancia_ubs_km),
+    line: source.linha_cuidado, gap: source.pendencia_resumo,
+    bondStatus, bondFactors, recent, vaccines: source.vacinas_importadas,
+    ciap: c.comorbidades_ciap2, stratification: score,
+  }
+}
+
+async function requestJson<T>(path: string, options?: RequestInit): Promise<T> {
+  const response = await fetch(path, options)
+  let result: unknown
+  try {
+    result = await response.json()
+  } catch {
+    throw new Error('O servidor retornou uma resposta inválida.')
+  }
+  if (!response.ok) {
+    const detail = (result as { detail?: unknown } | null)?.detail
+    throw new Error(typeof detail === 'string' ? detail : 'O serviço não respondeu. Tente novamente.')
+  }
+  return result as T
+}
+
+export async function importSample() {
+  const sample = await fetch('/api/importacoes/pec/exemplo')
+  if (!sample.ok) throw new Error('Não foi possível abrir o CSV de exemplo.')
+  return requestJson<ImportResult>('/api/importacoes/pec', {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/csv' },
+    body: await sample.arrayBuffer(),
+  })
+}
+
+export function DashboardProvider({ children }: { children: ReactNode }) {
+  const [snapshot, setSnapshot] = useState<Dashboard | null>(null)
+  const [error, setError] = useState('')
+  const pending = useRef<AbortController | null>(null)
+  const refresh = useCallback(async () => {
+    pending.current?.abort()
+    const controller = new AbortController()
+    pending.current = controller
+    setError('')
+    try {
+      const [{ ubs, pacientes }, { vagas }] = await Promise.all([
+        requestJson<{ ubs: Unit; pacientes: ReportedPatient[] }>('/api/pacientes', { signal: controller.signal }),
+        requestJson<{ vagas: Slot[] }>('/api/vagas', { signal: controller.signal }),
+      ])
+      if (!controller.signal.aborted) setSnapshot({ unit: ubs, patients: pacientes.map(mapPatient), slots: vagas })
+    } catch (err) {
+      if (!controller.signal.aborted) setError(err instanceof Error ? err.message : 'A base de demonstração está indisponível.')
+    }
+  }, [])
+
+  useEffect(() => {
+    void refresh()
+    return () => pending.current?.abort()
+  }, [refresh])
+
+  if (!snapshot) return <>
+    <div className="legal">Protótipo experimental · Dados 100% sintéticos · Uso não clínico</div>
+    <main className="shell-content">
+      {error ? <div className="notice red" role="alert"><div><p>{error}</p><button onClick={() => void refresh()}>Tentar novamente</button></div></div> :
+        <p role="status">Carregando dados de demonstração…</p>}
+    </main>
+  </>
+  return <dashContext.Provider value={{ ...snapshot, refresh }}>
+    {error && <div className="notice red" role="alert"><div><p>{error}</p><button onClick={() => void refresh()}>Tentar novamente</button></div></div>}
+    {children}
+  </dashContext.Provider>
+}
+
+export function useDashboard() {
+  const dashboard = useContext(dashContext)
+  if (!dashboard) throw new Error('Base de demonstração indisponível.')
+  return dashboard
+}

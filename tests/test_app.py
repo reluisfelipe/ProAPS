@@ -97,10 +97,33 @@ class DemoTests(unittest.TestCase):
             self.assertEqual(guarded.get("/painel", auth=("equipe", "incorreta")).status_code, 401)
             self.assertEqual(guarded.get("/api/pacientes", auth=("equipe", "senha-de-teste-segura")).status_code, 200)
 
+    def test_frontend_routes_serve_the_build_and_require_demo_access(self):
+        build = Path(self.temp_dir.name) / "build"
+        build.mkdir()
+        entry = "<!doctype html><title>ProAPS</title>"
+        (build / "index.html").write_text(entry, encoding="utf-8")
+        auth = ("equipe", "senha-de-teste-segura")
+        with patch("backend.main.FRONTEND_DIR", build):
+            with TestClient(create_app(db_path=self.db, credentials=auth)) as guarded:
+                for route in ("/", "/painel", "/paciente/P01", "/acs", "/chamada-paciente", "/whatsapp-paciente"):
+                    with self.subTest(route=route):
+                        self.assertEqual(guarded.get(route).status_code, 401)
+                        response = guarded.get(route, auth=auth)
+                        self.assertEqual(response.status_code, 200)
+                        self.assertEqual(response.text, entry)
+                self.assertEqual(guarded.get("/api/rota-inexistente", auth=auth).status_code, 404)
+
     def test_hosted_demo_requires_complete_authentication_configuration(self):
         with patch.dict(os.environ, {"PROAPS_HOSTED": "true", "DEMO_USER": "equipe", "DEMO_PASSWORD": ""}, clear=False):
             with self.assertRaises(RuntimeError):
                 create_app(db_path=self.db)
+
+    def test_hosted_demo_accepts_configured_pin_and_still_requires_authentication(self):
+        with patch.dict(os.environ, {"PROAPS_HOSTED": "true", "DEMO_USER": "equipe", "DEMO_PASSWORD": "1234"}, clear=False):
+            with TestClient(create_app(db_path=self.db)) as hosted:
+                self.assertEqual(hosted.get("/api/health").status_code, 401)
+                self.assertEqual(hosted.get("/api/health", auth=("equipe", "0000")).status_code, 401)
+                self.assertEqual(hosted.get("/api/health", auth=("equipe", "1234")).status_code, 200)
 
 
 if __name__ == "__main__":

@@ -6,7 +6,17 @@ Protótipo de busca ativa em Atenção Primária à Saúde para apresentação. 
 
 O painel abre com 15 casos e 14 horários fictícios. Clique em **Importar CSV de exemplo** para vincular as três pendências vacinais ao caso P05, Pedro. Abra o registro para ver as doses. A segunda importação não duplica registros. O CSV reproduz 13 nomes de coluna e metadados inspirados na Figura 11.8 do manual do PEC, usa um identificador explícito de teste e deixa campos pessoais em branco. A compatibilidade com exportações reais do PEC depende de validação posterior.
 
-As outras etapas do plano ficam com a estratificação de risco, a decisão profissional, a ligação no celular, a ficha da consulta e o seguimento. O protótipo inicial apenas carrega, importa e exibe a base. Nenhum contato, diagnóstico, agendamento ou encaminhamento real sai desta versão.
+## Frontend integrado à Etapa 0
+
+A [fila territorial](http://127.0.0.1:8000/painel) consulta pacientes, vagas e doses importadas pela API da mesma origem. Use **Baixar CSV de exemplo** ou **Importar CSV de exemplo** no cabeçalho. A agenda da demonstração fica abaixo da fila. A ficha do paciente também exibe as doses registradas.
+
+- **João · P01** · abra a ficha, aprove e simule o contato. Confirme o consentimento no roteiro de chamada e encerre a ligação. O fluxo seleciona uma vaga de teleconsulta da agenda sintética. Revise o SOAP, confirme a assinatura e simule o retorno **D+2** no mensageiro.
+- **Sebastiana · P02** · simule o contato e confira o bloqueio de teleconsulta no cenário de alerta.
+- **Luzia · P03** · simule falta de resposta à ligação e à mensagem. Confira a rota da microárea 04 no painel do ACS.
+
+Discador e mensageiro trocam eventos simulados entre abas da mesma origem e do mesmo perfil de navegador. A revisão, a agenda reservada no ensaio, o SOAP e a auditoria da jornada ficam no navegador. **Reset Demo** limpa essa jornada local. O servidor preserva as doses do CSV no SQLite. O discador simulado usa apenas o toque do navegador e espera uma confirmação de consentimento explícita antes de preparar o resumo.
+
+Quando a API fornecer `estratificacao`, a fila exibe os escores, os fatores e a prioridade do contrato v1. Os casos retornados somente com os campos da Etapa 0 mostram o vínculo da base e aparecem com **Sem escore**. O painel de ACS organiza a rota pela microárea disponível na base sintética.
 
 ## Abrir no computador
 
@@ -43,7 +53,7 @@ Os guias registram o planejamento. Para conferir o que já roda, use a descriç�
 
 A demonstração da Etapa 0 abre em [proaps.luisfelipe.me/painel](https://proaps.luisfelipe.me/painel). O endereço exige autenticação. O arquivo local `demo-access.txt` guarda os dados de acesso para a equipe.
 
-O `Dockerfile` empacota o painel e o servidor. Na VPS, defina `DEMO_USER` e `DEMO_PASSWORD` de 16 caracteres ou mais. O contêiner usa `/state` para o SQLite, que pode ser preservado em um volume Docker. O Caddy usa o [Caddyfile](Caddyfile) na rede Docker do ProAPS e publica o serviço apenas em `127.0.0.1:18740` na VPS. A rota do Cloudflare Tunnel encaminha `proaps.luisfelipe.me` para esse serviço e oferece HTTPS no endereço público.
+O `Dockerfile` empacota o painel e o servidor. Na VPS, defina `DEMO_USER` e `DEMO_PASSWORD` de pelo menos quatro caracteres para o acesso ao protótipo sintético. O contêiner usa `/state` para o SQLite, que pode ser preservado em um volume Docker. O Caddy usa o [Caddyfile](Caddyfile) na rede Docker do ProAPS e publica o serviço apenas em `127.0.0.1:18740` na VPS. A rota do Cloudflare Tunnel encaminha `proaps.luisfelipe.me` para esse serviço e oferece HTTPS no endereço público.
 
 Para conferir os serviços antes das próximas etapas, copie `.env.example` para `.env` e preencha apenas as credenciais necessárias no próprio computador. Execute `python scripts/checar_servicos.py` com as dependências de teste. O comando tenta obter um token WebRTC, gerar e transcrever uma frase de teste, receber um objeto do AMD Token Lab e abrir o script do Jitsi. O resultado informa os serviços pendentes e omite chaves, tokens, áudios e respostas. No ElevenLabs, o transporte WebRTC usa um token de conversa. URLs assinadas são para o transporte por WebSocket.
 
@@ -51,7 +61,7 @@ Para conferir os serviços antes das próximas etapas, copie `.env.example` para
 
 | Papel | Componentes |
 | --- | --- |
-| Em uso nesta etapa | React, Vite, CSS, FastAPI, Uvicorn e SQLite. O Docker prepara a execução na VPS Oracle. |
+| Em uso nesta etapa | React, React Router, TypeScript, Vite, CSS, Inter, Lucide, FastAPI, Uvicorn e SQLite. O Docker prepara a execução na VPS Oracle. |
 | Configuração externa | O agente privado ProAPS Demo da ElevenLabs está configurado em português com o modelo gerenciado `deepseek-v41-flash`. A configuração do agente é separada do painel da Etapa 0. Scribe, síntese de voz, AMD Token Lab e a sala Jitsi são integrações dos planos seguintes. Informe os modelos efetivamente utilizados e os resultados dos testes na versão final. |
 | Apoio ao desenvolvimento | Codex e ChatGPT auxiliaram a revisão dos documentos, a geração da base sintética, o código e os testes. A equipe inscrita deve revisar a implementação e informar as contribuições efetivas na entrega. |
 | Desenvolvimento desta etapa | Base sintética, painel navegável, importação de vacinação, persistência e testes. Bibliotecas e serviços externos são componentes preexistentes. |
