@@ -53,6 +53,24 @@ class SusImportTests(unittest.TestCase):
     def patients(self):
         return self.client.get("/api/pacientes").json()["pacientes"]
 
+    def test_ensaio_sus_fixture_contains_the_three_demo_cases(self):
+        fixture = Path(__file__).resolve().parents[1] / "data" / "extracao_sus_100_ubs_jardim_do_pequi_ensaio.csv"
+        response = self.client.post(ROUTE, content=fixture.read_bytes(), headers=CONTENT_TYPE)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["novos"], 100)
+        patients = {patient["id"]: patient for patient in self.patients()}
+        self.assertEqual(len(patients), 100)
+        self.assertEqual(sum(case["estratificacao"]["elegivel_semana_atual"] for case in patients.values()), 14)
+        joao, sebastiana, luzia = (patients[patient_id] for patient_id in ("P01", "P02", "P03"))
+        self.assertTrue(joao["estratificacao"]["elegivel_semana_atual"])
+        self.assertFalse(sebastiana["estratificacao"]["elegivel_semana_atual"])
+        self.assertEqual(sebastiana["alerta_revisao_clinica"]["pressao"], "172/104")
+        self.assertFalse(luzia["estratificacao"]["elegivel_semana_atual"])
+        self.assertEqual(luzia["microarea"], "04")
+        self.assertIsNone(luzia["clinico"]["pa_ultima"])
+        self.assertIsNone(luzia["vinculo"]["ultimo_lead_time_dias"])
+        self.assertIsNone(luzia["vulnerabilidade"]["dificuldade_locomocao"])
+
     def test_raw_sus_normalizes_facts_and_preserves_the_capacity(self):
         names = ("Alpha", "Beta", "Gama", "Delta", "Epsilon", "Zeta", "Eta", "Teta", "Iota", "Kapa")
         records = [record(f"P{index + 20:02}", names[index % len(names)]) for index in range(100)]
