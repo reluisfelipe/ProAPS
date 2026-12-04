@@ -1,0 +1,105 @@
+{
+  "nome": "UBS Jardim do Pequi",
+  "municipio": "Goiânia – GO",
+  "sintetico": true,
+  "vagas_ociosas_semana": [
+    {
+      "id": "V01",
+      "dia": "2026-12-04",
+      "hora": "18:00",
+      "modalidade": "teleconsulta",
+      "sintetico": true
+    },
+    {
+      "id": "V02",
+      "dia": "2026-12-05",
+      "hora": "08:30",
+      "modalidade": "presencial",
+      "sintetico": true
+    },
+    {
+      "id": "V03",
+      "dia": "2026-12-05",
+      "hora": "14:00",
+      "modalidade": "presencial",
+      "sintetico": true
+    },
+    {
+      "id": "V04",
+      "dia": "2026-12-04",
+      "hora": "17:30",
+      "modalidade": "teleconsulta",
+      "sintetico": true
+    },
+    {
+      "id": "V05",
+      "dia": "2026-12-07",
+      "hora": "08:00",
+      "modalidade": "presencial",
+      "sintetico": true
+    },
+    {
+      "id": "V06",
+      "dia": "2026-12-07",
+      "hora": "10:00",
+      "modalidade": "teleconsulta",
+      "sintetico": true
+    },
+    {
+      "id": "V07",
+      "dia": "2026-12-07",
+      "hora": "14:30",
+      "modalidade": "presencial",
+      "sintetico": true
+    },
+    {
+      "id": "V08",
+      "dia": "2026-12-07",
+      "hora": "17:00",
+      "modalidade": "teleconsulta",
+      "sintetico": true
+    },
+    {
+      "id": "V09",
+      "dia": "2026-12-08",
+      "hora": "08:30",
+      "modalidade": "presencial",
+      "sintetico": true
+    },
+    {
+      "id": "V10",
+      "dia": "2026-12-08",
+      "hora": "11:00",
+      "modalidade": "teleconsulta",
+      "sintetico": true
+    },
+    {
+      "id": "V11",
+      "dia": "2026-12-08",
+      "hora": "14:00",
+      "modalidade": "presencial",
+      "sintetico": true
+    },
+    {
+      "id": "V12",
+      "dia": "2026-12-08",
+      "hora": "18:00",
+      "modalidade": "teleconsulta",
+      "sintetico": true
+    },
+    {
+      "id": "V13",
+      "dia": "2026-12-09",
+      "hora": "09:00",
+      "modalidade": "presencial",
+      "sintetico": true
+    },
+    {
+      "id": "V14",
+      "dia": "2026-12-09",
+      "hora": "14:00",
+      "modalidade": "teleconsulta",
+      "sintetico": true
+    }
+  ]
+}

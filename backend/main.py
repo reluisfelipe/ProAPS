@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field, StringConstraints
 
 from . import consultation, contact, database, live_call, messenger, risk_engine, sus_csv, synthetic_csv, teleconference, territorial_csv, ubs_auth
 from .providers import ProviderError, Providers
-from .settings import CSV_EXAMPLE, DATA_DIR, FRONTEND_DIR, demo_credentials, hosted_demo
+from .settings import CSV_EXAMPLE, DATA_DIR, FRONTEND_DIR, TERRITORIAL_EXAMPLE, demo_credentials, hosted_demo
 
 
 READ_CREDENTIALS = object()
@@ -45,11 +45,10 @@ def import_territorial(path, payload, *, hosted):
         rows = synthetic_csv.parse(payload)
         result = database.save_import(path, rows)
         return {"pacientes": result["pacientes"], "doses": result["novas_doses"], "mapeamento": "regras"}
-    seed = database.demo_seed()["pacientes"]
     if sus_csv.matches(payload):
-        patients, method = sus_csv.parse(payload, seed), "regras"
+        patients, method = sus_csv.parse(payload), "regras"
     else:
-        patients, method = territorial_csv.parse(payload, seed, hosted=hosted)
+        patients, method = territorial_csv.parse(payload, hosted=hosted)
     return dict(database.save_territorial_import(path, patients), mapeamento=method)
 
 
@@ -431,11 +430,7 @@ def create_app(*, db_path=None, credentials=READ_CREDENTIALS, providers=None):
 
     @app.get("/api/importacoes/territorial/exemplo")
     def territorial_example():
-        return Response(
-            territorial_csv.example(database.demo_seed()["pacientes"]),
-            media_type="text/csv",
-            headers={"Content-Disposition": 'attachment; filename="proaps-fila-sintetica.csv"'},
-        )
+        return FileResponse(TERRITORIAL_EXAMPLE, media_type="text/csv", filename=TERRITORIAL_EXAMPLE.name)
 
     @app.post("/api/importacoes/territorial")
     async def territorial_import(request: Request):

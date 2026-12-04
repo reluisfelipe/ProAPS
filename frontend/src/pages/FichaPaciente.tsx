@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { ArrowLeft, CalendarClock, ChevronDown, ClipboardList, FileText, LockKeyhole, MapPin, MessageCircle, MessageSquareText, Phone, ShieldCheck, TriangleAlert } from 'lucide-react'
 import { Badge, Bond, Breadcrumb, Empty, FactorList, ImportedDoses, Loading, Notice, ReviewActions, Risk } from '../components'
+import { ActionLink, Button } from '../controls'
 import { useDashboard } from '../data'
 import { areaLabel, dateLabel, flowLabels, scoredFactors, slotLabel } from '../model'
 import type { Patient } from '../model'
@@ -44,18 +45,18 @@ function Contact({ patient, call, retry }: { patient: Patient; call?: Call | nul
     <div className="card-heading"><span className="tile-icon"><Phone size={20} /></span><div><h2>Contato com o paciente</h2><p>{flowLabels[status]}</p></div></div>
     {status === 'ESTRATIFICADO' && <ReviewActions patient={patient} />}
     {call && status === 'APROVADO_DISPARO' && <div className="action-stack">
-      <Link className="button primary" to={'/chamada-paciente?paciente=' + patient.id} target="_blank" rel="noopener">Abrir discador demo</Link>
-      <button disabled={busy} onClick={() => void act(() => simulateCall(call, 'nao_atendeu'))}>Simular não atendeu</button>
+      <ActionLink variant="demo" to={'/chamada-paciente?paciente=' + patient.id} target="_blank" rel="noopener">Abrir discador demo</ActionLink>
+      <Button variant="demo" disabled={busy} onClick={() => void act(() => simulateCall(call, 'nao_atendeu'))}>Simular não atendeu</Button>
     </div>}
-    {status === 'EM_LIGACAO_WIFI' && <p>Atendimento iniciado no discador da demonstração.</p>}
+    {status === 'EM_LIGACAO_WIFI' && <p className="demo-text">Atendimento iniciado no discador da demonstração.</p>}
     {status === 'POS_CONTATO_ANALISE' && <Loading label="Aguardando a análise do servidor" />}
     {call?.conversation_id && status === 'FALHA_PROCESSAMENTO' && <div className="action-stack">
       {call.motivo_roteamento && <p role="status">{call.motivo_roteamento}</p>}
       <button disabled={busy} onClick={() => void act(() => closeCall(patient.id, call.conversation_id!))}>Tentar analisar novamente</button>
     </div>}
     {call && status === 'FALLBACK_WHATSAPP' && <div className="action-stack">
-      <Link className="button" to={'/whatsapp-paciente?paciente=' + patient.id} target="_blank" rel="noopener"><MessageCircle size={16} /> Abrir mensageiro demo</Link>
-      <button disabled={busy} onClick={() => void act(() => simulateCall(call, 'sem_resposta'))}>Simular sem resposta · Enviar ao ACS</button>
+      <ActionLink variant="demo" to={'/whatsapp-paciente?paciente=' + patient.id} target="_blank" rel="noopener"><MessageCircle size={16} /> Abrir mensageiro demo</ActionLink>
+      <Button variant="demo" disabled={busy} onClick={() => void act(() => simulateCall(call, 'sem_resposta'))}>Simular sem resposta · Enviar ao ACS</Button>
     </div>}
     {status === 'ENCAMINHADO_ACS' && <div className="action-stack">
       <p>{patient.referral?.motivo ?? call?.motivo_roteamento ?? 'Encaminhado à equipe territorial.'}</p>
@@ -79,7 +80,7 @@ function Contact({ patient, call, retry }: { patient: Patient; call?: Call | nul
     </div>}
     {slot && scheduled(call) && <Badge tone="green"><ClipboardList size={15} /> Vaga confirmada · {slotLabel(slot)} · {slot.id}</Badge>}
     {call?.canal === 'mensageiro' && <div className="action-stack">
-      <Link className="button" to={'/whatsapp-paciente?paciente=' + patient.id} target="_blank" rel="noopener"><MessageCircle size={16} /> Ver conversa no mensageiro</Link>
+      <ActionLink variant="demo" to={'/whatsapp-paciente?paciente=' + patient.id} target="_blank" rel="noopener"><MessageCircle size={16} /> Ver conversa no mensageiro</ActionLink>
     </div>}
     {error && <p role="alert">{error}</p>}
   </section>
@@ -120,7 +121,7 @@ function Followup({ patient, signed }: { patient: Patient; signed: boolean }) {
   }
 
   return <section className="surface inner-card">
-    <div className="card-heading"><span className="tile-icon"><CalendarClock size={20} /></span><div><h2>Linha do tempo longitudinal</h2><p>Simule um disparo e responda no mensageiro.</p></div></div>
+    <div className="card-heading"><span className="tile-icon"><CalendarClock size={20} /></span><div><h2>Linha do tempo longitudinal</h2><p className="demo-text">Simule um disparo e responda no mensageiro.</p></div></div>
     {plan && <div className="inner-card"><h3>Orientação após a consulta</h3><p>{plan.orientacao_simples}</p><p>{plan.pergunta_teach_back}</p><RecordedAudio src={plan.audio_url} label="Orientação em áudio" /></div>}
     {(!plan || !plan.audio_url) && <button type="button" disabled={busy}
       onClick={() => void retryPlan()}>{plan ? 'Gerar áudio da orientação' : 'Preparar orientações ao paciente'}</button>}
@@ -132,12 +133,12 @@ function Followup({ patient, signed }: { patient: Patient; signed: boolean }) {
         <Badge tone={marker.status === 'RESPONDIDO' ? 'green' : 'neutral'}>{marker.status === 'AGENDADO' ? 'Programado' : marker.status === 'ENVIADO' ? 'Aguardando resposta' : 'Respondido'}</Badge>
         {marker.requer_revisao && <Badge tone="amber">Requer revisão da equipe</Badge>}
         {marker.vaga_id && <p>Vaga de renovação {marker.vaga_id}</p>}
-        <button disabled={busy || marker.status !== 'AGENDADO'} onClick={() => void send(marker.marco)}>Disparar {marker.marco} agora</button>
+        <Button variant="demo" disabled={busy || marker.status !== 'AGENDADO'} onClick={() => void send(marker.marco)}>Disparar {marker.marco} agora</Button>
       </article>)}
     </div>
     <div className="action-stack">
-      <Link className="button" to={'/whatsapp-paciente?paciente=' + patient.id} target="_blank" rel="noopener"><MessageCircle size={16} /> WhatsApp demo</Link>
-      <Link className="button" to={'/sms-paciente?paciente=' + patient.id} target="_blank" rel="noopener"><MessageSquareText size={16} /> SMS demo</Link>
+      <ActionLink variant="demo" to={'/whatsapp-paciente?paciente=' + patient.id} target="_blank" rel="noopener"><MessageCircle size={16} /> WhatsApp demo</ActionLink>
+      <ActionLink variant="demo" to={'/sms-paciente?paciente=' + patient.id} target="_blank" rel="noopener"><MessageSquareText size={16} /> SMS demo</ActionLink>
     </div>
   </section>
 }
@@ -166,7 +167,7 @@ function Case({ patient }: { patient: Patient }) {
   return <div className="patient-case">
     <Breadcrumb current={patient.name} />
     <div className="page-heading case-heading"><div>
-      <div className="title-line"><h1>{patient.name}</h1><Badge tone="blue">Paciente sintético</Badge></div>
+      <div className="title-line"><h1>{patient.name}</h1><Badge tone="neutral demo">Paciente sintético</Badge></div>
       <p>{patient.id}{patient.age !== null && ' · ' + patient.age + ' anos'} · {areaLabel(patient.area)}</p>
     </div><Link className="button case-back" to="/painel"><ArrowLeft size={16} aria-hidden="true" /> Voltar à fila</Link></div>
     {patient.clinicalReview && <section className="notice amber case-alert" aria-label="Revisão clínica prioritária">

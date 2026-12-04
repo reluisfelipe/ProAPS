@@ -24,6 +24,12 @@ class MessengerTests(unittest.TestCase):
         sample = self.client.get("/api/importacoes/territorial/exemplo").content
         self.assertEqual(self.client.post("/api/importacoes/territorial", content=sample,
                                          headers={"Content-Type": "text/csv"}).status_code, 200)
+        for patient in ("P02", "P03"):
+            review = self.client.post(f"/api/pacientes/{patient}/governanca", json={
+                "acao": "reclassificar", "profissional_nome": "Equipe de teste",
+                "justificativa": "Ensaio do mensageiro.", "nova_prioridade": 110,
+            })
+            self.assertEqual(review.status_code, 200, review.text)
 
     def login(self, client):
         self.assertEqual(client.post("/api/login", json={"usuario": "jardimdopequi", "senha": "pequi123"}).status_code, 200)

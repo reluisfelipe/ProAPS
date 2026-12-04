@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import { ArrowRight, Building2, ClipboardList, Download, Eye, EyeOff, FileUp, LockKeyhole } from 'lucide-react'
 import { Brand, LegalBanner } from '../components'
+import { ActionLink, Button } from '../controls'
 import { ThemeToggle } from '../theme'
 import { importTerritorialCsv, loginUbs, useDashboard } from '../data'
 import type { Unit } from '../data'
@@ -55,11 +56,11 @@ export function LoginPage({ onLogin }: { onLogin: (unit: Unit) => void }) {
             </div>
           </div>
           {error && <div className="notice red" role="alert"><p>{error}</p></div>}
-          <button type="submit" className="primary portal-submit" disabled={busy}>{busy ? 'Entrando…' : 'Entrar'}<ArrowRight size={17} aria-hidden="true" /></button>
+          <Button type="submit" variant="primary" className="portal-submit" disabled={busy}>{busy ? 'Entrando…' : 'Entrar'}<ArrowRight size={17} aria-hidden="true" /></Button>
         </form>
       </section>
     </main>
-    <footer className="portal-footer">ProAPS · Ambiente de demonstração</footer>
+    <footer className="portal-footer demo-text">ProAPS · Ambiente de demonstração</footer>
   </div>
 }
 
@@ -103,15 +104,15 @@ export function UnitHome() {
       <section className="surface portal-option" aria-labelledby="upload-title">
         <span className="tile-icon"><FileUp size={22} aria-hidden="true" /></span>
         <h2 id="upload-title">Importar planilha CSV</h2>
-        <p>Adicione casos à fila ou atualize os registros com o mesmo ID sintético.</p>
+        <p>Adicione casos à fila ou atualize os registros com o mesmo ID <span className="demo-text">sintético</span>.</p>
         <form className="portal-upload" onSubmit={upload} aria-busy={busy}>
           <label>Planilha de pacientes<input type="file" accept=".csv,text/csv" required disabled={busy} aria-describedby="csv-format" onChange={event => { setFile(event.target.files?.[0] ?? null); setUploadError('') }} /></label>
-          <p id="csv-format">CSV UTF-8, até 256 KB e 500 casos. Use a extração SUS sintética com seu preâmbulo ou o CSV simples com ID e nome sintéticos.</p>
-          <label className="portal-check"><input type="checkbox" required disabled={busy} /> Confirmo que a planilha contém apenas dados sintéticos.</label>
+          <p id="csv-format">CSV UTF-8, até 256 KB e 500 casos. <span className="demo-text">Envie a extração SUS sintética ou o CSV simples. Para importar vacinação, carregue os pacientes na fila primeiro.</span></p>
+          <label className="portal-check demo-text"><input type="checkbox" required disabled={busy} /> Confirmo que a planilha contém apenas dados sintéticos.</label>
           {uploadError && <div className="notice red" role="alert"><p>{uploadError}</p></div>}
           <div className="portal-upload-actions">
-            <button type="submit" className="primary" disabled={!file || busy}><FileUp size={16} /> {busy ? 'Importando…' : 'Importar e abrir a fila'}</button>
-            <a className="portal-template" href="/api/importacoes/territorial/exemplo" download><Download size={17} /> Baixar CSV de exemplo</a>
+            <Button type="submit" variant="primary" disabled={!file || busy}><FileUp size={16} /> {busy ? 'Importando…' : 'Importar e abrir a fila'}</Button>
+            <a className="portal-template demo-text" href="/api/importacoes/territorial/exemplo" download><Download size={17} /> Baixar CSV de exemplo</a>
           </div>
         </form>
       </section>
@@ -119,7 +120,7 @@ export function UnitHome() {
         <span className="tile-icon"><ClipboardList size={22} aria-hidden="true" /></span>
         <h2 id="open-queue-title">Fila Territorial</h2>
         <p>Consulte os casos já importados e acompanhe a busca ativa da unidade.</p>
-        <Link className="button" to="/painel">Abrir fila existente <ArrowRight size={17} /></Link>
+        <ActionLink to="/painel">Abrir fila existente <ArrowRight size={17} /></ActionLink>
       </section>
     </div>
   </div>

@@ -1,5 +1,8 @@
 import csv
+import re
 from io import StringIO
+
+from .territorial_csv import PATIENT_ID, patient_id
 
 
 MARKER = ["PROAPS — DADOS 100% SINTÉTICOS"]
@@ -13,8 +16,7 @@ HEADER = [
     "Telefone celular", "Telefone residencial", "Telefone de contato", "Endereço",
     "Status da vacina", "Imunobiológico", "Dose",
 ]
-VALID_DOSES = {("DTP", "D2"), ("VIP", "D2"), ("SCR", "D1")}
-VALID_NAMES = {"Pedro", "Pedro Sousa Miranda"}
+CODE = re.compile(r"[A-Z0-9][A-Z0-9+_/-]{0,23}")
 
 
 def parse(payload):
@@ -26,18 +28,13 @@ def parse(payload):
         for line in rows:
             if len(line) != len(HEADER):
                 raise ValueError("O CSV sintético tem uma linha com formato inválido.")
-            name, birth, age, sex, cpf, identifier, mobile, home, contact, address, status, vaccine, dose = line
+            name, birth, _, _, cpf, identifier, mobile, home, contact, address, status, vaccine, dose = line
             if any((birth, cpf, mobile, home, contact, address)):
                 raise ValueError("O CSV de demonstração deve ter datas de nascimento e contatos em branco.")
-            if (
-                name not in VALID_NAMES
-                or [age, sex] != ["4", "Masculino"]
-                or identifier != "DEMO-P05"
-                or status != "Atrasada"
-                or (vaccine, dose) not in VALID_DOSES
-            ):
+            match = PATIENT_ID.fullmatch(identifier)
+            if not (match and name.strip() and status == "Atrasada" and CODE.fullmatch(vaccine) and CODE.fullmatch(dose)):
                 raise ValueError("O CSV contém valores fora do cenário sintético.")
-            result.append(("P05", vaccine, dose))
+            result.append((patient_id(match.group(1)), name, vaccine, dose))
     except (UnicodeError, csv.Error) as error:
         raise ValueError("Abra o arquivo de exemplo em UTF-8 e mantenha o formato do CSV.") from error
     if not result:
