@@ -15,6 +15,7 @@ REFUSAL = re.compile(
     r"retiro (?:meu )?consentimento|revogo (?:meu )?consentimento|pare de ligar)\b"
 )
 AFFIRMATION = re.compile(r"^(?:sim\b|pode\b|confirmo\b|autorizo\b|sou eu\b|isso\b)")
+IDENTITY_YES = re.compile(r"^(?:fala(?:ndo)?[, ]+sim\b|e comigo\b)")
 IDENTITY = re.compile(r"\b(falando com|falo com|voce e|confirma (?:se|que)|e (?:o|a) paciente)\b")
 PERMISSION = re.compile(
     r"\b(autoriz\w*(?:\s+\w+){0,4}\s+(?:falar|fale|conversar|converse|gravar|continuar)|"
@@ -51,7 +52,8 @@ def consent(turns):
             and re.search(r"\b(acompanhamento|saude|demonstracao)\b", text) and not re.search(r"\bnao\b", text)
         ):
             consent_confirmed = True
-        if not AFFIRMATION.search(text) or re.search(r"\bnao\b", text.split(".", 1)[0]):
+        affirmative = AFFIRMATION.search(text) or (asks_identity and IDENTITY_YES.search(text))
+        if not affirmative or re.search(r"\bnao\b", text.split(".", 1)[0]):
             continue
         if asks_identity:
             identity_confirmed = True

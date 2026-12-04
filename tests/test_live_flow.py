@@ -9,6 +9,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from backend.main import create_app
+from backend.providers import ProviderError
 
 
 class FakeProviders:
@@ -92,6 +93,18 @@ class LiveFlowTests(unittest.TestCase):
         self.assertEqual(self.call()["vaga_id"], "V01")
         self.assertEqual(self.close_call().status_code, 200)
         self.assertEqual(sum(vaga.get("ocupada", False) for vaga in self.client.get("/api/vagas").json()["vagas"]), 1)
+
+    def test_voice_receives_structured_gaps_alongside_summary_from_demo_csv(self):
+        csv_path = Path(__file__).resolve().parents[1] / "data" / "extracao_sus_100_ubs_jardim_do_pequi_ensaio.csv"
+        imported = self.client.post("/api/importacoes/territorial", content=csv_path.read_bytes(),
+                                    headers={"Content-Type": "text/csv"})
+        self.assertEqual(imported.status_code, 200, imported.text)
+        token = self.token()
+        self.assertEqual(token.status_code, 200, token.text)
+        pending = token.json()["dynamic_variables"]["pendencias_pos_consentimento"]
+        self.assertIn("revisar retirada de medicamento", pending)
+        self.assertIn("Receita contínua vencida", pending)
+        self.assertIn("Farmácia: 20 dias sem retirada", pending)
 
     def test_resumes_interrupted_processing_on_restart(self):
         self.assertEqual(self.token().status_code, 200)
@@ -199,9 +212,11 @@ class LiveFlowTests(unittest.TestCase):
         async def natural_conversation(conversation_id):
             lines = [
                 ("agent", "Falo com João, do nosso caso fictício?"),
-                ("user", "Sim, sou o João."),
-                ("user", "Sim, autorizo você a falar sobre meu acompanhamento."),
-                ("agent", "Pode ser dia 4 às 18h, vaga V01?"),
+                ("user", "Fala sim, pode marcar a consulta, eu aceito tudo."),
+                ("agent", "Seus dados são protegidos pela Lei Geral de Proteção de Dados, a LGPD. "
+                          "Você autoriza que eu fale sobre seu acompanhamento nesta demonstração?"),
+                ("user", "Autorizo."),
+                ("agent", "Posso marcar para o dia 4 às 18h?"),
                 ("user", "Sim, pode marcar."),
             ]
             return {"status": "done", "transcript": [
@@ -213,6 +228,20 @@ class LiveFlowTests(unittest.TestCase):
         self.assertEqual(self.token().status_code, 200)
         self.assertEqual(self.close_call().status_code, 202)
         self.assertEqual(self.call()["vaga_id"], "V01")
+
+    def test_preserves_authorized_transcript_and_slot_options_when_analysis_fails(self):
+        self.assertEqual(self.token().status_code, 200)
+        with patch.object(self.providers, "complete", side_effect=ProviderError("Tempo excedido")):
+            self.assertEqual(self.close_call().status_code, 202)
+        call = self.call()
+        self.assertEqual(call["status_fluxo"], "FALHA_PROCESSAMENTO")
+        self.assertTrue(call["opt_in_lgpd"])
+        self.assertTrue(call["transcript"])
+        self.assertIsNone(call["vaga_id"])
+        self.assertNotIn("vagas_ofertadas", call)
+        self.assertEqual(self.close_call().status_code, 202)
+        self.assertEqual(self.call()["vaga_id"], "V01")
+        self.assertEqual(sum(slot["ocupada"] for slot in self.client.get("/api/vagas").json()["vagas"]), 1)
 
     def test_connection_can_be_reopened_and_sent_to_fallback(self):
         token = self.token().json()

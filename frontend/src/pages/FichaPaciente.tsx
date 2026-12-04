@@ -49,7 +49,10 @@ function Contact({ patient, call, retry }: { patient: Patient; call?: Call | nul
     </div>}
     {status === 'EM_LIGACAO_WIFI' && <p>Atendimento iniciado no discador da demonstração.</p>}
     {status === 'POS_CONTATO_ANALISE' && <Loading label="Aguardando a análise do servidor" />}
-    {call?.conversation_id && status === 'FALHA_PROCESSAMENTO' && <button disabled={busy} onClick={() => void act(() => closeCall(patient.id, call.conversation_id!))}>Tentar analisar novamente</button>}
+    {call?.conversation_id && status === 'FALHA_PROCESSAMENTO' && <div className="action-stack">
+      {call.motivo_roteamento && <p role="status">{call.motivo_roteamento}</p>}
+      <button disabled={busy} onClick={() => void act(() => closeCall(patient.id, call.conversation_id!))}>Tentar analisar novamente</button>
+    </div>}
     {call && status === 'FALLBACK_WHATSAPP' && <div className="action-stack">
       <Link className="button primary" to={'/whatsapp-paciente?paciente=' + patient.id} target="_blank" rel="noopener"><MessageCircle size={16} /> Abrir mensageiro demo</Link>
       <button disabled={busy} onClick={() => void act(() => simulateCall(call, 'sem_resposta'))}>Simular sem resposta · Enviar ao ACS</button>
