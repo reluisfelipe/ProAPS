@@ -222,6 +222,8 @@ def start_messenger(path, call_id, ubs):
         if status not in {APPROVED, WHATSAPP}:
             raise HTTPException(409, "A simulação não corresponde à etapa atual da chamada.")
 
+        text = (ROBOT_INTRO + f"Tentamos ligar há pouco pela {ubs}. "
+                "Você confirma que é a pessoa do caso e autoriza conversar sobre seu acompanhamento por aqui?")
         changed = status == APPROVED
         if changed:
             connection.execute("UPDATE fluxo_paciente SET status_fluxo = ? WHERE chamada_id = ?", (WHATSAPP, call_id))
@@ -229,16 +231,10 @@ def start_messenger(path, call_id, ubs):
                 connection, patient_id, "ETAPA_3", "REGRA_DETERMINISTICA", "Simulação ProAPS",
                 WHATSAPP, {"chamada_id": call_id, "acao_simulada": "nao_atendeu"},
             )
-            text = (ROBOT_INTRO + f"Tentamos ligar há pouco pela {ubs}. "
-                    "Você confirma que é a pessoa do caso e autoriza conversar sobre seu acompanhamento por aqui?")
             initial = connection.execute(
                 "INSERT OR IGNORE INTO whatsapp_demo (chamada_id, mensagem) VALUES (?, ?)", (call_id, text),
             )
             if not initial.rowcount:
-                connection.execute(
-                    "UPDATE whatsapp_demo SET mensagem = ?, audio_id = NULL WHERE chamada_id = ? AND mensagem <> ?",
-                    (text, call_id, text),
-                )
                 row = connection.execute("SELECT dados FROM conversas_mensageiro WHERE chamada_id = ?", (call_id,)).fetchone()
                 if row:
                     history = json.loads(row[0])
@@ -250,6 +246,11 @@ def start_messenger(path, call_id, ubs):
                     connection.execute("UPDATE conversas_mensageiro SET dados = ? WHERE chamada_id = ?",
                                        (json.dumps(history, ensure_ascii=False), call_id))
 
+        connection.execute(
+            """UPDATE whatsapp_demo SET mensagem = ?, audio_id = NULL
+               WHERE chamada_id = ? AND mensagem <> ? AND (? OR audio_id IS NULL)""",
+            (text, call_id, text, changed),
+        )
         result = call_response(patient_id, call_id, WHATSAPP)
         result["mensagem_whatsapp"] = whatsapp_message(connection, call_id)
         return result, changed

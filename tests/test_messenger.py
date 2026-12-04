@@ -106,6 +106,23 @@ class MessengerTests(unittest.TestCase):
         self.assertEqual(self.answer(patient, refreshed, "nao_posso_agendar")["status_fluxo"], "ENCAMINHADO_ACS")
         self.assertEqual(sum(v["ocupada"] for v in self.client.get("/api/vagas").json()["vagas"]), 1)
 
+    def test_retrying_pending_audio_uses_the_new_opening_without_restarting_the_messenger(self):
+        initial = self.start("P01")
+        call_id = initial["chamada_id"]
+        with database.connect(self.path) as connection:
+            connection.execute(
+                "UPDATE whatsapp_demo SET mensagem = ?, audio_id = NULL WHERE chamada_id = ?",
+                ("Olá, aqui é da UBS Jardim do Pequi.", call_id),
+            )
+
+        retried = self.client.post(f"/api/chamadas/{call_id}/simular", json={"acao": "nao_atendeu"})
+        self.assertEqual(retried.status_code, 200, retried.text)
+        current = self.get("P01")
+        self.assertEqual(current["versao"], initial["versao"])
+        self.assertEqual(current["mensagens"], initial["mensagens"])
+        self.assertIn("Nunca vou pedir dados bancários, Pix", current["mensagem_inicial"]["texto"])
+        self.assertTrue(current["mensagem_inicial"]["audio_url"])
+
     def test_urgency_interrupts_booking_and_blocks_synthesis(self):
         patient = "P02"
         offered = self.reach_booking(patient, self.start(patient))
