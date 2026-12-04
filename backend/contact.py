@@ -17,13 +17,15 @@ APPROVED = "APROVADO_DISPARO"
 WHATSAPP = "FALLBACK_WHATSAPP"
 ACS = "ENCAMINHADO_ACS"
 PAUSED = "PAUSADO_EQUIPE"
+NO_REPLY = "Sem resposta na ligação e no mensageiro."
+INCOMPLETE = "A resposta continuou incompleta após o pedido de esclarecimento. A equipe territorial vai revisar o caso."
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 Note = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
 OptionalNote = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
 
 
 class Approval(BaseModel):
-    acao: Literal["aprovar_ligacao"]
+    acao: Literal["aprovar_ligacao", "retomar_ligacao"]
     profissional_nome: Name
     profissional_registro: Name
     observacao_territorial: OptionalNote | None = None
@@ -76,24 +78,48 @@ def record_action(connection, patient_id, step, actor_type, actor, action, detai
     )
 
 
+def can_retry_phone(connection, status, call_id, summary):
+    if status == WHATSAPP:
+        return True
+    return (
+        status == ACS and summary.get("canal") == "mensageiro"
+        and summary.get("motivo_roteamento") in {NO_REPLY, INCOMPLETE}
+        and connection.execute("SELECT 1 FROM visitas_acs WHERE id = ?", (call_id,)).fetchone() is None
+    )
+
+
 def approve(path, patient_id, approval):
     with connect(path) as connection:
         connection.execute("BEGIN IMMEDIATE")
         status, call_id, priority = patient_flow(connection, patient_id)
         if status == APPROVED:
             return {"paciente_id": patient_id, "status_fluxo": status, "chamada_id": call_id}, False
-        if status != PENDING:
+        retry = approval.acao == "retomar_ligacao"
+        if retry:
+            row = connection.execute("SELECT dados FROM chamadas_live WHERE id = ?", (call_id,)).fetchone()
+            summary = json.loads(row[0] or "{}") if row else {}
+            if not can_retry_phone(connection, status, call_id, summary):
+                raise HTTPException(409, "O caso não permite uma nova tentativa de ligação nesta etapa.")
+        elif status != PENDING:
             raise HTTPException(409, "O caso não está aguardando aprovação.")
 
-        queue = ordenar_fila(load_patients(connection), load_slots(connection))
-        patient = next(item for item in queue if item["id"] == patient_id)
-        if not patient["estratificacao"]["elegivel_semana_atual"]:
-            raise HTTPException(409, "O caso está fora da capacidade atual. Revise a prioridade ou a agenda.")
-        call_id = uuid4().hex
+        # O mensageiro já ocupa um lugar na capacidade de contatos. Trocar seu canal não ocupa outro.
+        if status != WHATSAPP:
+            patients = load_patients(connection)
+            patient = next(item for item in patients if item["id"] == patient_id)
+            patient["status_fluxo"] = PENDING
+            ordenar_fila(patients, load_slots(connection))
+            if not patient["estratificacao"]["elegivel_semana_atual"]:
+                raise HTTPException(409, "O caso está fora da capacidade atual. Revise a prioridade ou a agenda.")
+        if retry:
+            connection.execute("DELETE FROM chamadas_live WHERE id = ? AND conversation_id = ?",
+                               (call_id, "mensageiro:" + call_id))
+        else:
+            call_id = uuid4().hex
         save_flow(connection, patient_id, APPROVED, call_id, priority)
         record_action(
             connection, patient_id, "ETAPA_2", "PROFISSIONAL_SAUDE", approval.profissional_nome,
-            "APROVACAO_BUSCA_ATIVA", {
+            "RETOMADA_LIGACAO" if retry else "APROVACAO_BUSCA_ATIVA", {
                 "profissional_registro": approval.profissional_registro,
                 "observacao_territorial": approval.observacao_territorial or None,
                 "chamada_id": call_id,
@@ -144,10 +170,12 @@ def current_call(path, patient_id):
             return {"chamada": None}
         live = connection.execute("SELECT conversation_id, dados FROM chamadas_live WHERE id = ?", (call_id,)).fetchone()
         call = call_response(patient_id, call_id, status)
+        data = json.loads(live[1] or "{}") if live else {}
         if live:
-            data = json.loads(live[1] or "{}")
             data.pop("vagas_ofertadas", None)
             call.update(data, conversation_id=None if data.get("canal") == "mensageiro" else live[0])
+        if can_retry_phone(connection, status, call_id, data):
+            call["pode_retomar_ligacao"] = True
         if status == WHATSAPP:
             call["mensagem_whatsapp"] = whatsapp_message(connection, call_id)
         return {"chamada": call}
@@ -198,7 +226,20 @@ def start_messenger(path, call_id, ubs):
             )
             text = (f"Olá, aqui é da {ubs}. Tentamos ligar há pouco. "
                     "Você confirma que é a pessoa do caso e autoriza conversar sobre seu acompanhamento por aqui?")
-            connection.execute("INSERT INTO whatsapp_demo (chamada_id, mensagem) VALUES (?, ?)", (call_id, text))
+            initial = connection.execute(
+                "INSERT OR IGNORE INTO whatsapp_demo (chamada_id, mensagem) VALUES (?, ?)", (call_id, text),
+            )
+            if not initial.rowcount:
+                row = connection.execute("SELECT dados FROM conversas_mensageiro WHERE chamada_id = ?", (call_id,)).fetchone()
+                if row:
+                    history = json.loads(row[0])
+                    history["mensagens"].append({"autor": "ubs", "texto": "Nova tentativa de contato. " + text})
+                    history.update(
+                        etapa="consentimento", versao=history["versao"] + 1, esclarecimento=False,
+                        opt_in=False, barreira=None, ofertadas=[], motivo=None, vaga_id=None, ultima_resposta=None,
+                    )
+                    connection.execute("UPDATE conversas_mensageiro SET dados = ? WHERE chamada_id = ?",
+                                       (json.dumps(history, ensure_ascii=False), call_id))
 
         result = call_response(patient_id, call_id, WHATSAPP)
         result["mensagem_whatsapp"] = whatsapp_message(connection, call_id)

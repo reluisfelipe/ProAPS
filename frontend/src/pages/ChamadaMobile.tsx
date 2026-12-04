@@ -46,12 +46,14 @@ export default function ChamadaMobile() {
   const mounted = useRef(true)
   const incoming = signal?.event === 'incoming_call' ? signal.paciente_id : undefined
   const candidate = params.get('paciente') ?? activePatient ?? incoming ?? patients.find(patient =>
-    patient.status === 'APROVADO_DISPARO' || patient.status === 'EM_LIGACAO_WIFI')?.id
+    patient.status === 'APROVADO_DISPARO' || patient.status === 'EM_LIGACAO_WIFI')?.id ??
+    patients.find(patient => patient.status === 'FALLBACK_WHATSAPP')?.id
   const resource = useWorkflowResource(candidate, getCall)
   const call = resource.data?.chamada
   const ringing = call?.status_fluxo === 'APROVADO_DISPARO'
   const calling = call?.status_fluxo === 'EM_LIGACAO_WIFI'
   const analyzing = call?.status_fluxo === 'POS_CONTATO_ANALISE'
+  const inMessenger = call?.status_fluxo === 'FALLBACK_WHATSAPP'
 
   async function activate() {
     setError('')
@@ -212,7 +214,7 @@ export default function ChamadaMobile() {
       <div className="caller">
         <ClinicIcon />
         <h1>{unit.nome}</h1>
-        <p>{ringing ? 'Chamada recebida · demonstração' : calling ? 'Ligação em andamento · demonstração' : analyzing ? 'Aguardando análise da ligação' : 'Aguardando chamada da UBS'}</p>
+        <p>{ringing ? 'Chamada recebida · demonstração' : calling ? 'Ligação em andamento · demonstração' : analyzing ? 'Aguardando análise da ligação' : inMessenger ? 'Contato em andamento no mensageiro' : 'Aguardando chamada da UBS'}</p>
         {ready && !ringing && !calling && <Badge tone="green"><Radio size={14} /> Toque ativado</Badge>}
       </div>
       <div className="call-controls">
@@ -226,7 +228,8 @@ export default function ChamadaMobile() {
           void finish(voice.current ?? { patient: call.paciente_id, conversation: call.conversation_id! })
         }><span className="decline"><PhoneOff size={28} /></span> Desligar</button>}
         {(error || resource.error) && <p className="mobile-note" role="alert">{error || resource.error}</p>}
-        {!ringing && !calling && !analyzing && <p className="mobile-note">Aprove o contato no painel com a mesma UBS. O telefone deve estar nesta página para tocar.</p>}
+        {inMessenger && <Link className="button" to={'/whatsapp-paciente?paciente=' + encodeURIComponent(call.paciente_id)}>Abrir mensageiro demo</Link>}
+        {!ringing && !calling && !analyzing && !inMessenger && <p className="mobile-note">Aprove o contato no painel com a mesma UBS. O telefone deve estar nesta página para tocar.</p>}
       </div>
     </main>
   </div>
