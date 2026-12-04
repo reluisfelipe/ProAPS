@@ -44,7 +44,11 @@ function Contact({ patient, journey }: CaseProps) {
         <button onClick={() => demo.answer(patient)}>Simular atendimento aqui</button>
         <button onClick={() => demo.missed(patient, unit.nome)}>Simular não atendeu · WhatsApp</button>
       </div>}
-      {status === 'calling' && <div className="action-stack"><button className="primary" onClick={() => demo.finishCall(patient)}>Encerrar ligação simulada</button><button onClick={() => demo.decline(patient)}>Simular recusa de consentimento</button></div>}
+      {status === 'calling' && <div className="action-stack">
+        {journey.consent === 'accepted' ? <Badge tone="green">Consentimento confirmado</Badge> : <button className="primary" onClick={() => demo.confirmConsent(patient)}>Simular confirmação de consentimento</button>}
+        <button onClick={() => demo.finishCall(patient)}>Encerrar ligação simulada</button>
+        <button onClick={() => demo.decline(patient)}>Simular recusa de consentimento</button>
+      </div>}
       {status === 'whatsapp' && <><p>Mensagem neutra disponível no mensageiro da demonstração. O fluxo aguarda uma resposta.</p><div className="action-stack">
         <Link className="button primary" to={route} target="_blank" rel="noopener"><MessageCircle size={16} /> Abrir mensageiro demo</Link>
         <button onClick={() => demo.noReply(patient)}>Simular sem resposta · Enviar ao ACS</button>
@@ -78,7 +82,9 @@ const soapFields: [keyof Soap, string][] = [
 function Consultation({ patient, journey, onSign }: CaseProps & { onSign: () => void }) {
   const [mode, setMode] = useState<'room' | 'video'>(isTele(patient) ? 'video' : 'room')
   const [video, setVideo] = useState(false)
-  const [signing, setSigning] = useState(false)
+  const [signing, setSigning] = useState<Soap | null>(null)
+  const [submittingSignature, setSubmittingSignature] = useState(false)
+  const [signatureError, setSignatureError] = useState(false)
   const [reviewedPlan, setReviewedPlan] = useState(() => journey.soap?.p ?? sampleSoap(patient).p)
   const plan = canonical(reviewedPlan)
   const barrierReviewed = patient.id !== 'P01' || (plan.includes('toler') && (plan.includes('horar') || plan.includes('turno')))
@@ -116,21 +122,30 @@ function Consultation({ patient, journey, onSign }: CaseProps & { onSign: () => 
         {journey.soap ? <>
           <div className={'semaphore ' + (barrierReviewed ? 'green' : 'amber')} role="status"><strong>Semáforo {barrierReviewed ? 'verde' : 'amarelo'} · simulação</strong><p>{barrierReviewed ? 'O plano registrado contempla os pontos do roteiro.' : 'Revise no plano a tolerabilidade e a barreira de horário relatadas.'}</p></div>
           {soapFields.map(([key, label]) => <label key={key}>{label}<textarea rows={3} readOnly={signed} value={journey.soap?.[key] ?? ''}
-            onChange={e => { if (journey.soap) demo.saveSoap(patient, { ...journey.soap, [key]: e.target.value }) }}
+            onChange={e => { void demo.saveSoap(patient, key, e.target.value) }}
             onBlur={key === 'p' ? e => setReviewedPlan(e.currentTarget.value) : undefined} /></label>)}
-          <label>CIAP-2<input type="text" readOnly={signed} placeholder="Ex.: T90, K86" value={journey.soap.ciap} onChange={e => { if (journey.soap) demo.saveSoap(patient, { ...journey.soap, ciap: e.target.value }) }} /></label>
+          <label>CIAP-2<input type="text" readOnly={signed} placeholder="Ex.: T90, K86" value={journey.soap.ciap} onChange={e => { void demo.saveSoap(patient, 'ciap', e.target.value) }} /></label>
         </> : <p className="muted">O formulário SOAP aparece ao concluir a escuta simulada.</p>}
       </section>
     </div>
     <div className="signature surface"><span><ShieldCheck size={18} /> {journey.signedAt ? 'Assinada por ' + clinician + ' · ' + dateLabel(journey.signedAt) : 'Rascunho assistido por IA. Revisão clínica obrigatória.'}</span>
-      {signed ? <button className="primary" onClick={onSign}>Abrir régua longitudinal <ArrowRight size={16} /></button> : <button className="primary" disabled={!canSign} onClick={() => setSigning(true)}>Validar e assinar conduta</button>}
+      {signed ? <button className="primary" onClick={onSign}>Abrir régua longitudinal <ArrowRight size={16} /></button> : <button className="primary" disabled={!canSign} onClick={() => {
+        if (journey.soap) {
+          setSignatureError(false)
+          setSigning(journey.soap)
+        }
+      }}>Validar e assinar conduta</button>}
     </div>
-    {signing && <Modal title="Validar e assinar conduta" close={() => setSigning(false)}>
+    {signatureError && <p role="alert">O rascunho mudou. Revise o SOAP atualizado antes de confirmar a assinatura.</p>}
+    {signing && <Modal title="Validar e assinar conduta" close={() => { if (!submittingSignature) setSigning(null) }}>
       <p>A assinatura de demonstração registra a revisão clínica de {clinician} e libera o plano de acompanhamento do caso sintético.</p>
-      <div className="dialog-actions"><button onClick={() => setSigning(false)}>Voltar à revisão</button><button className="primary" onClick={() => {
-        if (journey.soap) demo.sign(patient, journey.soap)
-        setSigning(false)
-        onSign()
+      <div className="dialog-actions"><button disabled={submittingSignature} onClick={() => setSigning(null)}>Voltar à revisão</button><button className="primary" disabled={submittingSignature} onClick={async () => {
+        setSubmittingSignature(true)
+        const confirmed = await demo.sign(patient, signing)
+        setSigning(null)
+        setSubmittingSignature(false)
+        if (confirmed) onSign()
+        else setSignatureError(true)
       }}>Confirmar assinatura</button></div>
     </Modal>}
   </div>

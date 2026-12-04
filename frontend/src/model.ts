@@ -1,5 +1,6 @@
 export const nurse = 'Enfermagem · demonstração'
 export const clinician = 'Profissional responsável · demonstração'
+export const MAX_PRIORITY = 110
 
 export type Metric = [label: string, value: string]
 export type BondStatus = 'Frágil' | 'Em estabilização' | 'Bom vínculo'

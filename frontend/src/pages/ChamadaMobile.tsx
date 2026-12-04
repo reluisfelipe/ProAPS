@@ -30,7 +30,6 @@ export default function ChamadaMobile() {
   const { journeys } = useDemo()
   const { unit, patients } = useDashboard()
   const [ready, setReady] = useState(false)
-  const [micUnavailable, setMicUnavailable] = useState(false)
   const context = useRef<AudioContext | null>(null)
   const patient = patients.find(p => ['ringing', 'calling'].includes(journeyFor(journeys, p.id).status))
   const journey = patient && journeyFor(journeys, patient.id)
@@ -42,11 +41,6 @@ export default function ChamadaMobile() {
       void context.current.resume().catch(() => {})
     }
     setReady(true)
-    if (navigator.mediaDevices?.getUserMedia) {
-      void navigator.mediaDevices.getUserMedia({ audio: true })
-        .then(stream => stream.getTracks().forEach(track => track.stop()))
-        .catch(() => setMicUnavailable(true))
-    } else setMicUnavailable(true)
   }
   useEffect(() => {
     if (!ready || !navigator.wakeLock) return
@@ -85,12 +79,13 @@ export default function ChamadaMobile() {
       <div className="call-controls">
         {!ready && <button className="primary" onClick={activate}><Phone size={19} /> Ativar celular do paciente (demo)</button>}
         {ringing && patient && <div className="call-buttons">
-          <button className="call-control" onClick={() => demo.decline(patient)}><span className="decline"><PhoneOff size={28} /></span> Recusar</button>
+          <button className="call-control" onClick={() => demo.missed(patient, unit.nome)}><span className="decline"><PhoneOff size={28} /></span> Recusar</button>
           <button className="call-control" onClick={() => demo.answer(patient)}><span className="accept"><Phone size={28} /></span> Atender</button>
         </div>}
         {calling && patient && <><button className="call-control" onClick={() => demo.finishCall(patient)}><span className="decline"><PhoneOff size={28} /></span> Desligar</button>
+          {journey?.consent === 'accepted' ? <Badge tone="green">Consentimento confirmado</Badge> : <button onClick={() => demo.confirmConsent(patient)}>Confirmar consentimento</button>}
           <button className="opt-out" onClick={() => demo.decline(patient)}>Recusar consentimento</button></>}
-        {!ringing && !calling && <p className="mobile-note">{micUnavailable ? 'Microfone indisponível. O discador simulado continua ativo.' : 'Abra a ficha em outra aba do mesmo navegador para disparar o cenário.'}</p>}
+        {!ringing && !calling && <p className="mobile-note">Abra a ficha em outra aba do mesmo navegador para disparar o cenário.</p>}
       </div>
     </main>
   </div>

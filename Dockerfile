@@ -2,7 +2,7 @@ FROM node:24-slim AS frontend
 WORKDIR /frontend
 COPY frontend/package*.json ./
 RUN npm ci --no-audit --no-fund
-COPY frontend/index.html ./
+COPY frontend/index.html frontend/tsconfig.json ./
 COPY frontend/src ./src
 RUN npm run build
 

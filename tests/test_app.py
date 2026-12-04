@@ -118,6 +118,13 @@ class DemoTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 create_app(db_path=self.db)
 
+    def test_hosted_demo_accepts_configured_pin_and_still_requires_authentication(self):
+        with patch.dict(os.environ, {"PROAPS_HOSTED": "true", "DEMO_USER": "equipe", "DEMO_PASSWORD": "1234"}, clear=False):
+            with TestClient(create_app(db_path=self.db)) as hosted:
+                self.assertEqual(hosted.get("/api/health").status_code, 401)
+                self.assertEqual(hosted.get("/api/health", auth=("equipe", "0000")).status_code, 401)
+                self.assertEqual(hosted.get("/api/health", auth=("equipe", "1234")).status_code, 200)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -4,7 +4,7 @@ import { Link, NavLink, Outlet, useMatch } from 'react-router-dom'
 import { Activity, CalendarDays, Check, ChevronRight, ClipboardList, Download, FileUp, HeartPulse, Info, MapPinned, MessageCircle, Phone, Play, RotateCcw, ShieldAlert, Square, Users, X } from 'lucide-react'
 import { importSample, useDashboard } from './data'
 import { demo, useDemo } from './demo-store'
-import { bondLabel, openSlots } from './model'
+import { bondLabel, MAX_PRIORITY, openSlots } from './model'
 import type { Journey, Metric, Patient, VaccineDose } from './model'
 
 export function LegalBanner({ compact = false }: { compact?: boolean }) {
@@ -158,7 +158,7 @@ export function ReviewActions({ patient, journey, onApprove }: { patient: Patien
     {mode && <Modal title={mode === 'priority' ? 'Reclassificar prioridade' : 'Pausar ou encaminhar ao ACS'} close={() => setMode(null)}>
       <form onSubmit={e => { e.preventDefault(); confirm() }}>
         {mode !== 'priority' && <label>Decisão da equipe<select value={mode} onChange={e => setMode(e.target.value as 'pause' | 'acs')}><option value="pause">Pausar busca ativa</option><option value="acs">Encaminhar diretamente ao ACS</option></select></label>}
-        {mode === 'priority' && <label>Nova prioridade (0 a 100)<input type="number" min="0" max="100" step="1" value={priority} onChange={e => setPriority(e.target.value)} required /></label>}
+        {mode === 'priority' && <label>Nova prioridade (0 a {MAX_PRIORITY})<input type="number" min="0" max={MAX_PRIORITY} step="0.1" value={priority} onChange={e => setPriority(e.target.value)} required /></label>}
         <label>Justificativa da equipe<textarea value={reason} onChange={e => setReason(e.target.value)} required maxLength={240} placeholder="Contexto observado no cenário sintético" rows={3} /></label>
         <div className="dialog-actions"><button type="button" onClick={() => setMode(null)}>Cancelar</button><button className="primary" disabled={!reason.trim()} type="submit">Registrar decisão</button></div>
       </form>

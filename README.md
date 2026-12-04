@@ -10,11 +10,11 @@ O painel abre com 15 casos e 14 horários fictícios. Clique em **Importar CSV d
 
 A [fila territorial](http://127.0.0.1:8000/painel) consulta pacientes, vagas e doses importadas pela API da mesma origem. Use **Baixar CSV de exemplo** ou **Importar CSV de exemplo** no cabeçalho. A agenda da demonstração fica abaixo da fila. A ficha do paciente também exibe as doses registradas.
 
-- **João · P01** · abra a ficha, aprove e simule o contato. O roteiro seleciona uma vaga de teleconsulta da agenda sintética. Revise o SOAP de demonstração, confirme a assinatura e simule o retorno **D+2** no mensageiro.
+- **João · P01** · abra a ficha, aprove e simule o contato. Confirme o consentimento no roteiro de chamada e encerre a ligação. O fluxo seleciona uma vaga de teleconsulta da agenda sintética. Revise o SOAP, confirme a assinatura e simule o retorno **D+2** no mensageiro.
 - **Sebastiana · P02** · simule o contato e confira o bloqueio de teleconsulta no cenário de alerta.
 - **Luzia · P03** · simule falta de resposta à ligação e à mensagem. Confira a rota da microárea 04 no painel do ACS.
 
-Discador e mensageiro trocam eventos simulados entre abas da mesma origem e do mesmo perfil de navegador. A revisão, a agenda reservada no ensaio, o SOAP e a auditoria da jornada ficam no navegador. **Reset Demo** limpa essa jornada local. O servidor preserva as doses do CSV no SQLite.
+Discador e mensageiro trocam eventos simulados entre abas da mesma origem e do mesmo perfil de navegador. A revisão, a agenda reservada no ensaio, o SOAP e a auditoria da jornada ficam no navegador. **Reset Demo** limpa essa jornada local. O servidor preserva as doses do CSV no SQLite. O discador simulado usa apenas o toque do navegador e espera uma confirmação de consentimento explícita antes de preparar o resumo.
 
 Quando a API fornecer `estratificacao`, a fila exibe os escores, os fatores e a prioridade do contrato v1. Os casos retornados somente com os campos da Etapa 0 mostram o vínculo da base e aparecem com **Sem escore**. O painel de ACS organiza a rota pela microárea disponível na base sintética.
 
@@ -53,7 +53,7 @@ Os guias registram o planejamento. Para conferir o que já roda, use a descriç�
 
 A demonstração da Etapa 0 abre em [proaps.luisfelipe.me/painel](https://proaps.luisfelipe.me/painel). O endereço exige autenticação. O arquivo local `demo-access.txt` guarda os dados de acesso para a equipe.
 
-O `Dockerfile` empacota o painel e o servidor. Na VPS, defina `DEMO_USER` e `DEMO_PASSWORD` de 16 caracteres ou mais. O contêiner usa `/state` para o SQLite, que pode ser preservado em um volume Docker. O Caddy usa o [Caddyfile](Caddyfile) na rede Docker do ProAPS e publica o serviço apenas em `127.0.0.1:18740` na VPS. A rota do Cloudflare Tunnel encaminha `proaps.luisfelipe.me` para esse serviço e oferece HTTPS no endereço público.
+O `Dockerfile` empacota o painel e o servidor. Na VPS, defina `DEMO_USER` e `DEMO_PASSWORD` de pelo menos quatro caracteres para o acesso ao protótipo sintético. O contêiner usa `/state` para o SQLite, que pode ser preservado em um volume Docker. O Caddy usa o [Caddyfile](Caddyfile) na rede Docker do ProAPS e publica o serviço apenas em `127.0.0.1:18740` na VPS. A rota do Cloudflare Tunnel encaminha `proaps.luisfelipe.me` para esse serviço e oferece HTTPS no endereço público.
 
 Para conferir os serviços antes das próximas etapas, copie `.env.example` para `.env` e preencha apenas as credenciais necessárias no próprio computador. Execute `python scripts/checar_servicos.py` com as dependências de teste. O comando tenta obter um token WebRTC, gerar e transcrever uma frase de teste, receber um objeto do AMD Token Lab e abrir o script do Jitsi. O resultado informa os serviços pendentes e omite chaves, tokens, áudios e respostas. No ElevenLabs, o transporte WebRTC usa um token de conversa. URLs assinadas são para o transporte por WebSocket.
 

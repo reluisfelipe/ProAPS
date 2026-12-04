@@ -13,7 +13,7 @@ def demo_credentials():
     password = os.getenv("DEMO_PASSWORD", "")
     hosted = os.getenv("PROAPS_HOSTED", "").lower() in {"true", "1"}
     if user or password or hosted:
-        if not user or ":" in user or len(password) < 16:
-            raise RuntimeError("O acesso protegido exige DEMO_USER e DEMO_PASSWORD com pelo menos 16 caracteres.")
+        if not user or ":" in user or len(password) < 4:
+            raise RuntimeError("O acesso protegido exige DEMO_USER e DEMO_PASSWORD com pelo menos 4 caracteres.")
         return user, password
     return None

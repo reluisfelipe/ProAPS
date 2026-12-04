@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import { clinician, isTele, nurse, openSlots, orientation, sampleSoap, steps, teachBack } from './model'
+import { bondLabel, clinician, isTele, MAX_PRIORITY, nurse, openSlots, orientation, sampleSoap, steps, teachBack } from './model'
 import type { AuditKind, Journey, Message, Patient, Slot, Soap, Status, Step } from './model'
 
 type DemoState = { journeys: Record<string, Journey>; mobilePatient: string | null }
@@ -52,13 +52,20 @@ function save(next: DemoState) {
   publish()
 }
 
+function transact<T>(change: () => T): Promise<T> {
+  return navigator.locks ? navigator.locks.request(key, change) : Promise.resolve(change())
+}
+
 function update(p: Patient, change: (j: Journey, now: number, current: DemoState) => Journey | undefined, showOnMobile = false) {
-  const current = read() ?? state
-  const next = change(journeyFor(current.journeys, p.id), Date.now(), current)
-  if (!next) return
-  save({
-    mobilePatient: showOnMobile ? p.id : current.mobilePatient,
-    journeys: { ...current.journeys, [p.id]: next },
+  return transact(() => {
+    const current = read() ?? state
+    const next = change(journeyFor(current.journeys, p.id), Date.now(), current)
+    if (!next) return false
+    save({
+      mobilePatient: showOnMobile ? p.id : current.mobilePatient,
+      journeys: { ...current.journeys, [p.id]: next },
+    })
+    return true
   })
 }
 
@@ -85,7 +92,7 @@ const logClinician = (j: Journey, at: number, action: string) => log(j, at, 'PRO
 const busy = (j: Journey) => j.status === 'ringing' || j.status === 'calling'
 
 export const demo = {
-  reset() { save(initialState) },
+  reset() { return transact(() => save(initialState)) },
   approve(p: Patient) {
     update(p, (j, now, current) => {
       if ((j.status !== 'pending' && j.status !== 'paused') || Object.values(current.journeys).some(busy)) return
@@ -98,18 +105,25 @@ export const demo = {
       if (j.status !== 'pending' && j.status !== 'paused') return
       if (action === 'acs') return queueAcs(j, now, reason, 'PROFISSIONAL_SAUDE', nurse)
       if (action === 'pause') return logNurse(stage(j, 'paused', now), now, 'Busca ativa pausada · ' + reason)
-      if (!Number.isInteger(priority) || priority < 0 || priority > 100) return
+      if (!Number.isFinite(priority) || priority < 0 || priority > MAX_PRIORITY || Math.round(priority * 10) / 10 !== priority) return
       return logNurse({ ...j, priority }, now, 'Prioridade reclassificada para ' + priority + ' · ' + reason)
     })
   },
   answer(p: Patient) {
     update(p, (j, now) => j.status === 'ringing' ? logRule(stage(j, 'calling', now), now, 'Ligação atendida no discador de demonstração') : undefined)
   },
+  confirmConsent(p: Patient) {
+    update(p, (j, now) => j.status === 'calling' && !j.consent
+      ? log({ ...j, consent: 'accepted' }, now, 'PACIENTE_OPT_IN', 'Consentimento verbal confirmado no roteiro de chamada', p.name)
+      : undefined)
+  },
   finishCall(p: Patient) {
     update(p, (j, now) => {
       if (j.status !== 'calling') return
-      const next = { ...stage(j, 'processing', now), consent: 'accepted' as const, contact: 'call' as const }
-      return log(next, now, 'PACIENTE_OPT_IN', 'Consentimento verbal confirmado no roteiro de chamada', p.name)
+      if (j.consent !== 'accepted') {
+        return logRule(stage(j, 'paused', now), now, 'Ligação encerrada sem confirmação do consentimento')
+      }
+      return { ...stage(j, 'processing', now), contact: 'call' }
     })
   },
   completeContact(p: Patient, slots: Slot[]) {
@@ -140,7 +154,7 @@ export const demo = {
   },
   decline(p: Patient) {
     update(p, (j, now) => {
-      if (!busy(j)) return
+      if (j.status !== 'calling') return
       const next = log({ ...j, consent: 'denied' }, now, 'PACIENTE_OPT_IN', 'Contato digital recusado', p.name)
       return queueAcs(next, now, 'Recusa digital (opt-out) · abordagem territorial', 'REGRA_DETERMINISTICA', 'Regra de fluxo da demo')
     })
@@ -158,13 +172,16 @@ export const demo = {
       ? log({ ...j, consultation: 'draft', soap: sampleSoap(p) }, now, 'IA_ASSISTIVA', 'Rascunho SOAP e CIAP-2 demonstrativo disponível para revisão', 'Simulação de síntese')
       : undefined)
   },
-  saveSoap(p: Patient, soap: Soap) {
-    update(p, j => j.status === 'scheduled' && j.consultation === 'draft' ? { ...j, soap } : undefined)
+  saveSoap(p: Patient, field: keyof Soap, value: string) {
+    return update(p, j => j.status === 'scheduled' && j.consultation === 'draft' && j.soap
+      ? { ...j, soap: { ...j.soap, [field]: value } }
+      : undefined)
   },
   sign(p: Patient, soap: Soap) {
-    if ([soap.s, soap.o, soap.a, soap.p].some(value => !value.trim())) return
-    update(p, (j, now) => {
-      if (j.status !== 'scheduled' || j.consultation !== 'draft') return
+    if ([soap.s, soap.o, soap.a, soap.p].some(value => !value.trim())) return Promise.resolve(false)
+    return update(p, (j, now) => {
+      if (j.status !== 'scheduled' || j.consultation !== 'draft' ||
+        !(['s', 'o', 'a', 'p', 'ciap'] as const).every(field => j.soap?.[field] === soap[field])) return
       const signed = logClinician({ ...stage(j, 'signed', now), soap, signedAt: now }, now, 'Conduta revisada e assinada na demonstração')
       const oriented = message(signed, now, orientation, { audio: true })
       return message(oriented, now, teachBack, { options: ['Vou falar com a equipe da unidade', 'Quero ajuda para entender'] })
@@ -197,7 +214,8 @@ export const demo = {
       const positive = reply === target.options[0]
       if (target.step) {
         next.followup = { ...next.followup, [target.step]: 'answered' }
-        if (positive) next.bond = next.bond === 'Em estabilização' || next.bond === 'Bom vínculo' ? 'Bom vínculo' : 'Em estabilização'
+        if (positive && target.step === 'D+2' && bondLabel(p, j) === 'Frágil') next.bond = 'Em estabilização'
+        if (positive && target.step === 'D+30' && bondLabel(p, j) !== 'Bom vínculo') next.bond = 'Bom vínculo'
       }
       next = logRule(next, now, (target.step ?? 'Teach-back') + ' · ' + reply)
       if (positive) return next
