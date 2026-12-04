@@ -57,7 +57,7 @@
   :is(.app-shell, .portal) .button.demo:hover:not(:disabled) { background: var(--demo-hover); border-color: var(--border-strong); }
   :is(.app-shell, .portal) .button.demo:disabled { color: var(--muted); background: var(--surface-2); }
   :is(.app-shell, .portal) .legal { border-bottom: 1px solid var(--border); }
-  .app-shell :is(.shell-footer a:not(.button), .demo-tools summary, .agenda summary, .scenario-list a) { color: var(--demo-ink); }
+  .app-shell :is(.shell-footer a:not(.button), .demo-tools summary, .scenario-list a) { color: var(--demo-ink); }
   .app-shell .scenario-list a:hover { background: var(--demo-bg); }
 
   :is(.app-shell, .portal) :is(input:not([type=checkbox], [type=radio]), select, textarea) {
@@ -131,6 +131,7 @@
   .app-shell .main-nav:has(.active)::before { opacity: 1; }
   .app-shell .main-nav:has(.active:nth-child(2)) { --nav-index: 1; }
   .app-shell .main-nav:has(.active:nth-child(3)) { --nav-index: 2; }
+  .app-shell .main-nav:has(.active:nth-child(4)) { --nav-index: 3; }
   .app-shell .main-nav a { gap: var(--space-3); padding: 0 var(--space-3); border: 0; border-radius: var(--radius-control); }
   .app-shell .main-nav a:hover:not(.active) { background: var(--surface-2); }
 
@@ -200,7 +201,6 @@
 
   .app-shell :is(.case-grid, .case-aside, .factor-grid, .soap-fields, .acs-groups) { gap: var(--layout-gap); }
   .app-shell :is(.inner-card, .case-aside > .inner-card, .expand-content, .agenda, .empty) { padding: var(--card-padding); }
-  .app-shell .agenda { margin-top: var(--layout-gap); }
   .app-shell .acs-groups { padding-inline: var(--card-padding); }
   .app-shell :is(.acs-group, .expand-content, .notice, .consultation-context, .consultation-upload, .case-care) { border-radius: var(--radius-control); }
   .app-shell .acs-group > h3 { border-radius: var(--radius-control) var(--radius-control) 0 0; }

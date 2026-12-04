@@ -445,6 +445,7 @@ def create_app(*, db_path=None, credentials=READ_CREDENTIALS, providers=None):
     @app.get("/inicio")
     @app.get("/painel")
     @app.get("/acs")
+    @app.get("/agenda")
     @app.get("/chamada-paciente")
     @app.get("/whatsapp-paciente")
     @app.get("/sms-paciente")

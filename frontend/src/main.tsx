@@ -6,6 +6,7 @@ import './styles.css'
 import { Empty, LegalBanner, Shell } from './components'
 import { DashboardProvider, getSession, logoutUbs } from './data'
 import type { Unit } from './data'
+import Agenda from './pages/Agenda'
 import ChamadaMobile from './pages/ChamadaMobile'
 import FichaPaciente from './pages/FichaPaciente'
 import PainelACS from './pages/PainelACS'
@@ -32,6 +33,7 @@ function DashboardRoutes({ onLogout }: { onLogout: () => Promise<void> }) {
         <Route path="/painel" element={<PainelFila />} />
         <Route path="/paciente/:id" element={<FichaPaciente />} />
         <Route path="/acs" element={<PainelACS />} />
+        <Route path="/agenda" element={<Agenda />} />
         <Route path="*" element={<div className="surface"><Empty title="Página não encontrada" body="Confira o endereço ou abra a fila territorial."><Link className="button" to="/painel">Abrir fila territorial</Link></Empty></div>} />
       </Route>
       <Route path="/chamada-paciente" element={<ChamadaMobile />} />
