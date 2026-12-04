@@ -35,7 +35,7 @@ Abra **Discador demo** no rodapé ou em `/chamada-paciente` no celular, entre na
 
 A fila recebe da API os escores, os fatores e a prioridade do contrato v1. O painel de ACS organiza a rota pela microárea. Ao importar mais casos que as vagas disponíveis, só os primeiros na ordem de prioridade ficam elegíveis para aprovação. Para encenar João, Sebastiana e Luzia com a fila maior, a equipe pode reclassificar a prioridade quando necessário.
 
-O fluxo usa voz WebRTC da ElevenLabs e sínteses da AMD. Para exercitar esses serviços, configure o agente e as chaves no ambiente do servidor. O gravador da consulta captura o microfone deste dispositivo. Para usar uma gravação do ensaio completo, anexe o áudio sintético. O [contrato v1](docs/contrato-api-v1.md) descreve as rotas e os eventos.
+O fluxo usa voz WebRTC da ElevenLabs e sínteses da AMD. Para exercitar esses serviços, configure o agente e as chaves no ambiente do servidor. Na ficha de João, assim que a teleconsulta for confirmada, abra **Consulta e SOAP** e entre na sala Jitsi incorporada. Envie o **Link para o participante** para o celular do outro participante. No computador, use Chrome ou Edge com fones. Em **Gravar as duas vozes**, selecione a aba do ProAPS com **Compartilhar áudio da aba**. Após parar, confira a gravação e escolha **Enviar áudio e sintetizar SOAP**. Na consulta presencial, o gravador usa o microfone local. O envio de arquivo sintético de até 6 MB continua disponível em ambos os fluxos. O [contrato v1](docs/contrato-api-v1.md) descreve as rotas e os eventos.
 
 ## Abrir no computador
 
