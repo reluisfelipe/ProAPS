@@ -35,6 +35,8 @@ Para o teste de ponta a ponta do [Ebook, página 6](docs/concurso/Ebook%20IA%20M
 
 Se o caso estiver fora dos 14 elegíveis, use **Reclassificar prioridade** com a justificativa do ensaio e confirme a elegibilidade antes de aprovar. A reclassificação é uma decisão da equipe registrada na auditoria. No arquivo de ensaio, João já começa elegível. Sebastiana e Luzia começam fora do limite.
 
+Para ensaiar pelo mensageiro, aprove o contato, clique em **Simular não atendeu** e abra **Mensageiro demo**. Com João, autorize a conversa, selecione **Sem sinais de alarme**, indique uma barreira e confirme um horário. Com Luzia, use **Não consigo informar** duas vezes ou **Simular sem resposta** para encaminhar ao ACS. Com Sebastiana, use **Relatar sinal de alarme** após o consentimento para verificar o bloqueio. **Não autorizo conversar** encerra o contato automático e registra a recusa. O roteiro guiado funciona por texto sem chaves de provedor. O áudio da abertura usa ElevenLabs TTS quando configurado.
+
 Na rota do ACS, use **Agendar visita** e informe a data e o horário de Goiânia. A visita fica **Agendada** até o ACS usar **Registrar visita realizada**. O SQLite mantém o horário combinado e o momento do registro.
 
 Abra **Discador demo** no rodapé ou em `/chamada-paciente` no celular, entre na mesma UBS e toque em **Ativar toque do celular**. Use a mesma origem HTTPS nos dois dispositivos para permitir o microfone. A aprovação dispara um evento em `/ws/demo`; o discador confirma a chamada pela API e recupera chamadas pendentes ao recarregar. Apenas o celular que atende abre a sessão de voz. A aprovação, as reservas, o SOAP e a auditoria são gravados no servidor. **Reiniciar demo** limpa o ensaio e mantém as visitas do ACS e os dados importados.

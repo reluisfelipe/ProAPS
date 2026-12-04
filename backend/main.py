@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StringConstraints
 
-from . import consultation, contact, database, live_call, risk_engine, sus_csv, synthetic_csv, territorial_csv, ubs_auth
+from . import consultation, contact, database, live_call, messenger, risk_engine, sus_csv, synthetic_csv, territorial_csv, ubs_auth
 from .providers import ProviderError, Providers
 from .settings import CSV_EXAMPLE, DATA_DIR, FRONTEND_DIR, demo_credentials, hosted_demo
 
@@ -352,16 +352,39 @@ def create_app(*, db_path=None, credentials=READ_CREDENTIALS, providers=None):
             await publish_event({"event": "demo_reset"})
         return {"status": "ok"}
 
+    async def publish_call_status(call, event):
+        await publish_event({
+            "event": event, "paciente_id": call["paciente_id"],
+            "chamada_id": call["chamada_id"], "status_fluxo": call["status_fluxo"],
+        })
+
+    @app.get("/api/mensageiro/{paciente_id}")
+    def conversation(paciente_id: str):
+        return {"conversa": messenger.get(path, paciente_id)}
+
+    @app.post("/api/mensageiro/{paciente_id}/responder")
+    async def messenger_reply(paciente_id: str, reply: messenger.Reply):
+        async with event_lock:
+            result, changed = await run_in_threadpool(
+                messenger.respond, path, reply.chamada_id, reply.acao,
+                patient_id=paciente_id, version=reply.versao, slot_id=reply.vaga_id,
+            )
+            if changed:
+                await publish_call_status(result, "mensageiro_atualizado")
+        return {"conversa": result}
+
     @app.post("/api/chamadas/{chamada_id}/simular")
     async def simulate_call(chamada_id: str, simulation: contact.Simulation, background: BackgroundTasks):
         async with event_lock:
-            call, changed = await run_in_threadpool(contact.simulate, path, chamada_id, simulation.acao, app.state.ubs["nome"])
+            if simulation.acao == "sem_resposta":
+                result, changed = await run_in_threadpool(messenger.respond, path, chamada_id, "sem_resposta")
+                if changed:
+                    await publish_call_status(result, "call_status_changed")
+                return await run_in_threadpool(contact.current_call, path, result["paciente_id"])
+            call, changed = await run_in_threadpool(contact.start_messenger, path, chamada_id, app.state.ubs["nome"])
             if changed:
-                await publish_event({
-                    "event": "call_status_changed", "paciente_id": call["paciente_id"],
-                    "chamada_id": chamada_id, "status_fluxo": call["status_fluxo"],
-                })
-            message = call.get("mensagem_whatsapp")
+                await publish_call_status(dict(call, chamada_id=chamada_id), "call_status_changed")
+            message = call["mensagem_whatsapp"]
             if message and not message["audio_url"]:
                 background.add_task(add_whatsapp_audio, call, message["texto"])
         return {"chamada": call}

@@ -147,7 +147,7 @@ def current_call(path, patient_id):
         if live:
             data = json.loads(live[1] or "{}")
             data.pop("vagas_ofertadas", None)
-            call.update(data, conversation_id=live[0])
+            call.update(data, conversation_id=None if data.get("canal") == "mensageiro" else live[0])
         if status == WHATSAPP:
             call["mensagem_whatsapp"] = whatsapp_message(connection, call_id)
         return {"chamada": call}
@@ -177,8 +177,7 @@ def save_whatsapp_audio(path, call_id, media_id, audio):
         return bool(changed)
 
 
-def simulate(path, call_id, action, ubs):
-    expected, target = (APPROVED, WHATSAPP) if action == "nao_atendeu" else (WHATSAPP, ACS)
+def start_messenger(path, call_id, ubs):
     with connect(path) as connection:
         connection.execute("BEGIN IMMEDIATE")
         row = connection.execute(
@@ -187,25 +186,22 @@ def simulate(path, call_id, action, ubs):
         if row is None:
             raise HTTPException(404, "Chamada da demonstração não encontrada.")
         patient_id, status = row
-        if status not in {expected, target}:
+        if status not in {APPROVED, WHATSAPP}:
             raise HTTPException(409, "A simulação não corresponde à etapa atual da chamada.")
 
-        changed = status != target
+        changed = status == APPROVED
         if changed:
-            connection.execute("UPDATE fluxo_paciente SET status_fluxo = ? WHERE chamada_id = ?", (target, call_id))
+            connection.execute("UPDATE fluxo_paciente SET status_fluxo = ? WHERE chamada_id = ?", (WHATSAPP, call_id))
             record_action(
                 connection, patient_id, "ETAPA_3", "REGRA_DETERMINISTICA", "Simulação ProAPS",
-                target, {"chamada_id": call_id, "acao_simulada": action},
+                WHATSAPP, {"chamada_id": call_id, "acao_simulada": "nao_atendeu"},
             )
-            if target == WHATSAPP:
-                text = f"Olá, aqui é da {ubs}. Tentamos ligar há pouco sobre seu acompanhamento. Podemos conversar por aqui?"
-                connection.execute(
-                    "INSERT INTO whatsapp_demo (chamada_id, mensagem) VALUES (?, ?)", (call_id, text),
-                )
+            text = (f"Olá, aqui é da {ubs}. Tentamos ligar há pouco. "
+                    "Você confirma que é a pessoa do caso e autoriza conversar sobre seu acompanhamento por aqui?")
+            connection.execute("INSERT INTO whatsapp_demo (chamada_id, mensagem) VALUES (?, ?)", (call_id, text))
 
-        result = call_response(patient_id, call_id, target)
-        if target == WHATSAPP:
-            result["mensagem_whatsapp"] = whatsapp_message(connection, call_id)
+        result = call_response(patient_id, call_id, WHATSAPP)
+        result["mensagem_whatsapp"] = whatsapp_message(connection, call_id)
         return result, changed
 
 

@@ -122,6 +122,13 @@ def booking_confirmed(turns, slot, offered):
     return accepted
 
 
+def requires_in_person(patient):
+    return (
+        patient["linha_cuidado"] in {"Vacinação", "Materno-infantil"}
+        or any(word in canonical(patient["pendencia_resumo"]) for word in ("rastreamento", "preventivo", "avaliacao do pe"))
+    )
+
+
 def choose_route(patient, extraction, urgent, allowed):
     if urgent:
         return "URGENCIA_SAMU_UPA", None, None
@@ -130,11 +137,7 @@ def choose_route(patient, extraction, urgent, allowed):
     modality = extraction.get("modalidade_combinada")
     if modality not in ("teleconsulta", "presencial"):
         return "ENCAMINHADO_ACS", None, None
-    in_person = (
-        patient["linha_cuidado"] in {"Vacinação", "Materno-infantil"}
-        or any(word in canonical(patient["pendencia_resumo"]) for word in ("rastreamento", "preventivo", "avaliacao do pe"))
-        or extraction.get("exige_procedimento_presencial") is True
-    )
+    in_person = requires_in_person(patient) or extraction.get("exige_procedimento_presencial") is True
     slot_id = extraction.get("vaga_id")
     if in_person and modality != "presencial" or not isinstance(slot_id, str):
         return "ENCAMINHADO_ACS", None, None

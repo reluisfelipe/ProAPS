@@ -89,6 +89,10 @@ CREATE TABLE IF NOT EXISTS whatsapp_demo (
     mensagem TEXT NOT NULL,
     audio_id TEXT
 );
+CREATE TABLE IF NOT EXISTS conversas_mensageiro (
+    chamada_id TEXT PRIMARY KEY REFERENCES whatsapp_demo(chamada_id) ON DELETE CASCADE,
+    dados TEXT NOT NULL
+);
 """
 
 
@@ -215,6 +219,17 @@ def load_slots(connection):
                LEFT JOIN reservas_renovacao ON reservas_renovacao.vaga_id = vagas.id ORDER BY id"""
         )
     ]
+
+
+def reserve_slot(connection, patient_id, call_id, slot, summary):
+    # O chamador mantém a transação de escrita desde a leitura da agenda.
+    connection.execute(
+        "INSERT INTO reservas (vaga_id, paciente_id, chamada_id) VALUES (?, ?, ?)",
+        (slot["id"], patient_id, call_id),
+    )
+    summary["vaga_id"] = slot["id"]
+    if slot["modalidade"] == "teleconsulta":
+        summary["jitsi_room"] = "proaps-demo-" + call_id
 
 
 def store_audio(connection, media_id, media):

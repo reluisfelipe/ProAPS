@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { requestJson, useDashboard } from './data'
-import type { FlowStatus, Step } from './model'
+import type { FlowStatus, Slot, Step } from './model'
 
 export type AudioMessage = { texto: string; audio_url: string | null }
 export type Call = {
@@ -8,6 +8,7 @@ export type Call = {
   paciente_id: string
   status_fluxo: FlowStatus
   conversation_id: string | null
+  canal?: 'mensageiro'
   opt_in_lgpd: boolean | null
   recusa_explicita: boolean
   resumo_curto_equipe: string | null
@@ -19,6 +20,21 @@ export type Call = {
   trechos_destacados: { citacao_literal: string; categoria: string }[]
   mensagem_whatsapp?: AudioMessage | null
 }
+export type MessengerAction = 'aceitar' | 'recusar' | 'sinal_alarme' | 'sem_sinal_alarme' | 'incompleta' | 'sem_resposta'
+  | 'horario_trabalho' | 'transporte' | 'efeito_colateral' | 'falta_insumo' | 'duvida_uso' | 'nenhuma'
+  | 'confirmar_vaga' | 'sem_vaga' | 'nao_posso_agendar'
+export type MessengerConversation = {
+  chamada_id: string
+  status_fluxo: FlowStatus
+  versao: number
+  etapa: 'consentimento' | 'sinais' | 'barreira' | 'agendamento' | 'encerrado'
+  mensagem_inicial: AudioMessage
+  mensagens: { autor: 'ubs' | 'paciente'; texto: string }[]
+  vagas: Slot[]
+  vaga_id: string | null
+  motivo: string | null
+}
+
 export type CallToken = {
   chamada_id: string
   conversation_id: string
@@ -82,6 +98,13 @@ export const reopenCall = (call: Call, conversation: string) =>
   post('/api/chamadas/' + encodeURIComponent(call.id) + '/reabrir', { paciente_id: call.paciente_id, conversation_id: conversation })
 export const simulateCall = (call: Call, acao: 'nao_atendeu' | 'sem_resposta') =>
   post<{ chamada: Call }>('/api/chamadas/' + encodeURIComponent(call.id) + '/simular', { acao })
+const messengerPath = (id: string) => '/api/mensageiro/' + encodeURIComponent(id)
+export const getMessenger = (id: string, signal?: AbortSignal) =>
+  requestJson<{ conversa: MessengerConversation | null }>(messengerPath(id), { signal })
+export const answerMessenger = (id: string, conversation: MessengerConversation, acao: MessengerAction, vaga_id?: string) =>
+  post<{ conversa: MessengerConversation }>(messengerPath(id) + '/responder', {
+    chamada_id: conversation.chamada_id, versao: conversation.versao, acao, vaga_id,
+  })
 export const getConsultation = (id: string, signal?: AbortSignal) =>
   requestJson<{ consulta: Consultation | null }>(consultationPath(id) + '/soap', { signal })
 export const getAftercare = (id: string, signal?: AbortSignal) => requestJson<Aftercare>(aftercarePath(id), { signal })

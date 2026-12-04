@@ -62,12 +62,15 @@ function Contact({ patient, call, retry }: { patient: Patient; call?: Call | nul
       <Notice tone="red">Teleconsulta bloqueada neste cenário de urgência. Siga a orientação de encaminhamento do roteiro SAMU / UPA.</Notice>}
     {call?.recusa_explicita && <Notice>O servidor registrou a recusa e encerrou o contato automático.</Notice>}
     {call?.opt_in_lgpd && <div className="inner-card">
-      <h3>Resumo da ligação</h3>
+      <h3>{call.canal === 'mensageiro' ? 'Resumo do mensageiro' : 'Resumo da ligação'}</h3>
       <p>{call.resumo_curto_equipe ?? 'Resumo indisponível para esta ligação.'}</p>
       <RecordedAudio src={call.audio_url} label="Áudio da ligação autorizada" />
       {call.trechos_destacados.length > 0 && <FactorList label="Trechos destacados" factors={call.trechos_destacados.map(t => [t.citacao_literal, t.categoria])} />}
     </div>}
     {slot && scheduled(call) && <Badge tone="green"><ClipboardList size={15} /> Vaga confirmada · {slotLabel(slot)} · {slot.id}</Badge>}
+    {call?.canal === 'mensageiro' && <div className="action-stack">
+      <Link className="button" to={'/whatsapp-paciente?paciente=' + patient.id} target="_blank" rel="noopener"><MessageCircle size={16} /> Ver conversa no mensageiro</Link>
+    </div>}
     {error && <p role="alert">{error}</p>}
   </section>
 }
