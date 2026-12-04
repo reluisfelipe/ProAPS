@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Link, NavLink, Outlet, useMatch } from 'react-router-dom'
+import { Link, NavLink, Outlet } from 'react-router-dom'
 import { Activity, CalendarDays, Check, ChevronRight, ClipboardList, Download, FileUp, HeartPulse, House, Info, LogOut, MapPinned, MessageCircle, Phone, Play, RotateCcw, ShieldAlert, Square, Users, X } from 'lucide-react'
 import { importSample, useDashboard } from './data'
 import { demo, useDemo } from './demo-store'
@@ -29,7 +29,6 @@ export function Modal({ title, close, children }: { title: string; close: () => 
 export function Shell({ onLogout }: { onLogout: () => Promise<void> }) {
   const { journeys } = useDemo()
   const { unit, patients, slots, refresh } = useDashboard()
-  const isPanel = useMatch('/painel')
   const [resetOpen, setResetOpen] = useState(false)
   const [importing, setImporting] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
@@ -76,25 +75,17 @@ export function Shell({ onLogout }: { onLogout: () => Promise<void> }) {
       <LegalBanner />
       <header className="global-header">
         <div className="header-inner">
-          <Brand />
-          <div className="unit"><strong>{unit.nome}</strong><small>{unit.municipio}</small></div>
-          <nav aria-label="Navegação principal" className="main-nav">
-            <NavLink to="/inicio"><House size={17} /> Início</NavLink>
-            <NavLink to="/painel"><ClipboardList size={17} /> Fila Territorial</NavLink>
-            <NavLink to="/acs"><MapPinned size={17} /> Busca Ativa ACS</NavLink>
-          </nav>
-          <div className="header-actions">
-            <a className="button icon-button" href="/api/importacoes/pec/exemplo" download aria-label="Baixar CSV de exemplo" title="Baixar CSV de exemplo"><Download size={17} /></a>
-            <button onClick={() => void runImport()} disabled={importing}><FileUp size={16} /> {importing ? 'Importando…' : 'Importar CSV de exemplo'}</button>
-            <button className="icon-button reset-button" onClick={() => setResetOpen(true)} aria-label="Reset Demo" title="Reset Demo"><RotateCcw size={17} /></button>
-            <button className="icon-button" onClick={() => void signOut()} disabled={signingOut || importing} aria-label="Sair" title="Sair"><LogOut size={17} /></button>
+          <div className="header-identity">
+            <Brand />
+            <div className="unit"><strong>{unit.nome}</strong><small>{unit.municipio}</small></div>
           </div>
+          <nav aria-label="Navegação principal" className="main-nav">
+            <NavLink to="/inicio"><House size={17} aria-hidden="true" /><span>Início</span></NavLink>
+            <NavLink to="/painel"><ClipboardList size={17} aria-hidden="true" /><span>Fila Territorial</span></NavLink>
+            <NavLink to="/acs"><MapPinned size={17} aria-hidden="true" /><span>Busca Ativa ACS</span></NavLink>
+          </nav>
+          <button className="header-signout" onClick={() => void signOut()} disabled={signingOut || importing}><LogOut size={17} aria-hidden="true" /> Sair</button>
         </div>
-        {!isPanel && <div className="header-metrics"><div className="header-inner compact-metrics">
-          <span><strong>{vacancies}</strong> vagas disponíveis</span>
-          <span><strong>{patients.length}</strong> pacientes sintéticos</span>
-          <span><strong>{imported}</strong> pendências importadas</span>
-        </div></div>}
       </header>
     </div>
     {notice && <div className={'toast' + (notice.error ? ' error' : '')} role={notice.error ? 'alert' : 'status'}>{notice.error ? <ShieldAlert size={18} /> : <Check size={18} />} {notice.text}<button className="icon-button" aria-label="Dispensar aviso" onClick={() => setNotice(null)}><X size={16} /></button></div>}
@@ -105,9 +96,17 @@ export function Shell({ onLogout }: { onLogout: () => Promise<void> }) {
         <Link to="/chamada-paciente" target="_blank" rel="noopener"><Phone size={14} /> Discador demo</Link>
         <Link to="/whatsapp-paciente" target="_blank" rel="noopener"><MessageCircle size={14} /> Mensageiro demo</Link>
       </nav>
+      <details className="demo-tools">
+        <summary>Opções da demonstração</summary>
+        <div className="demo-tools-actions">
+          <a className="button" href="/api/importacoes/pec/exemplo" download><Download size={16} /> Baixar CSV de vacinação</a>
+          <button onClick={() => void runImport()} disabled={importing}><FileUp size={16} /> {importing ? 'Importando…' : 'Importar CSV de vacinação'}</button>
+          <button onClick={() => setResetOpen(true)}><RotateCcw size={16} /> Reiniciar demo</button>
+        </div>
+      </details>
     </footer>
     {resetOpen && <Modal title="Reiniciar demonstração" close={() => setResetOpen(false)}>
-      <p>Reinicia contatos, mensagens e agendamentos simulados neste navegador. As doses importadas pertencem à base da Etapa 0 no servidor.</p>
+      <p>Reinicia contatos, mensagens e reservas de consultas neste navegador. O servidor preserva as visitas do ACS e as doses importadas.</p>
       <div className="dialog-actions"><button onClick={() => setResetOpen(false)}>Cancelar</button><button className="primary" onClick={() => { demo.reset(); setResetOpen(false); setNotice({ text: 'Demonstração reiniciada.' }); }}>Reiniciar demo</button></div>
     </Modal>}
   </>

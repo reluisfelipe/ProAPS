@@ -12,11 +12,11 @@ Para reconhecer cabeçalhos fora dos formatos conhecidos, configure `AMD_API_KEY
 
 ## O que a Etapa 0 entrega
 
-A demonstração mantém 14 horários fictícios. Use **Importar CSV de exemplo** no cabeçalho do painel para vincular as três pendências vacinais ao caso P05, Pedro. O CSV reproduz nomes de coluna e metadados inspirados na Figura 11.8 do manual do PEC. Usa identificadores de teste e campos pessoais vazios. A segunda importação preserva uma cópia de cada dose. A compatibilidade com exportações reais do PEC depende de validação posterior.
+A demonstração mantém 14 horários fictícios. Abra **Opções da demonstração** no rodapé e use **Importar CSV de vacinação** para vincular as três pendências vacinais ao caso P05, Pedro. O CSV reproduz nomes de coluna e metadados inspirados na Figura 11.8 do manual do PEC. Usa identificadores de teste e campos pessoais vazios. A segunda importação preserva uma cópia de cada dose. A compatibilidade com exportações reais do PEC depende de validação posterior.
 
 ## Frontend integrado à Etapa 0
 
-A [fila territorial](http://127.0.0.1:8000/painel) consulta pacientes, vagas e doses importadas pela API da mesma origem. Use **Baixar CSV de exemplo** ou **Importar CSV de exemplo** no cabeçalho. A agenda da demonstração fica abaixo da fila. A ficha do paciente também exibe as doses registradas.
+A [fila territorial](http://127.0.0.1:8000/painel) consulta pacientes, vagas e doses importadas pela API da mesma origem. O rodapé oferece o download e a importação do CSV de vacinação em **Opções da demonstração**. A agenda da demonstração fica abaixo da fila. A ficha do paciente também exibe as doses registradas.
 
 - **João · P01** · abra a ficha, aprove e simule o contato. Confirme o consentimento no roteiro de chamada e encerre a ligação. O fluxo seleciona uma vaga de teleconsulta da agenda sintética. Revise o SOAP, confirme a assinatura e simule o retorno **D+2** no mensageiro.
 - **Sebastiana · P02** · simule o contato e confira o bloqueio de teleconsulta no cenário de alerta.
@@ -24,7 +24,7 @@ A [fila territorial](http://127.0.0.1:8000/painel) consulta pacientes, vagas e d
 
 Na rota do ACS, use **Agendar visita** e informe a data e o horário de Goiânia. A visita fica **Agendada** até o ACS usar **Registrar visita realizada**. O SQLite mantém o horário combinado e o momento do registro.
 
-Discador e mensageiro trocam eventos simulados entre abas da mesma origem e do mesmo perfil de navegador. A revisão, a reserva de consultas, o SOAP e a auditoria da jornada ficam no navegador. **Reset Demo** limpa essa jornada local. O servidor preserva as visitas agendadas e realizadas e as doses do CSV no SQLite. O discador simulado usa apenas o toque do navegador e espera uma confirmação de consentimento explícita antes de preparar o resumo.
+Discador e mensageiro trocam eventos simulados entre abas da mesma origem e do mesmo perfil de navegador. A revisão, a reserva de consultas, o SOAP e a auditoria da jornada ficam no navegador. **Reiniciar demo** limpa essa jornada local. O servidor preserva as visitas agendadas e realizadas e as doses do CSV no SQLite. O discador simulado usa apenas o toque do navegador e espera uma confirmação de consentimento explícita antes de preparar o resumo.
 
 Quando a API fornecer `estratificacao`, a fila exibe os escores, os fatores e a prioridade do contrato v1. Os casos retornados somente com os campos da Etapa 0 mostram o vínculo da base e aparecem com **Sem escore**. O painel de ACS organiza a rota pela microárea disponível na base sintética.
 

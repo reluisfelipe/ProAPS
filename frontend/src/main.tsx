@@ -44,6 +44,7 @@ function DashboardRoutes({ onLogout }: { onLogout: () => Promise<void> }) {
     <DemoTransitions />
     <Routes>
       <Route element={<Shell onLogout={onLogout} />}>
+        <Route path="/inicio" element={<UnitHome />} />
         <Route path="/painel" element={<PainelFila />} />
         <Route path="/paciente/:id" element={<FichaPaciente />} />
         <Route path="/acs" element={<PainelACS />} />
@@ -96,7 +97,6 @@ function Portal() {
   return <Routes>
     <Route path="/" element={<Navigate to={unit ? '/inicio' : '/login'} replace />} />
     <Route path="/login" element={unit ? <Navigate to="/inicio" replace /> : <LoginPage onLogin={login} />} />
-    <Route path="/inicio" element={unit ? <UnitHome unit={unit} onLogout={logout} /> : <Navigate to="/login" replace />} />
     <Route path="*" element={unit ? <DashboardRoutes onLogout={logout} /> : <Navigate to="/login" replace />} />
   </Routes>
 }
