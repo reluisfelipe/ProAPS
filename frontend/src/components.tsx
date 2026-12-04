@@ -125,7 +125,7 @@ export function Shell({ onLogout }: { onLogout: () => Promise<void> }) {
         </header>
       </div>
       <div className="shell-workspace">
-        <main id="conteudo" className="shell-content" tabIndex={-1}><Outlet context={{ metrics, vacancies, available }} /></main>
+        <main id="conteudo" className="shell-content" tabIndex={-1}><Outlet context={{ metrics, available }} /></main>
         <footer className="shell-footer demo-text">
           <span>ProAPS · Ambiente de demonstração</span>
           <nav aria-label="Simuladores do paciente">

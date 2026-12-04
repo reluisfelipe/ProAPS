@@ -9,10 +9,10 @@ import { areaLabel, canonical, flowLabels, scoredFactors, slotDate } from '../mo
 import type { Slot } from '../model'
 
 const bounds = ['Frágil', 'Em estabilização', 'Bom vínculo']
-type Dashboard = { vacancies: number; available: Slot[]; metrics: { title: string; value: number; note: string; icon: LucideIcon; tone: string; demoNote: boolean }[] }
+type Dashboard = { available: Slot[]; metrics: { title: string; value: number; note: string; icon: LucideIcon; tone: string; demoNote: boolean }[] }
 
 export default function PainelFila() {
-  const { metrics, vacancies, available } = useOutletContext<Dashboard>()
+  const { metrics, available } = useOutletContext<Dashboard>()
   const { patients, slots } = useDashboard()
   const areas = [...new Set(patients.map(p => p.area).filter(Boolean))].sort()
   const lines = [...new Set(patients.map(p => p.line))].sort()
@@ -23,18 +23,16 @@ export default function PainelFila() {
   const [area, setArea] = useState('')
   const [line, setLine] = useState('')
   const [bond, setBond] = useState('')
-  const [topOnly, setTopOnly] = useState(false)
   const [open, setOpen] = useState('')
   const [showScenarios, setShowScenarios] = useState(false)
   const openIds = new Set(available.map(slot => slot.id))
   const hasScore = patients.some(p => p.stratification)
   const filtered = patients.filter(p =>
-    (!topOnly || p.stratification?.elegivel_semana_atual || p.status !== 'ESTRATIFICADO') &&
     (!area || p.area === area) && (!line || p.line === line) &&
     (!bond || p.bondStatus === bond) &&
     canonical(p.name + ' ' + p.id + ' ' + p.gap).includes(canonical(search.trim())),
   )
-  const resetFilters = () => { setSearch(''); setArea(''); setLine(''); setBond(''); setTopOnly(false) }
+  const resetFilters = () => { setSearch(''); setArea(''); setLine(''); setBond('') }
   return <>
     <PageHeading title="Fila Territorial" subtitle={<>Consulte os casos da unidade e organize a busca ativa <span className="demo-text">de demonstração</span>.</>}>
       {hasScenarios && <Button variant="demo" onClick={() => setShowScenarios(true)}><CircleHelp size={17} /> Cenários da demo</Button>}
@@ -55,7 +53,6 @@ export default function PainelFila() {
         <label>Microárea<select value={area} onChange={e => setArea(e.target.value)}><option value="">Todas</option>{areas.map(a => <option key={a} value={a}>{a}</option>)}</select></label>
         <label>Linha de cuidado<select value={line} onChange={e => setLine(e.target.value)}><option value="">Todas</option>{lines.map(option => <option key={option}>{option}</option>)}</select></label>
         <label>Vínculo<select value={bond} onChange={e => setBond(e.target.value)}><option value="">Todos</option>{bounds.map(option => <option key={option}>{option}</option>)}</select></label>
-        <label className="switch-label"><input type="checkbox" role="switch" checked={topOnly} onChange={e => setTopOnly(e.target.checked)} /> Limitar às vagas ({vacancies})</label>
       </div>
       {!patients.length ? <Empty title="Fila Territorial vazia" body="Importe uma planilha CSV para incluir os primeiros pacientes.">
         <ActionLink variant="primary" to="/inicio">Importar planilha CSV</ActionLink>

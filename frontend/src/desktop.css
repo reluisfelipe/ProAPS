@@ -72,18 +72,17 @@
 
   .app-shell {
     display: grid;
-    grid-template: 'notice notice' auto 'sidebar workspace' 1fr / var(--sidebar-width) minmax(0, 1fr);
+    grid-template: '. notice' auto '. workspace' 1fr / var(--sidebar-width) minmax(0, 1fr);
     min-height: 100vh;
   }
 
   .app-shell .shell-top { display: contents; }
   .app-shell .shell-legal { grid-area: notice; }
   .app-shell .global-header {
-    grid-area: sidebar;
-    align-self: start;
-    position: sticky;
-    top: 0;
-    height: calc(100dvh - 32px);
+    position: fixed;
+    inset: 0 auto 0 0;
+    width: var(--sidebar-width);
+    z-index: 5;
     border: 0;
     border-right: 1px solid var(--border);
   }
@@ -161,7 +160,7 @@
 
   .app-shell .section-head { padding: var(--card-padding) var(--card-padding) var(--card-heading-gap); }
   .app-shell .filters {
-    grid-template-columns: minmax(175px, 1.45fr) minmax(100px, .75fr) minmax(143px, 1fr) minmax(110px, .85fr) auto;
+    grid-template-columns: minmax(175px, 1.45fr) minmax(100px, .75fr) minmax(143px, 1fr) minmax(110px, .85fr);
     align-items: end;
     gap: var(--space-3);
     padding: 0 var(--card-padding) var(--card-heading-gap);
@@ -189,11 +188,7 @@
   }
 
   .app-shell .search-icon svg { position: static; color: inherit; }
-  .app-shell .filters select { min-height: var(--search-height); }
-  .app-shell .switch-label { min-height: var(--search-height); white-space: normal; }
-  .app-shell .switch-label input { background: var(--muted); }
-  .app-shell .switch-label input:checked { background: var(--primary); }
-  .app-shell .switch-label input:checked::after { background: var(--on-primary); }
+  .app-shell :is(.filters select, .acs-filters input[type='search']) { min-height: var(--search-height); }
   .app-shell .acs-filters { grid-template-columns: minmax(120px, 160px) minmax(0, 300px); }
 
   .app-shell td { height: 72px; padding-block: 14px; }
@@ -272,7 +267,6 @@
 
   @media (max-width: 1190px) {
     .app-shell { --page-padding-inline: 28px; --sidebar-width: 208px; }
-    .app-shell .filters:not(.acs-filters) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .app-shell .metrics-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .app-shell .metric-card:nth-child(3) { border-left: 0; }
     .app-shell .metric-card:nth-child(n+3) { border-top: 1px solid var(--border); }
@@ -304,7 +298,6 @@
     }
 
     .app-shell dialog[open]::backdrop { animation: desktop-backdrop-in 220ms ease-out both; }
-    .app-shell .switch-label input::after { transition: left var(--duration-fast) ease-out; }
     .app-shell :is(.row-toggle svg, .disclosure-arrow) { transition: transform var(--duration-fast) ease-out; }
   }
 }

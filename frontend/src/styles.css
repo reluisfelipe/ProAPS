@@ -140,18 +140,10 @@ fieldset { min-width: 0; }
 .metric-card > span { color: var(--muted); font-size: .75rem; display: block; margin-top: 3px; }
 .section-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 16px 18px; }
 .section-head p, .card-heading p { margin-top: 3px; font-size: .875rem; color: var(--muted); }
-.filters { display: grid; grid-template-columns: minmax(170px, 1.5fr) minmax(84px, .65fr) minmax(130px, 1fr) minmax(110px, .85fr) auto; gap: 12px; align-items: end; padding: 0 18px 16px; }
+.filters { display: grid; grid-template-columns: minmax(170px, 1.5fr) minmax(84px, .65fr) minmax(130px, 1fr) minmax(110px, .85fr); gap: 12px; align-items: end; padding: 0 18px 16px; }
 .search-field { display: flex; align-items: center; position: relative; width: 100%; }
 .search-field svg { position: absolute; left: 10px; color: var(--muted); pointer-events: none; }
 .search-field input { padding-left: 34px !important; }
-.switch-label { display: flex; align-items: center; min-height: 40px; gap: 8px; padding-inline: 3px; cursor: pointer; white-space: nowrap; }
-.switch-label input {
-  appearance: none; position: relative; width: 34px; height: 20px; border-radius: 16px;
-  background: #64748b; border: 1px solid transparent; cursor: pointer; flex: none;
-}
-.switch-label input::after { position: absolute; content: ''; width: 14px; height: 14px; background: white; top: 2px; left: 2px; border-radius: 50%; }
-.switch-label input:checked { background: var(--primary); }
-.switch-label input:checked::after { left: 16px; }
 table { width: 100%; border-collapse: collapse; font-size: .875rem; text-align: left; }
 th { padding: 9px 14px; background: var(--subtle); border-block: 1px solid var(--border); color: var(--muted); font-size: .75rem; font-weight: 650; }
 td { padding: 10px 14px; border-bottom: 1px solid var(--border); vertical-align: middle; }
@@ -487,7 +479,7 @@ mark.alarm-mark { color: var(--red); background: var(--red-bg); }
   .metric-card > strong { font-size: 1.55rem; }
   .section-head { padding: 12px; align-items: flex-start; }
   .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 0 12px 12px; }
-  .filters .search, .filters .switch-label { grid-column: 1 / -1; }
+  .filters .search { grid-column: 1 / -1; }
   .acs-filters label:last-child { grid-column: 1 / -1; }
   .queue-table, .queue-table tbody { display: block; }
   .queue-table thead { clip: rect(0 0 0 0); clip-path: inset(50%); overflow: hidden; position: absolute; width: 1px; height: 1px; }
