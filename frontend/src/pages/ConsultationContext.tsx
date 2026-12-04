@@ -1,3 +1,4 @@
+import { ChevronDown, ClipboardList } from 'lucide-react'
 import type { Patient } from '../model'
 import type { Call } from '../workflow'
 
@@ -24,18 +25,26 @@ export default function ConsultationContext({ patient, call }: { patient: Patien
     .normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
   const guides = healthGuides.filter(guide => guide.applies(patient, text))
   const summary = call.resumo_curto_equipe
-  return <section className="consultation-step">
-    <h3>Antes da consulta</h3>
-    <h4>Resumo da ligação de voz</h4>
-    <p>{summary ?? 'Não há resumo de uma ligação de voz para este agendamento.'}</p>
-    {call.audio_url?.startsWith('/api/audio/') && <audio controls preload="none" src={call.audio_url} aria-label="Áudio da ligação de voz" />}
-    <p><strong>Pendências registradas</strong> {patient.gap}</p>
-    {guides.length > 0 && <>
-      <h4>Pontos de revisão com base nas orientações do Ministério da Saúde</h4>
-      <ul className="consultation-guides">{guides.map(guide => <li key={guide.title}>
-        <a href={guide.url} target="_blank" rel="noopener noreferrer">{guide.title}</a>
-        <p>{guide.notes}</p>
-      </li>)}</ul>
-    </>}
-  </section>
+  return <details className="consultation-context">
+    <summary>
+      <ClipboardList size={18} aria-hidden="true" />
+      <span>Antes da consulta</span>
+      <ChevronDown className="disclosure-arrow" size={17} aria-hidden="true" />
+    </summary>
+    <div className="consultation-context-body">
+      <div>
+        <h3>Resumo da ligação de voz</h3>
+        <p>{summary ?? 'Não há resumo de uma ligação de voz para este agendamento.'}</p>
+        {call.audio_url?.startsWith('/api/audio/') && <audio controls preload="none" src={call.audio_url} aria-label="Áudio da ligação de voz" />}
+      </div>
+      <div><h3>Pendências registradas</h3><p>{patient.gap}</p></div>
+      {guides.length > 0 && <div>
+        <h3>Pontos de revisão com base nas orientações do Ministério da Saúde</h3>
+        <ul className="consultation-guides">{guides.map(guide => <li key={guide.title}>
+          <a href={guide.url} target="_blank" rel="noopener noreferrer">{guide.title}</a>
+          <p>{guide.notes}</p>
+        </li>)}</ul>
+      </div>}
+    </div>
+  </details>
 }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { Video } from 'lucide-react'
+import { FileText } from 'lucide-react'
 import { Badge, Empty, Loading, Notice } from '../components'
 import { dateLabel } from '../model'
 import type { Patient } from '../model'
@@ -68,14 +68,19 @@ function SoapEditor({ patient, initial, onSign }: { patient: Patient; initial: C
       <strong>{signal.titulo}</strong><p>{signal.justificativa_ms}</p>
       {signal.sugestao_apoio && <p>{signal.sugestao_apoio}</p>}
     </Notice>}
-    {fields.map(([key, label]) => <label key={key}>{label}<textarea value={(signed ? initial.soap[key] : soap[key]) ?? ''} readOnly={signed}
-      required={key === 'plano'} maxLength={3000} onChange={event => setSoap(current => ({ ...current, [key]: event.target.value }))} /></label>)}
+    <div className="soap-fields">
+      {fields.map(([key, label]) => <label key={key}>{label}<textarea rows={4} value={(signed ? initial.soap[key] : soap[key]) ?? ''} readOnly={signed}
+        required={key === 'plano'} maxLength={3000} onChange={event => setSoap(current => ({ ...current, [key]: event.target.value }))} /></label>)}
+    </div>
     <label>CIAP-2<input readOnly={signed} value={signed ? initial.codigos_ciap2.join(', ') : codes} onChange={event => setCodes(event.target.value)} /></label>
     {validation ? <Badge tone="green">{validation.profissional_nome} · {dateLabel(Date.parse(validation.validado_em))}</Badge> :
       <>
-        <label>Profissional responsável<input name="name" required defaultValue={DEMO_PROFESSIONAL.profissional_nome} maxLength={120} /></label>
-        <label>Registro profissional (fictício)<input name="registration" required defaultValue={DEMO_PROFESSIONAL.profissional_registro} maxLength={120} /></label>
-        <label>Vencimento da receita (opcional)<input name="renewal" type="date" /></label>
+        <fieldset className="soap-signature">
+          <legend>Dados da assinatura</legend>
+          <label>Profissional responsável<input name="name" required defaultValue={DEMO_PROFESSIONAL.profissional_nome} maxLength={120} /></label>
+          <label>Registro profissional (fictício)<input name="registration" required defaultValue={DEMO_PROFESSIONAL.profissional_registro} maxLength={120} /></label>
+          <label>Vencimento da receita (opcional)<input name="renewal" type="date" /></label>
+        </fieldset>
         <div className="action-stack">
           <button type="button" disabled={busy || !soap.plano?.trim()} onClick={() => void revise()}>Revisar plano</button>
           <button className="primary" type="submit" disabled={busy}>Confirmar e assinar</button>
@@ -170,8 +175,8 @@ function ConfirmedConsultation({ room, call, patient, resource, onSign }: {
     }
   }, [call.id, current, joined, ready, session])
 
-  return <section className="surface inner-card">
-    <div className="card-heading"><span className="tile-icon"><Video size={20} /></span><div><h2>Teleconsulta e prontuário</h2><p>Revise e assine o registro da consulta sintética.</p></div></div>
+  return <section className="surface inner-card consultation">
+    <div className="card-heading"><span className="tile-icon"><FileText size={20} aria-hidden="true" /></span><div><h2>Consulta e SOAP</h2><p>Revise e assine o registro da consulta sintética.</p></div></div>
     <ConsultationContext patient={patient} call={call} />
     {room && !current && <JitsiRoom room={room} callId={call.id} open={Boolean(session)} joined={joined}
       admitted={admitted} onOpen={openRoom} onJoined={joinRoom} onClose={closeRoom} />}

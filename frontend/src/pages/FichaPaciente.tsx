@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { CalendarClock, ClipboardList, FileText, LockKeyhole, MapPin, MessageCircle, MessageSquareText, Phone, ShieldCheck } from 'lucide-react'
+import { ArrowLeft, CalendarClock, ChevronDown, ClipboardList, FileText, LockKeyhole, MapPin, MessageCircle, MessageSquareText, Phone, ShieldCheck, TriangleAlert } from 'lucide-react'
 import { Badge, Bond, Breadcrumb, Empty, FactorList, ImportedDoses, Loading, Notice, ReviewActions, Risk } from '../components'
 import { useDashboard } from '../data'
 import { areaLabel, dateLabel, flowLabels, scoredFactors, slotLabel } from '../model'
@@ -156,38 +156,22 @@ function Case({ patient }: { patient: Patient }) {
   const signed = patient.status === 'CONDUTA_VALIDADA' || patient.status === 'REGUA_LONGITUDINAL'
   const consultation = useWorkflowResource(scheduled(call) ? patient.id : undefined, getConsultation)
   const validated = signed || consultation.data?.consulta?.status === 'VALIDADO'
-  return <>
+  return <div className="patient-case">
     <Breadcrumb current={patient.name} />
     <div className="page-heading case-heading"><div>
       <div className="title-line"><h1>{patient.name}</h1><Badge tone="blue">Paciente sintético</Badge></div>
-      <p>Ficha online · {patient.id} · {patient.age !== null && patient.age + ' anos · '}{areaLabel(patient.area)}</p>
-    </div><Link className="button" to="/painel">Voltar à fila</Link></div>
-    {patient.clinicalReview && <div className="clinical-review-notice">
-      <Notice tone="amber">
+      <p>{patient.id}{patient.age !== null && ' · ' + patient.age + ' anos'} · {areaLabel(patient.area)}</p>
+    </div><Link className="button case-back" to="/painel"><ArrowLeft size={16} aria-hidden="true" /> Voltar à fila</Link></div>
+    {patient.clinicalReview && <section className="notice amber case-alert" aria-label="Revisão clínica prioritária">
+      <TriangleAlert size={20} aria-hidden="true" />
+      <div>
         <h2>Revisão clínica prioritária</h2>
         <p>PA registrada <strong>{patient.clinicalReview.pressao} mmHg</strong>. Confira a aferição e o contexto. A equipe da UBS decide a conduta.</p>
-      </Notice>
-    </div>}
+      </div>
+    </section>}
     <div className="case-grid">
-      <aside className="case-aside">
-        <section className="surface inner-card">
-          <h2>Contexto do prontuário</h2>
-          <p className="aside-address"><MapPin size={16} /> {areaLabel(patient.area)}{patient.distance !== null && ' · ' + patient.distance + ' km da UBS'}</p>
-          <p><strong>{patient.line}</strong><br />{patient.gap}</p>
-          <dl className="recent">{patient.recent.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
-          <ImportedDoses doses={patient.vaccines} />
-        </section>
-        <section className="surface inner-card">
-          <h2>Estratificação auditável</h2>
-          <div className="aside-scores"><div><small>Risco clínico</small><Risk patient={patient} /></div><div><small>Vínculo</small><Bond patient={patient} /></div></div>
-          <details className="factor-details"><summary>{score ? 'Ver fatores de pontuação' : 'Ver dados de vínculo'}</summary>
-            {score && <FactorList label="Risco clínico" factors={scoredFactors(score.fatores_risco)} />}
-            <FactorList label="Histórico de vínculo" factors={score ? scoredFactors(score.fatores_vinculo) : patient.bondFactors} />
-          </details>
-        </section>
-      </aside>
-      <div className="case-main">
-        {callData.error && <Notice tone="red"><span role="alert">{callData.error}</span><button onClick={() => void callData.retry()}>Tentar novamente</button></Notice>}
+      {callData.error && <div className="case-load-error"><Notice tone="red"><span role="alert">{callData.error}</span><button onClick={() => void callData.retry()}>Tentar novamente</button></Notice></div>}
+      <div className="case-main surface">
         <div className="tabs" role="tablist" aria-label="Fluxo da ficha" onKeyDown={event => {
           if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
           event.preventDefault()
@@ -195,16 +179,41 @@ function Case({ patient }: { patient: Patient }) {
           const target = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : (index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length
           setTab(tabs[target].id)
           document.getElementById('tab-' + tabs[target].id)?.focus()
-        }}>{tabs.map(({ id, name, icon: Icon }) => <button key={id} type="button" role="tab" id={'tab-' + id} aria-controls={'panel-' + id} aria-selected={tab === id} tabIndex={tab === id ? 0 : -1} onClick={() => setTab(id)}><Icon size={17} /> {name}{id === 'regua' && !validated && <LockKeyhole size={13} aria-label="Aguardando assinatura" />}</button>)}</div>
-        {tabs.map(({ id }) => <div key={id} role="tabpanel" id={'panel-' + id} aria-labelledby={'tab-' + id} hidden={id !== tab}>
+        }}>{tabs.map(({ id, name, icon: Icon }) => <button key={id} type="button" role="tab" id={'tab-' + id} aria-controls={'panel-' + id} aria-selected={tab === id} tabIndex={tab === id ? 0 : -1} onClick={() => setTab(id)}>
+          <Icon size={16} aria-hidden="true" /><span>{name}</span>{id === 'regua' && !validated && <LockKeyhole size={12} role="img" aria-label="Aguardando assinatura" />}
+        </button>)}</div>
+        {tabs.map(({ id }) => <div key={id} role="tabpanel" id={'panel-' + id} aria-labelledby={'tab-' + id} hidden={id !== tab} tabIndex={id === tab ? 0 : -1}>
           {id === tab && id === 'contato' && <Contact patient={patient} call={call} retry={callData.retry} />}
-          {id === 'consulta' && <ServerConsultation patient={patient} call={call} resource={consultation} onSign={() => setTab('regua')} />}
+          {id === 'consulta' && <ServerConsultation patient={patient} call={call} resource={consultation} onSign={() => {
+            setTab('regua')
+            document.getElementById('tab-regua')?.focus()
+          }} />}
           {id === tab && id === 'regua' && <Followup patient={patient} signed={validated} />}
           {id === tab && id === 'auditoria' && <Audit patient={patient} />}
         </div>)}
       </div>
+      <aside className="case-aside" aria-label="Resumo do prontuário">
+        <section className="surface inner-card">
+          <h2>Contexto do prontuário</h2>
+          <p className="aside-address"><MapPin size={15} aria-hidden="true" /> {areaLabel(patient.area)}{patient.distance !== null && ' · ' + patient.distance + ' km da UBS'}</p>
+          <div className="case-care"><h3>{patient.line}</h3><p>{patient.gap}</p></div>
+          {patient.recent.length > 0 && <dl className="recent">{patient.recent.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>}
+          <ImportedDoses doses={patient.vaccines} />
+        </section>
+        <section className="surface inner-card">
+          <h2>Estratificação auditável</h2>
+          <dl className="aside-scores">
+            <div><dt>Risco clínico</dt><dd><Risk patient={patient} /></dd></div>
+            <div><dt>Vínculo</dt><dd><Bond patient={patient} /></dd></div>
+          </dl>
+          <details className="factor-details"><summary>{score ? 'Ver fatores de pontuação' : 'Ver dados de vínculo'}<ChevronDown size={16} aria-hidden="true" /></summary>
+            {score && <FactorList label="Risco clínico" factors={scoredFactors(score.fatores_risco)} />}
+            <FactorList label="Histórico de vínculo" factors={score ? scoredFactors(score.fatores_vinculo) : patient.bondFactors} />
+          </details>
+        </section>
+      </aside>
     </div>
-  </>
+  </div>
 }
 
 export default function FichaPaciente() {

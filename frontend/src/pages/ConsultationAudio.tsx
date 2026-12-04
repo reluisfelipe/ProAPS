@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Mic } from 'lucide-react'
+import { AudioLines, Mic, Upload } from 'lucide-react'
 import { canRecordConsultation, consultationAudioFile, recordConsultation } from '../consultAudio'
 import { errorMessage, synthesize } from '../workflow'
 import type { Consultation } from '../workflow'
@@ -16,6 +16,7 @@ export default function ConsultationAudio({ patientId, withTab, joined, ended, o
   const submitting = useRef(false)
   const [phase, setPhase] = useState<'idle' | 'preparing' | 'recording' | 'finishing' | 'sending'>('idle')
   const [audio, setAudio] = useState<Blob | null>(null)
+  const [fileName, setFileName] = useState('')
   const [preview, setPreview] = useState('')
   const [status, setStatus] = useState('')
   const [error, setError] = useState('')
@@ -42,7 +43,7 @@ export default function ConsultationAudio({ patientId, withTab, joined, ended, o
       onDraft(consulta)
     } catch (failure) {
       setError(errorMessage(failure))
-      setStatus('A gravação está pronta para tentar a síntese novamente.')
+      setStatus('O áudio continua disponível para tentar novamente.')
     } finally {
       submitting.current = false
       setPhase('idle')
@@ -78,6 +79,7 @@ export default function ConsultationAudio({ patientId, withTab, joined, ended, o
     submitOnStop.current = false
     setPhase('preparing')
     setAudio(null)
+    setFileName('')
     setStatus('')
     setError('')
     function clearCapture() {
@@ -115,7 +117,9 @@ export default function ConsultationAudio({ patientId, withTab, joined, ended, o
   }
 
   return <div className="consultation-step">
-    <h3>Áudio da consulta</h3>
+    <h3><AudioLines size={18} aria-hidden="true" /> Áudio da consulta</h3>
+    {withTab && supported && !joined && !ended && phase === 'idle' && !audio &&
+      <p>Entre na sala da equipe para gravar as duas vozes ou anexe um áudio da consulta.</p>}
     {joined && supported && phase === 'idle' && !audio &&
       <p>Na janela do navegador, selecione a aba do ProAPS e marque “Compartilhar áudio da aba”.</p>}
     {!supported && <p>{withTab ? 'Para gravar as duas vozes, abra a sala da equipe no Chrome ou Edge em um computador.' :
@@ -133,24 +137,36 @@ export default function ConsultationAudio({ patientId, withTab, joined, ended, o
     {phase === 'finishing' && <p role="status">Finalizando a gravação…</p>}
     {phase === 'sending' && <p role="status">Gerando o rascunho do prontuário…</p>}
     {status && phase === 'idle' && <p role="status">{status}</p>}
-    {error && <p role="alert">{error}</p>}
+    {error && <p className="consultation-error" role="alert">{error}</p>}
     {phase === 'idle' && (!withTab || !joined) && <>
-      <label>Arquivo de áudio · até 6 MB<input type="file" accept=".webm,.ogg,.wav,.mp4,.m4a"
-        onChange={event => {
-          const file = event.currentTarget.files?.[0]
-          event.currentTarget.value = ''
-          if (!file) return
-          setError('')
-          try {
-            setAudio(consultationAudioFile(file))
-            setStatus('Arquivo selecionado. Confira o áudio antes do envio.')
-          } catch (failure) {
-            setError(errorMessage(failure))
-          }
-        }} /></label>
-      {audio && preview && <audio controls aria-label="Prévia do áudio da consulta" src={preview} />}
-      <button className="primary" type="button" disabled={!audio}
-        onClick={() => { if (audio) void send(audio) }}>Gerar rascunho com o áudio</button>
+      <div className="consultation-upload">
+        <div>
+          <strong className="consultation-filename">{fileName || (audio ? 'Gravação da consulta' : 'Anexar áudio')}</strong>
+          <p id="consultation-file-limits">WEBM, OGG, WAV, MP4 ou M4A · até 6 MB</p>
+        </div>
+        <label className="button">
+          <Upload size={16} aria-hidden="true" /> {audio ? 'Trocar arquivo' : 'Escolher arquivo'}
+          <input type="file" accept=".webm,.ogg,.wav,.mp4,.m4a" aria-describedby="consultation-file-limits"
+            onChange={event => {
+              const file = event.currentTarget.files?.[0]
+              event.currentTarget.value = ''
+              if (!file) return
+              setError('')
+              try {
+                setAudio(consultationAudioFile(file))
+                setFileName(file.name)
+                setStatus('Arquivo selecionado. Confira o áudio antes do envio.')
+              } catch (failure) {
+                setError(errorMessage(failure))
+              }
+            }} />
+        </label>
+      </div>
+      {audio && preview && <audio controls preload="metadata" aria-label="Prévia do áudio da consulta" src={preview} />}
+      <div className="action-stack">
+        <button className="primary" type="button" disabled={!audio}
+          onClick={() => { if (audio) void send(audio) }}>Gerar rascunho com o áudio</button>
+      </div>
     </>}
   </div>
 }

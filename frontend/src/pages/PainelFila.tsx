@@ -97,8 +97,8 @@ export default function PainelFila() {
               const stratification = p.stratification
               return <Fragment key={p.id}>
                 <tr className={expanded ? 'selected-row' : ''}>
-                  <td><div className="patient-cell"><button className="row-toggle" aria-label={(expanded ? 'Recolher fatores de ' : 'Expandir fatores de ') + p.name} aria-expanded={expanded} aria-controls={expanded ? 'factors-' + p.id : undefined} onClick={() => setOpen(expanded ? '' : p.id)}>
-                    <ChevronDown size={16} className={expanded ? 'chevron-open' : ''} />
+                  <td><div className="patient-cell"><button className="row-toggle" aria-expanded={expanded} aria-controls={expanded ? 'factors-' + p.id : undefined} onClick={() => setOpen(expanded ? '' : p.id)}>
+                    <ChevronDown size={16} aria-hidden="true" className={expanded ? 'chevron-open' : ''} />
                     <span><strong>{p.name}</strong><small>{p.age !== null && p.age + " anos · "}{p.id}</small></span>
                   </button><small className="location"><MapPin size={13} /> {areaLabel(p.area)}{p.distance !== null && " · " + p.distance + " km"}</small></div></td>
                   <td data-label="Linha e pendência"><strong>{p.line}</strong><small>{p.gap}</small>{p.vaccines.length > 0 && <small>{p.vaccines.length} pendências vacinais importadas</small>}</td>
