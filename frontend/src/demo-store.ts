@@ -7,6 +7,8 @@ const key = 'proaps.etapa01.demo.v1'
 const initialJourney: Journey = { status: 'pending', updatedAt: 0, followup: {}, messages: [], audit: [] }
 const initialState: DemoState = { mobilePatient: null, journeys: {} }
 export const journeyFor = (journeys: DemoState['journeys'], id: string) => journeys[id] ?? initialJourney
+export const acsReferralId = (patientId: string, journey: Journey) =>
+  journey.acs?.id ?? 'local-' + patientId + '-' + journey.updatedAt
 
 function read(): DemoState | null {
   try {
@@ -83,7 +85,7 @@ function message(j: Journey, at: number, text: string, extra: Partial<Message> =
 }
 
 function queueAcs(j: Journey, at: number, reason: string, kind: AuditKind, actor: string): Journey {
-  return log({ ...stage(j, 'acs', at), acs: { reason } }, at, kind, 'Encaminhamento ao ACS · ' + reason, actor)
+  return log({ ...stage(j, 'acs', at), acs: { id: crypto.randomUUID(), reason } }, at, kind, 'Encaminhamento ao ACS · ' + reason, actor)
 }
 
 const logRule = (j: Journey, at: number, action: string) => log(j, at, 'REGRA_DETERMINISTICA', action, 'Regra de fluxo da demo')
@@ -220,12 +222,12 @@ export const demo = {
       next = logRule(next, now, (target.step ?? 'Teach-back') + ' · ' + reply)
       if (positive) return next
       const reason = reply === 'Faltou na farmácia' ? 'Falha na retirada D+2 · medicamento indisponível' : 'Reavaliação da eSF solicitada · ' + reply
-      return logRule({ ...next, acs: { reason } }, now, reason)
+      return logRule({ ...next, acs: { id: crypto.randomUUID(), reason } }, now, reason)
     })
   },
-  visit(p: Patient) {
-    update(p, (j, now) => j.acs && !j.acs.visitedAt
-      ? log({ ...j, acs: { ...j.acs, visitedAt: now } }, now, 'PROFISSIONAL_SAUDE', 'Visita domiciliar registrada no cenário', 'ACS da microárea ' + p.area)
+  visit(p: Patient, referralId: string, visitedAt: number) {
+    update(p, j => j.acs && !j.acs.visitedAt && acsReferralId(p.id, j) === referralId
+      ? log({ ...j, acs: { ...j.acs, visitedAt } }, visitedAt, 'PROFISSIONAL_SAUDE', 'Visita domiciliar registrada no cenário', 'ACS da microárea ' + p.area)
       : undefined)
   },
 }
