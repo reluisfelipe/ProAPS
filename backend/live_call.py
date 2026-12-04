@@ -270,7 +270,10 @@ async def process(path, providers, request, call_id):
             if requested_slot is not None and not safety_router.booking_confirmed(turns, selected, slots):
                 status, requested_slot, modality = contact.ACS, None, None
 
-        speech = [turn["message"] for turn in safe_turns if turn["role"] == "user"]
+        speech = [
+            turn["message"] for turn in safe_turns
+            if turn["role"] == "user" and any(character.isalnum() for character in turn["message"])
+        ]
         highlights = [
             item for item in extraction.get("trechos_destacados", [])
             if any(item["citacao_literal"] in turn for turn in speech)
