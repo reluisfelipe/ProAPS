@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
+from backend import consultation, database
 from backend.main import create_app
 from backend.providers import ProviderError
 
@@ -222,6 +223,61 @@ class LiveFlowTests(unittest.TestCase):
         self.assertIsNone(self.call())
         self.assertIsNone(self.client.get("/api/consultas/P01/soap").json()["consulta"])
         self.assertFalse(any(vaga["ocupada"] for vaga in self.client.get("/api/vagas").json()["vagas"]))
+
+    def test_rebuilds_cached_orientation_without_the_completed_appointment(self):
+        self.assertEqual(self.token().status_code, 200)
+        self.assertEqual(self.close_call().status_code, 202)
+        sample = {"audio": ("consulta.webm", b"\x1a\x45\xdf\xa3audio-ficticio", "audio/webm")}
+        draft = self.client.post("/api/consultas/P01/sintetizar", files=sample).json()["consulta"]
+        original = "Teleconsulta agendada para 04/12 às 18h. Renovar receita. Retorno presencial em 09/12 às 08h."
+        soap = dict(draft["soap"], plano=original)
+        signed = self.client.post("/api/consultas/P01/validar", json={
+            "consulta_id": draft["id"], "soap": soap, "codigos_ciap2": ["T90"],
+            "profissional_nome": "Médico demo", "profissional_registro": "DEMO-01",
+        })
+        self.assertEqual(signed.status_code, 200, signed.text)
+        with database.connect(self.db_path) as connection:
+            old = consultation.load_consultation(connection, "P01")
+            old.pop("consulta_realizada")
+            old["regua"][0]["status"] = "RESPONDIDO"
+            old["regua"][0]["resposta"] = "retirei"
+            old["plano_pos_consulta"] = {
+                "orientacao_simples": "Compareça à teleconsulta em 04 de dezembro às 18 horas.",
+                "pergunta_teach_back": "Qual o horário da teleconsulta?",
+                "script_audio_tts": "Sua teleconsulta é em 04/12 às 18h.",
+                "audio_url": "/api/audio/tts-antigo",
+            }
+            consultation.save(connection, old)
+
+        current = self.client.get("/api/longitudinal/P01").json()
+        self.assertIsNone(current["plano_pos_consulta"])
+        accepted_source = "Renovar receita. Retorno presencial em 09/12 às 08h."
+
+        async def repeats_old_visit(prompt, payload):
+            self.assertEqual(payload["plano_assinado"], accepted_source)
+            self.assertEqual(payload["consulta_realizada"]["hora"], "18:00")
+            return {
+                "orientacao_simples": accepted_source,
+                "pergunta_teach_back": "Qual é o próximo passo?",
+                "script_audio_tts": "Compareça à teleconsulta em 04/12 às 18h.",
+            }
+
+        with (
+            patch.object(self.providers, "complete", side_effect=repeats_old_visit),
+            patch.object(self.providers, "speech", wraps=self.providers.speech) as speech,
+        ):
+            prepared = self.client.post("/api/longitudinal/P01/preparar", json={})
+        self.assertEqual(prepared.status_code, 200, prepared.text)
+        speech.assert_awaited_once_with(accepted_source)
+        repaired = prepared.json()["consulta"]
+        self.assertEqual(repaired["soap"], soap)
+        self.assertEqual(repaired["validacao"], old["validacao"])
+        self.assertEqual(repaired["regua"], old["regua"])
+        plan = self.client.get("/api/longitudinal/P01").json()["plano_pos_consulta"]
+        self.assertEqual(plan["orientacao_simples"], accepted_source)
+        self.assertNotIn("04/12", plan["script_audio_tts"])
+        self.assertNotEqual(plan["audio_url"], old["plano_pos_consulta"]["audio_url"])
+        self.assertEqual(self.client.get(plan["audio_url"]).status_code, 200)
 
     def test_model_cannot_book_without_a_confirmed_slot(self):
         original = self.providers.conversation
