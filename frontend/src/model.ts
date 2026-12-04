@@ -65,8 +65,8 @@ export type Patient = {
 export type Step = 'D+2' | 'D+7' | 'D+30' | 'D-5'
 
 export const areaLabel = (area: string) => area ? 'Microárea ' + area : 'Microárea não informada'
-export const scoredFactors = (factors: ScoredFactor[]): Metric[] => factors.map(({ fator, pontos, fonte }) => [
-  fator + (fonte ? ' · ' + fonte : ''), '+' + pontos,
+export const scoredFactors = (factors: ScoredFactor[], { showSource = true } = {}): Metric[] => factors.map(({ fator, pontos, fonte }) => [
+  fator + (showSource && fonte ? ' · ' + fonte : ''), '+' + pontos,
 ])
 export const dateLabel = (at: number) => new Date(at).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' })
 export const canonical = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLocaleLowerCase('pt-BR')

@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link, matchPath, Outlet, useLocation } from 'react-router-dom'
-import { Activity, CalendarDays, Check, ChevronRight, ClipboardList, Download, FileUp, HeartPulse, House, Info, LogOut, MapPinned, MessageCircle, Phone, RotateCcw, ShieldAlert, Users, X } from 'lucide-react'
+import { Activity, CalendarDays, Check, ChevronRight, ClipboardList, HeartPulse, House, Info, LogOut, MapPinned, MessageCircle, Phone, RotateCcw, ShieldAlert, Users, X } from 'lucide-react'
 import { useDashboard } from './data'
 import { approve, errorMessage, resetWorkflow, review } from './workflow'
 import { MAX_PRIORITY } from './model'
 import type { Metric, Patient, VaccineDose } from './model'
 import { ThemeToggle } from './theme'
-import { ActionLink, Button, DownloadLink } from './controls'
+import { Button } from './controls'
 
 const navigation = [
   { path: '/inicio', label: 'Início', icon: House },
@@ -100,6 +100,10 @@ export function Shell({ onLogout }: { onLogout: () => Promise<void> }) {
                 </Link>
               })}
             </nav>
+            <details className="demo-tools">
+              <summary>Opções da demonstração</summary>
+              <Button variant="demo" onClick={() => { setResetError(''); setResetOpen(true) }}><RotateCcw size={16} aria-hidden="true" /> Reiniciar demo</Button>
+            </details>
             <div className="header-actions">
               <ThemeToggle />
               <Button className="header-signout" onClick={() => void signOut()} disabled={signingOut}><LogOut size={17} aria-hidden="true" /> Sair</Button>
@@ -115,14 +119,6 @@ export function Shell({ onLogout }: { onLogout: () => Promise<void> }) {
             <Link to="/chamada-paciente" target="_blank" rel="noopener"><Phone size={14} /> Discador demo</Link>
             <Link to="/whatsapp-paciente" target="_blank" rel="noopener"><MessageCircle size={14} /> Mensageiro demo</Link>
           </nav>
-          <details className="demo-tools">
-            <summary>Opções da demonstração</summary>
-            <div className="demo-tools-actions">
-              <DownloadLink variant="demo" href="/api/importacoes/pec/exemplo"><Download size={16} /> Baixar CSV de vacinação</DownloadLink>
-              <ActionLink variant="demo" to="/inicio"><FileUp size={16} /> Enviar CSV de vacinação</ActionLink>
-              <Button variant="demo" onClick={() => { setResetError(''); setResetOpen(true) }}><RotateCcw size={16} /> Reiniciar demo</Button>
-            </div>
-          </details>
         </footer>
       </div>
       {notice && <div className={'toast' + (notice.error ? ' error' : notice.demo ? ' demo' : '')} role={notice.error ? 'alert' : 'status'}>{notice.error ? <ShieldAlert size={18} /> : <Check size={18} />} {notice.text}<button className="icon-button" aria-label="Dispensar aviso" onClick={() => setNotice(null)}><X size={16} /></button></div>}
@@ -178,7 +174,7 @@ export function Breadcrumb({ current }: { current: string }) {
   return <nav className="breadcrumb" aria-label="Localização"><Link to="/painel">Fila Territorial</Link><ChevronRight size={14} /><span aria-current="page">{current}</span></nav>
 }
 
-export function ReviewActions({ patient, onApprove }: { patient: Patient; onApprove?: () => void }) {
+export function ReviewActions({ patient, onApprove, onReclassify }: { patient: Patient; onApprove?: () => void; onReclassify?: () => void }) {
   const { refresh } = useDashboard()
   const [mode, setMode] = useState<'reclassificar' | 'pausar' | 'enviar_acs' | null>(null)
   const [mobileSetup, setMobileSetup] = useState(false)
@@ -216,7 +212,10 @@ export function ReviewActions({ patient, onApprove }: { patient: Patient; onAppr
     {mode && <Modal title={mode === 'reclassificar' ? 'Reclassificar prioridade' : 'Pausar ou encaminhar ao ACS'} close={() => { if (!busy) setMode(null) }}>
       <form onSubmit={event => {
         event.preventDefault()
-        void act(() => review(patient.id, mode, reason.trim(), mode === 'reclassificar' ? Number(priority) : undefined), () => setMode(null))
+        void act(() => review(patient.id, mode, reason.trim(), mode === 'reclassificar' ? Number(priority) : undefined), () => {
+          setMode(null)
+          if (mode === 'reclassificar') onReclassify?.()
+        })
       }}>
         {mode !== 'reclassificar' && <label>Decisão da equipe<select disabled={busy} value={mode} onChange={event => setMode(event.target.value as 'pausar' | 'enviar_acs')}><option value="pausar">Pausar busca ativa</option><option value="enviar_acs">Encaminhar diretamente ao ACS</option></select></label>}
         {mode === 'reclassificar' && <label>Nova prioridade (0 a {MAX_PRIORITY})<input type="number" min="0" max={MAX_PRIORITY} step="0.1" value={priority} onChange={event => setPriority(event.target.value)} required /></label>}
