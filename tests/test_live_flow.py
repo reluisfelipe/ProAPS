@@ -166,6 +166,18 @@ class LiveFlowTests(unittest.TestCase):
         self.assertEqual(call["transcript"], [])
         self.assertIsNone(call["audio_url"])
         self.assertIsNone(call["vaga_id"])
+        patient = next(p for p in self.client.get("/api/pacientes").json()["pacientes"] if p["id"] == "P01")
+        self.assertEqual(patient["encaminhamento_acs"]["motivo"], "Autorização para o acompanhamento não registrada na ligação.")
+
+    def test_a_transcription_with_only_punctuation_is_not_a_response(self):
+        async def silence(conversation_id):
+            return {"status": "done", "transcript": [{"role": "user", "message": "..."}]}
+
+        self.providers.conversation = silence
+        self.assertEqual(self.token().status_code, 200)
+        self.assertEqual(self.close_call().status_code, 202)
+        patient = next(p for p in self.client.get("/api/pacientes").json()["pacientes"] if p["id"] == "P01")
+        self.assertEqual(patient["encaminhamento_acs"]["motivo"], "Sem resposta na ligação.")
 
     def test_guest_only_receives_room_when_team_admits_and_old_heartbeat_cannot_reopen(self):
         token = self.token().json()
@@ -378,6 +390,90 @@ class LiveFlowTests(unittest.TestCase):
         self.assertEqual(self.token().status_code, 200)
         self.assertEqual(self.close_call().status_code, 202)
         self.assertEqual(self.call()["vaga_id"], "V01")
+
+    def use_structured_voice(self, offer, reported_vaga="08:30", answer="Pode sim.", *,
+                             reported_answer="Pode sim.", authorization="Tá bom.", withdrawn=False):
+        async def conversation(conversation_id):
+            lines = [
+                ("agent", "Falo com João?"), ("user", "Sou eu."),
+                ("agent", "Suas informações são sigilosas e protegidas por lei. Posso conversar com você agora sobre o seu acompanhamento de saúde?"),
+                ("user", authorization), ("agent", "Certo, entendi a escolha. " + offer), ("user", answer),
+            ]
+            if withdrawn:
+                lines.append(("user", "Prefiro não falar."))
+            fields = {
+                "proaps_identidade": "Sou eu.", "proaps_autorizacao": authorization,
+                "proaps_pergunta_vaga": offer, "proaps_aceite_vaga": reported_answer,
+                "proaps_dia_vaga": "05/12", "proaps_hora_vaga": reported_vaga,
+                "proaps_modalidade_vaga": "presencial",
+            }
+            return {"transcript": [{"role": role, "message": text} for role, text in lines],
+                    "analysis": {"data_collection_results": {key: {"value": value} for key, value in fields.items()}}}
+
+        async def extract(prompt, payload):
+            if withdrawn:
+                self.fail("Uma recusa explícita deve impedir o envio da transcrição.")
+            result = await FakeProviders().complete(prompt, payload)
+            return {**result, "modalidade_combinada": "presencial", "vaga_id": "V02"}
+
+        self.providers.conversation = conversation
+        self.providers.complete = extract
+        self.assertEqual(self.token().status_code, 200)
+        self.assertEqual(self.close_call().status_code, 202)
+
+    def test_structured_pode_sim_reserves_the_spoken_slot_without_reading_a_code(self):
+        self.use_structured_voice("Posso marcar presencial, para o dia cinco às oito e trinta?")
+        call = self.call()
+        self.assertTrue(call["opt_in_lgpd"])
+        self.assertEqual(call["status_fluxo"], "AGENDADO_PRESENCIAL")
+        self.assertEqual(call["vaga_id"], "V02")
+
+    def test_structured_voice_does_not_book_when_provider_and_agenda_disagree(self):
+        self.use_structured_voice("Posso marcar presencial, para o dia cinco às oito e trinta?", reported_vaga="14:00")
+        self.assertTrue(self.call()["opt_in_lgpd"])
+        self.assertIsNone(self.call()["vaga_id"])
+
+    def test_structured_voice_does_not_book_when_the_reported_acceptance_was_not_said(self):
+        self.use_structured_voice("Posso marcar presencial, para o dia cinco às oito e trinta?", answer="Esse dia não posso.")
+        self.assertTrue(self.call()["opt_in_lgpd"])
+        self.assertIsNone(self.call()["vaga_id"])
+
+    def test_structured_voice_does_not_reserve_after_an_interrogative_echo(self):
+        self.use_structured_voice("Posso marcar presencial, para o dia cinco às oito e trinta?",
+                                  answer="Pode marcar?", reported_answer="Pode marcar?")
+        self.assertTrue(self.call()["opt_in_lgpd"])
+        self.assertIsNone(self.call()["vaga_id"])
+
+    def test_structured_voice_accepts_an_affirmative_reply_with_a_short_comment(self):
+        reply = "Pode sim, esse horário é bom."
+        self.use_structured_voice("Posso marcar presencial, para o dia cinco às oito e trinta?",
+                                  answer=reply, reported_answer=reply)
+        self.assertEqual(self.call()["vaga_id"], "V02")
+
+    def test_structured_voice_does_not_send_dialogue_after_permission_is_withdrawn(self):
+        self.use_structured_voice("Posso marcar presencial, para o dia cinco às oito e trinta?",
+                                  authorization="Sim.", withdrawn=True)
+        call = self.call()
+        self.assertTrue(call["recusa_explicita"])
+        self.assertFalse(call["opt_in_lgpd"])
+        self.assertEqual(call["transcript"], [])
+        self.assertIsNone(call["vaga_id"])
+
+    def test_severe_bleeding_interrupts_a_simulated_call_before_permission(self):
+        async def conversation(conversation_id):
+            return {"transcript": [{"role": "user", "message": "Estou com sangramento intenso."}]}
+
+        async def extract(prompt, payload):
+            self.fail("A detecção local de urgência não deve enviar uma transcrição sem autorização.")
+
+        self.providers.conversation = conversation
+        self.providers.complete = extract
+        self.assertEqual(self.token().status_code, 200)
+        self.assertEqual(self.close_call().status_code, 202)
+        call = self.call()
+        self.assertEqual(call["status_fluxo"], "URGENCIA_SAMU_UPA")
+        self.assertTrue(call["teleconsulta_bloqueada"])
+        self.assertIsNone(call["vaga_id"])
 
     def test_preserves_authorized_transcript_and_slot_options_when_analysis_fails(self):
         self.assertEqual(self.token().status_code, 200)

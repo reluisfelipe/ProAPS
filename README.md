@@ -93,7 +93,9 @@ Para conferir os serviços antes das próximas etapas, copie `.env.example` para
 
 Passe as variáveis de serviço ao processo da API. Na VPS, o arquivo de ambiente fica fora da cópia do código e é entregue ao contêiner com `--env-file`. Para um teste de voz local, `scripts/iniciar-local.ps1` carrega somente as variáveis de serviço do `.env` do projeto e inicia a API em loopback.
 
-No ensaio de João, confirme primeiro a identidade e diga que autoriza conversar quando o agente perguntar. Converse sobre as pendências antes de escolher um horário para a consulta. Depois de o agente repetir o dia e a hora, responda **“Pode marcar”**. O servidor só reserva a vaga após verificar a fala e a disponibilidade no SQLite. A aplicação limita o ensaio a dados sintéticos e supervisão profissional.
+No ensaio de João, confirme primeiro a identidade e autorize a conversa quando o agente perguntar. Depois de escolher um horário e ouvir sua confirmação, aceite a vaga por voz. A aplicação limita o ensaio a dados sintéticos e supervisão profissional.
+
+Ao iniciar a ligação, o ProAPS envia ao agente o nome da UBS, a identidade fictícia, as pendências e as opções de agenda. Quando a ElevenLabs termina a análise, o ProAPS lê `proaps_identidade`, `proaps_autorizacao`, `proaps_pergunta_vaga`, `proaps_aceite_vaga`, `proaps_dia_vaga`, `proaps_hora_vaga` e `proaps_modalidade_vaga`. O servidor confere os trechos na transcrição, cruza a vaga com a análise do AMD Token Lab e verifica sua disponibilidade no SQLite antes de reservá-la. Ligações anteriores sem esses campos seguem a validação original.
 
 ## Declaração para o edital, item 12
 

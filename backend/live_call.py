@@ -7,7 +7,7 @@ from typing import Annotated, Literal
 from fastapi import HTTPException
 from pydantic import BaseModel, Field, StrictBool, StringConstraints, ValidationError
 
-from . import contact, database, safety_router, sus_csv
+from . import contact, database, safety_router, sus_csv, voice_evidence
 from .pii_sanitizer import sanitize
 from .providers import ProviderError
 
@@ -24,7 +24,7 @@ opt_in_lgpd e recusa_explicita (booleanos), urgencia_detectada e exige_procedime
 resumo_curto_equipe (texto de até 250 caracteres), modalidade_combinada (teleconsulta, presencial, acs ou indefinido),
 barreira_principal (efeito_colateral, horario_trabalho, transporte, falta_insumo, duvida_uso, inconclusivo ou nenhuma),
 vaga_id (ID exato da lista ou null), trechos_destacados (lista de objetos com citacao_literal e categoria
-urgencia, barreira, agendamento ou opt_in). Uma resposta como "pode marcar" vale como confirmação
+urgencia, barreira, agendamento ou opt_in). Respostas naturais como "pode sim", "tá bom" ou "pode marcar" valem como confirmação
 quando vem logo após o agente recapitular um único dia e horário. Nesse caso, converta o dia e o horário
 na vaga correspondente da lista, mesmo que ninguém tenha falado o código. Se a escolha for ambígua,
 registre vaga_id como null.
@@ -247,6 +247,8 @@ async def process(path, providers, request, call_id):
         result = await providers.conversation(request.conversation_id)
         turns = extract_turns(result)
         allowed, refused = safety_router.consent(turns)
+        evidence = voice_evidence.collection(result)
+        allowed = not refused and (allowed or voice_evidence.authorized(turns, evidence))
         urgent = safety_router.has_alarm(turns)
         names = (patient["nome"], patient["primeiro_nome"])
         safe_turns = [dict(turn, message=sanitize(turn["message"], names)) for turn in turns]
@@ -267,10 +269,17 @@ async def process(path, providers, request, call_id):
         else:
             status, requested_slot, modality = safety_router.choose_route(patient, extraction, urgent, allowed)
             selected = next((slot for slot in slots if slot["id"] == requested_slot and slot["modalidade"] == modality), None)
-            if requested_slot is not None and not safety_router.booking_confirmed(turns, selected, slots):
+            if "proaps_pergunta_vaga" in evidence or "proaps_aceite_vaga" in evidence:
+                confirmed = voice_evidence.booking_matches(turns, evidence, selected, slots)
+            else:
+                confirmed = safety_router.booking_confirmed(turns, selected, slots)
+            if requested_slot is not None and not confirmed:
                 status, requested_slot, modality = contact.ACS, None, None
 
-        speech = [turn["message"] for turn in safe_turns if turn["role"] == "user"]
+        speech = [
+            turn["message"] for turn in safe_turns
+            if turn["role"] == "user" and any(character.isalnum() for character in turn["message"])
+        ]
         highlights = [
             item for item in extraction.get("trechos_destacados", [])
             if any(item["citacao_literal"] in turn for turn in speech)
