@@ -23,7 +23,7 @@ export function LegalBanner({ compact = false }: { compact?: boolean }) {
 }
 
 export function Brand() {
-  return <Link className="brand" to="/"><span className="brand-mark"><Activity size={23} strokeWidth={2.25} aria-hidden="true" /></span><span>Pro<span className="brand-accent">APS</span><small>Atenção Primária à Saúde</small></span></Link>
+  return <Link className="brand" to="/"><span className="brand-mark"><Activity size={23} strokeWidth={2.25} aria-hidden="true" /></span><span className="brand-wordmark">Pro<span className="brand-accent">APS</span><small>Atenção Primária à Saúde</small></span></Link>
 }
 
 export function Modal({ title, close, children, className }: { title: string; close: () => void; children: ReactNode; className?: string }) {

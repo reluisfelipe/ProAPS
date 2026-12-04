@@ -23,7 +23,8 @@ Referência comum para o servidor, o painel e o celular durante o hackathon. O a
 | --- | --- |
 | `GET /api/health` | `{status, modo}`, com os valores `ok` e `sintetico`. |
 | `GET /api/pacientes` | `{ubs, pacientes[]}`, com `ubs = {nome, municipio, sintetico}`. |
-| `GET /api/vagas` | `{vagas[]}`. |
+| `GET /api/vagas` | `{vagas[]}`. A agenda inclui `ocupada` e `paciente_id`, que é nulo para um horário disponível. `chamada_editavel_id` identifica as reservas que a equipe pode alterar. |
+| `POST /api/vagas/{vaga_id}/alterar` | `{chamada_id, acao, nova_vaga_id?}`. Use `acao=remarcar` com uma vaga livre da mesma modalidade ou `acao=cancelar`. Retorna `{paciente_id, chamada_id, status_fluxo, vaga_id}` e publica `agenda_atualizada`. A vaga anterior é liberada na mesma transação. Uma reserva alterada ou consulta já iniciada retorna `409`. |
 | `GET /api/acs/visitas` | `{visitas[]}` com as visitas persistidas. |
 | `POST /api/acs/visitas` | Recebe `{encaminhamento_id, paciente_id, motivo, dia, hora}` e retorna `{visita}`. |
 | `POST /api/acs/visitas/{visit_id}/realizar` | Marca a visita como realizada e retorna `{visita}`. |
@@ -93,7 +94,7 @@ A conversa traz `paciente_id`, `chamada_id`, `status_fluxo`, `versao`, `etapa`, 
 
 O atalho `falta_tempo` requer a versão da API que oferece essa ação. O servidor guarda a categoria em um campo adicional para que a versão anterior consiga concluir uma conversa já aberta.
 
-O consentimento precede as perguntas clínicas. A resposta incompleta recebe um pedido de esclarecimento. Se continuar incompleta, a equipe territorial é acionada. Recusa explícita registra `OPT_OUT` e encerra o contato digital. O relato de alarme ou o atalho **Preciso do SAMU** leva a `URGENCIA_SAMU_UPA`, orienta ligar imediatamente para o 192 e bloqueia a reserva. O mensageiro também registra o acompanhamento domiciliar simulado na rota do ACS, mantendo o status de urgência. No alerta, a conversa retorna o endereço adscrito fictício apenas após autorização e se ele foi informado na coluna `Endereço adscrito simulado` do CSV. O paciente é orientado a informar ao SAMU a localização em que está. O caso estável usa a mesma agenda da ligação, com confirmação explícita de um horário. A confirmação presencial, a sala Jitsi quando aplicável e a régua após assinatura seguem as etapas já descritas neste contrato.
+O consentimento precede as perguntas clínicas. Enquanto a pessoa estiver respondendo, a resposta incompleta recebe uma nova pergunta de esclarecimento e mantém a conversa na etapa atual. A equipe pode simular falta de resposta pela ficha. Recusa explícita registra `OPT_OUT` e encerra o contato digital. O relato de alarme ou o atalho **Preciso do SAMU** leva a `URGENCIA_SAMU_UPA`, orienta ligar imediatamente para o 192 e bloqueia a reserva. O mensageiro também registra o acompanhamento domiciliar simulado na rota do ACS, mantendo o status de urgência. No alerta, a conversa retorna o endereço adscrito fictício apenas após autorização e se ele foi informado na coluna `Endereço adscrito simulado` do CSV. O paciente é orientado a informar ao SAMU a localização em que está. Após a etapa de sinais, um pedido de consulta ou o atalho `pedir_horarios` exibe as vagas compatíveis da mesma agenda da ligação. A pessoa pode escrever sobre o motivo da consulta enquanto escolhe o horário. A reserva exige confirmação explícita de uma vaga. A confirmação presencial, a sala Jitsi quando aplicável e a régua após assinatura seguem as etapas já descritas neste contrato.
 
 O evento `mensageiro_atualizado` entrega somente `paciente_id`, `chamada_id` e `status_fluxo` para sincronizar a ficha e o celular. Depois de um atendimento pelo mensageiro, `chamada.canal` é `mensageiro` e `conversation_id` é nulo.
 

@@ -2,7 +2,15 @@ export const MAX_PRIORITY = 110
 
 export type Metric = [label: string, value: string]
 export type BondStatus = 'Frágil' | 'Em estabilização' | 'Bom vínculo' | 'Não informado'
-export type Slot = { id: string; dia: string; hora: string; modalidade: 'teleconsulta' | 'presencial'; ocupada?: boolean }
+export type Slot = {
+  id: string
+  dia: string
+  hora: string
+  modalidade: 'teleconsulta' | 'presencial'
+  ocupada?: boolean
+  paciente_id?: string | null
+  chamada_editavel_id?: string | null
+}
 export type VaccineDose = { imunobiologico: string; dose: string }
 type ScoredFactor = { fator: string; pontos: number; fonte: string }
 export type Stratification = {
@@ -19,7 +27,7 @@ export type Stratification = {
 export type FlowStatus =
   | 'ESTRATIFICADO' | 'PAUSADO_EQUIPE' | 'APROVADO_DISPARO' | 'EM_LIGACAO_WIFI'
   | 'FALLBACK_WHATSAPP' | 'POS_CONTATO_ANALISE' | 'FALHA_PROCESSAMENTO' | 'ENCAMINHADO_ACS'
-  | 'AGENDADO_TELECONSULTA' | 'AGENDADO_PRESENCIAL' | 'URGENCIA_SAMU_UPA'
+  | 'AGENDADO_TELECONSULTA' | 'AGENDADO_PRESENCIAL' | 'CONSULTA_CANCELADA' | 'URGENCIA_SAMU_UPA'
   | 'CONDUTA_VALIDADA' | 'REGUA_LONGITUDINAL'
 
 export const flowLabels: Record<FlowStatus, string> = {
@@ -28,7 +36,7 @@ export const flowLabels: Record<FlowStatus, string> = {
   FALLBACK_WHATSAPP: 'Aguardando resposta no mensageiro', POS_CONTATO_ANALISE: 'Analisando ligação',
   FALHA_PROCESSAMENTO: 'Análise da ligação pendente', ENCAMINHADO_ACS: 'Encaminhado ao ACS',
   AGENDADO_TELECONSULTA: 'Teleconsulta confirmada', AGENDADO_PRESENCIAL: 'Atendimento presencial confirmado',
-  URGENCIA_SAMU_UPA: 'Urgência · SAMU / UPA', CONDUTA_VALIDADA: 'Conduta assinada',
+  CONSULTA_CANCELADA: 'Consulta cancelada', URGENCIA_SAMU_UPA: 'Urgência · SAMU / UPA', CONDUTA_VALIDADA: 'Conduta assinada',
   REGUA_LONGITUDINAL: 'Acompanhamento liberado',
 }
 

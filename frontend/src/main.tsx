@@ -80,7 +80,7 @@ function Portal() {
   function login(authenticatedUnit: Unit) {
     setUnit(authenticatedUnit)
     const returnTo = location.state?.returnTo
-    navigate(typeof returnTo === 'string' && /^\/(chamada-paciente|whatsapp-paciente|sms-paciente)(\?|$)/.test(returnTo) ? returnTo : '/inicio', { replace: true })
+    navigate(typeof returnTo === 'string' && /^\/(agenda|chamada-paciente|whatsapp-paciente|sms-paciente)(\?|$)/.test(returnTo) ? returnTo : '/inicio', { replace: true })
   }
 
   return <Routes>

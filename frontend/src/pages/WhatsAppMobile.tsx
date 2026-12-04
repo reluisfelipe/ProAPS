@@ -9,7 +9,7 @@ import type { Step } from '../model'
 import { answerMarker, answerMessenger, answers, errorMessage, getAftercare, getMessenger, markerTitles, useWorkflowResource } from '../workflow'
 import type { MessengerAction } from '../workflow'
 import { RecordedAudio } from './FichaPaciente'
-import MessengerOptions, { MessengerComposer } from './MessengerOptions'
+import MessengerOptions, { MarkerOptions, MessengerComposer } from './MessengerOptions'
 
 export default function WhatsAppMobile() {
   const [params, setParams] = useSearchParams()
@@ -125,12 +125,8 @@ export default function WhatsAppMobile() {
               <RecordedAudio src={marker.audio_url} label="Lembrete em áudio" />
               {marker.resposta === 'sem_resposta' && <small>Sem resposta</small>}
             </div>
-            {marker.status === 'ENVIADO' && <div className="chat-replies" role="group" aria-label={'Respostas rápidas · ' + markerTitles[marker.marco]}>
-              <p className="chat-reply-label">Respostas rápidas</p>
-              {answers[marker.marco].map(([value, label]) => <button className="bubble out chat-option" disabled={busy} key={value}
-                onClick={() => void reply(marker.marco, value)}>{label}</button>)}
-              <button className="chat-simulation" disabled={busy} onClick={() => void reply(marker.marco, 'sem_resposta')}>Simular sem resposta</button>
-            </div>}
+            {marker.status === 'ENVIADO' && <MarkerOptions marker={marker.marco} busy={busy}
+              answer={value => void reply(marker.marco, value)} />}
             {marker.resposta && marker.resposta !== 'sem_resposta' && <div className="bubble out">
               <p>{answers[marker.marco].find(([value]) => value === marker.resposta)?.[1] ?? 'Resposta registrada'}</p>
             </div>}

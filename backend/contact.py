@@ -17,6 +17,7 @@ APPROVED = "APROVADO_DISPARO"
 WHATSAPP = "FALLBACK_WHATSAPP"
 ACS = "ENCAMINHADO_ACS"
 PAUSED = "PAUSADO_EQUIPE"
+APPOINTMENT_CANCELLED = "CONSULTA_CANCELADA"
 NO_REPLY = "Sem resposta na ligação e no mensageiro."
 INCOMPLETE = "A resposta continuou incompleta após o pedido de esclarecimento. A equipe territorial vai revisar o caso."
 ROBOT_INTRO = (
@@ -87,8 +88,8 @@ def can_retry_phone(connection, status, call_id, summary):
     if status == WHATSAPP:
         return True
     return (
-        status == ACS and summary.get("canal") == "mensageiro"
-        and summary.get("motivo_roteamento") in {NO_REPLY, INCOMPLETE}
+        summary.get("canal") == "mensageiro"
+        and (status == APPOINTMENT_CANCELLED or status == ACS and summary.get("motivo_roteamento") in {NO_REPLY, INCOMPLETE})
         and connection.execute("SELECT 1 FROM visitas_acs WHERE id = ?", (call_id,)).fetchone() is None
     )
 

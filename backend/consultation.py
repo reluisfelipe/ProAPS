@@ -158,11 +158,12 @@ def begin_synthesis(path, patient_id, revision):
         return call_id, current, json.loads(patient), json.loads(call)
 
 
-def save_draft(path, patient_id, call_id, previous, draft, audio=None, mime=None):
+def save_draft(path, patient_id, call_id, slot_id, previous, draft, audio=None, mime=None):
     with database.connect(path) as connection:
         connection.execute("BEGIN IMMEDIATE")
         current = load_consultation(connection, patient_id)
-        if eligible_case(connection, patient_id) != call_id or current != previous:
+        current_slot = connection.execute("SELECT vaga_id FROM reservas WHERE chamada_id = ?", (call_id,)).fetchone()
+        if eligible_case(connection, patient_id) != call_id or current_slot != (slot_id,) or current != previous:
             raise HTTPException(409, "A ficha mudou durante o processamento. Atualize e tente novamente.")
         consultation_id = current["id"] if current else uuid4().hex
         data = dict(draft, id=consultation_id, paciente_id=patient_id, status="RASCUNHO", validacao=None)
@@ -245,7 +246,7 @@ async def synthesize(path, providers, patient_id, request):
         draft["soap"] = dict(previous["soap"], plano=revision.plano)
         draft["codigos_ciap2"] = previous["codigos_ciap2"]
         draft["briefing"] = previous["briefing"]
-    return save_draft(path, patient_id, call_id, previous, draft, audio, mime)
+    return save_draft(path, patient_id, call_id, call["vaga_id"], previous, draft, audio, mime)
 
 
 def schedule(renewal):

@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StringConstraints
 
-from . import consultation, contact, database, live_call, messenger, risk_engine, sus_csv, synthetic_csv, teleconference, territorial_csv, ubs_auth
+from . import agenda, consultation, contact, database, live_call, messenger, risk_engine, sus_csv, synthetic_csv, teleconference, territorial_csv, ubs_auth
 from .providers import ProviderError, Providers
 from .settings import CSV_EXAMPLE, DATA_DIR, FRONTEND_DIR, TERRITORIAL_EXAMPLE, demo_credentials, hosted_demo
 
@@ -158,7 +158,7 @@ def create_app(*, db_path=None, credentials=READ_CREDENTIALS, providers=None):
 
     @app.get("/api/vagas")
     def slots():
-        return {"vagas": database.list_slots(path)}
+        return {"vagas": database.list_slots(path, include_patient=True)}
 
     @app.get("/api/acs/visitas")
     def acs_visits():
@@ -373,6 +373,13 @@ def create_app(*, db_path=None, credentials=READ_CREDENTIALS, providers=None):
             "event": event, "paciente_id": call["paciente_id"],
             "chamada_id": call["chamada_id"], "status_fluxo": call["status_fluxo"],
         })
+
+    @app.post("/api/vagas/{slot_id}/alterar")
+    async def change_booking(slot_id: str, change: agenda.Change):
+        async with event_lock:
+            result = await run_in_threadpool(agenda.change_booking, path, slot_id, change)
+            await publish_call_status(result, "agenda_atualizada")
+        return result
 
     @app.get("/api/mensageiro/{paciente_id}")
     def conversation(paciente_id: str):
