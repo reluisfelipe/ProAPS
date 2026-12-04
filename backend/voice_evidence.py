@@ -37,7 +37,7 @@ def exchanges(turns):
 
 
 def positive(reply):
-    reply = safety_router.without_opening_interjection(reply)
+    reply = safety_router.spoken_reply(reply)
     return not re.search(r"\bnao\b", reply) and (
         bool(safety_router.AFFIRMATION.search(reply) or safety_router.IDENTITY_YES.search(reply))
         or reply in {"ok", "ta bom", "tudo bem", "claro", "aceito", "permito", "combinado", "ta falando com ele", "ta falando com ela"}
@@ -74,7 +74,7 @@ def authorized(turns, fields):
         question = spoken(question)
         reply_is_question = "?" in reply
         reply = spoken(reply)
-        intent = safety_router.without_opening_interjection(reply)
+        intent = safety_router.spoken_reply(reply)
         if intent.startswith(("prefiro nao falar", "quero encerrar")):
             return False
         if safety_router.PERMISSION.search(question):

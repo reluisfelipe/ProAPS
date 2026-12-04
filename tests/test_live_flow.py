@@ -439,6 +439,22 @@ class LiveFlowTests(unittest.TestCase):
         self.assertTrue(call["transcript"])
         self.assertEqual(call["vaga_id"], "V02")
 
+    def test_repeated_initial_syllable_in_identity_does_not_block_permission(self):
+        self.use_structured_voice("Posso marcar presencial, para o dia cinco às oito e trinta?",
+                                  identity="Fa-fala sim, João.", authorization="Pode sim.")
+        call = self.call()
+        self.assertTrue(call["opt_in_lgpd"])
+        self.assertTrue(call["transcript"])
+        self.assertEqual(call["vaga_id"], "V02")
+
+    def test_repeated_syllable_does_not_hide_an_explicit_no(self):
+        self.use_structured_voice("Posso marcar presencial, para o dia cinco às oito e trinta?",
+                                  authorization="Sim.", withdrawn=True, refusal="N-não.")
+        call = self.call()
+        self.assertTrue(call["recusa_explicita"])
+        self.assertFalse(call["opt_in_lgpd"])
+        self.assertIsNone(call["vaga_id"])
+
     def test_interjection_does_not_hide_a_later_refusal(self):
         self.use_structured_voice("Posso marcar presencial, para o dia cinco às oito e trinta?",
                                   authorization="Sim.", withdrawn=True, refusal="Uai, agora não.")
