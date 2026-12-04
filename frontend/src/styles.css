@@ -367,7 +367,7 @@ mark.alarm-mark { color: var(--red); background: var(--red-bg); }
 .acs-group > h3 { display: flex; align-items: center; gap: 6px; padding: 10px 12px; background: var(--subtle); border-radius: 8px 8px 0 0; border-bottom: 1px solid var(--border); }
 .street-group { padding: 8px 12px; }
 .street-group + .street-group { border-top: 1px solid var(--border); }
-.street-group > h4 { color: var(--muted); font-size: .875rem; overflow-wrap: anywhere; }
+.street-heading h4 { color: var(--muted); font-size: .875rem; overflow-wrap: anywhere; }
 .visit { display: flex; gap: 7px 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 10px 0; border-bottom: 1px solid var(--border); }
 .visit:last-child { border-bottom: 0; }
 .visit p { color: var(--muted); font-size: .8125rem; margin-top: 3px; }
@@ -551,21 +551,26 @@ mark.alarm-mark { color: var(--red); background: var(--red-bg); }
     color: #111;
   }
   body:has(.acs) :is(.shell-top, .shell-footer, .skip, .toast, dialog, .shell-content > .page-heading),
-  .acs :is(.acs-print-button, .acs-filters, .visit-feedback, .visit-actions button, .visit a svg) {
+  .acs :is(.acs-print-button, .acs-filters, .visit-feedback, .acs-group > h3, .visit-actions button, .visit a svg) {
     display: none !important;
   }
   .shell-content:has(.acs) { min-height: 0; max-width: none; margin: 0; padding: 0; }
-  .acs, .acs .acs-group, .acs .acs-group > h3, .acs .badge {
+  .acs, .acs .acs-group, .acs .badge {
     background: transparent;
     color: inherit;
     border-color: #aaa;
   }
-  .acs { border: 0; }
+  .acs, .acs .acs-group { border: 0; }
   .acs .acs-print-only { display: block; }
   .acs :is(p, a) { color: inherit; }
   .acs-route-head { padding: 0 0 14pt; break-after: avoid; }
   .acs-groups { display: block; padding: 0; }
-  .acs-group > h3, .street-group > h4 { break-after: avoid; }
-  .acs .visit { display: block; break-inside: avoid; border-color: #ccc; }
-  .acs .visit-actions { display: block; margin-top: 4pt; }
+  /* Printed table headers repeat whenever a street spans more than one page. */
+  .acs .street-group { display: table; width: 100%; border: 0; padding: 0; margin-bottom: 8pt; }
+  .street-heading { display: table-header-group; break-inside: avoid; break-after: avoid; }
+  .street-heading h4 { color: inherit; border-bottom: 1px solid #aaa; padding: 5pt 8pt; }
+  .acs .street-area { display: inline; }
+  .acs .visit { display: table-row; break-inside: avoid; }
+  .acs .visit > div:first-child { padding: 7pt 8pt 0; }
+  .acs .visit-actions { display: block; margin-top: 4pt; padding: 0 8pt 7pt; border-bottom: 1px solid #ccc; }
 }
