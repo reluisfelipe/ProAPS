@@ -463,5 +463,9 @@ def reply(path, patient_id, response):
 def reset(path):
     with database.connect(path) as connection:
         connection.execute("BEGIN IMMEDIATE")
-        for table in ("fluxo_paciente", "consultas", "audit_logs", "audio_cache"):
+        for table in (
+            "fluxo_paciente", "consultas", "audit_logs", "audio_cache",
+            "visitas_acs", "vacinas_importadas", "importacoes_auditoria",
+            "fila_territorial", "pacientes",
+        ):
             connection.execute(f"DELETE FROM {table}")

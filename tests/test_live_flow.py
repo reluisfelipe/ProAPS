@@ -236,6 +236,11 @@ class LiveFlowTests(unittest.TestCase):
         self.assertTrue(renewal_slot["ocupada"])
         self.assertEqual(renewal_slot["paciente_id"], "P01")
         self.assertEqual(self.client.post("/api/demo/reset", json={"confirmar": True}).status_code, 200)
+        self.assertEqual(self.client.get("/api/pacientes/P01/chamada").status_code, 404)
+        self.assertEqual(self.client.get("/api/consultas/P01/soap").status_code, 404)
+        example = self.client.get("/api/importacoes/territorial/exemplo")
+        self.client.post("/api/importacoes/territorial", content=example.content,
+                         headers={"Content-Type": "text/csv"}).raise_for_status()
         self.assertIsNone(self.call())
         self.assertIsNone(self.client.get("/api/consultas/P01/soap").json()["consulta"])
         self.assertFalse(any(vaga["ocupada"] for vaga in self.client.get("/api/vagas").json()["vagas"]))

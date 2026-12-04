@@ -57,6 +57,40 @@ class DemoTests(unittest.TestCase):
         self.assertEqual(self.patients(), [])
         self.assertEqual(self.import_csv(self.csv).status_code, 422)
 
+    def test_demo_reset_clears_imports_and_visits_without_ending_the_session(self):
+        self.load_demo_queue()
+        self.assertEqual(len(self.patients()), 100)
+        self.import_csv(self.csv).raise_for_status()
+        self.client.post("/api/acs/visitas", json={
+            "encaminhamento_id": "visita-luzia-reset", "paciente_id": "P03",
+            "motivo": "Ensaio de reinício",
+            "dia": "2026-12-08", "hora": "14:30",
+        }).raise_for_status()
+        self.client.post("/api/acs/visitas/visita-luzia-reset/realizar").raise_for_status()
+
+        endpoint = "/api/demo/reset"
+        self.assertEqual(self.client.post(endpoint, json={"confirmar": False}).status_code, 422)
+        self.assertEqual(len(self.patients()), 100)
+        self.client.post(endpoint, json={"confirmar": True}).raise_for_status()
+        self.client.post(endpoint, json={"confirmar": True}).raise_for_status()
+
+        self.assertTrue(self.client.get("/api/sessao").json()["autenticada"])
+        self.assertEqual(self.patients(), [])
+        self.assertEqual(self.client.get("/api/acs/visitas").json(), {"visitas": []})
+        slots = self.client.get("/api/vagas").json()["vagas"]
+        self.assertEqual(len(slots), 14)
+        self.assertFalse(any(slot["ocupada"] for slot in slots))
+        with closing(sqlite3.connect(self.db)) as connection:
+            for table in ("pacientes", "enderecos_ensaio", "vacinas_importadas", "importacoes_auditoria"):
+                with self.subTest(table=table):
+                    self.assertEqual(connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0], 0)
+
+        with TestClient(create_app(db_path=self.db, credentials=None)) as reopened:
+            self.login(reopened).raise_for_status()
+            self.assertEqual(reopened.get("/api/pacientes").json()["pacientes"], [])
+        self.load_demo_queue()
+        self.assertEqual(len(self.patients()), 100)
+
     def load_demo_queue(self):
         sample = self.client.get("/api/importacoes/territorial/exemplo")
         response = self.territorial_import(sample.content)

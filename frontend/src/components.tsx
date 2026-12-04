@@ -127,7 +127,7 @@ export function Shell({ onLogout }: { onLogout: () => Promise<void> }) {
       </div>
       {notice && <div className={'toast' + (notice.error ? ' error' : notice.demo ? ' demo' : '')} role={notice.error ? 'alert' : 'status'}>{notice.error ? <ShieldAlert size={18} /> : <Check size={18} />} {notice.text}<button className="icon-button" aria-label="Dispensar aviso" onClick={() => setNotice(null)}><X size={16} /></button></div>}
       {resetOpen && <Modal title="Reiniciar demonstração" className="demo-dialog" close={() => { if (!resetting) setResetOpen(false) }}>
-        <p>Reinicia contatos, consultas, lembretes e reservas da demonstração. As visitas do ACS e os dados importados ficam salvos.</p>
+        <p>Apaga os pacientes e as planilhas importadas, além dos contatos, consultas, lembretes e visitas do ACS. A fila volta a ficar vazia e todas as vagas da agenda são liberadas.</p>
         {resetError && <p role="alert">{resetError}</p>}
         <div className="dialog-actions"><Button disabled={resetting} onClick={() => setResetOpen(false)}>Cancelar</Button><Button variant="demo" disabled={resetting} onClick={() => void reset()}>Reiniciar demo</Button></div>
       </Modal>}

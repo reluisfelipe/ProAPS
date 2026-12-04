@@ -117,7 +117,7 @@ O rascunho também traz `briefing[]`. O envio de voz aceita até 6 MiB nos forma
 | `GET /api/longitudinal/{paciente_id}` | Retorna `{plano_pos_consulta, regua, vinculo}`. A régua da demonstração contém D+2, D+7, D+30 e D-5. |
 | `POST /api/longitudinal/{paciente_id}/disparar` | Com uma consulta validada, recebe `{marco}` e retorna o lembrete em `{marco}`. |
 | `POST /api/longitudinal/{paciente_id}/resposta` | Recebe `{marco, resposta}`. No D+2, as respostas incluem `retirei`, `faltou_farmacia`, `efeito_colateral`, `duvida` e `sem_resposta`. Retorna `{marco, vinculo}`. No D+7 use `bem_tolerado` ou `efeito_colateral`. No D+30 use `tudo_certo` ou `dificuldade`. No D-5 use `quero_renovar`, `ja_renovei` ou `duvida`. Nos três marcos também é aceita `sem_resposta`. |
-| `POST /api/demo/reset` | Recebe `{confirmar: true}`. Reinicia chamadas, consultas, reservas, áudios e auditoria operacional do ensaio. A base sintética e as doses importadas permanecem disponíveis. |
+| `POST /api/demo/reset` | Recebe `{confirmar: true}`. Limpa a fila territorial, pacientes e doses importadas, visitas do ACS, chamadas, consultas, reservas, áudios e auditoria do ensaio. Mantém a sessão da UBS e libera as vagas de demonstração. |
 
 Eventos complementares incluem `consulta_validada`, `plano_pos_consulta_pronto`, `lembrete_simulado`, `resposta_longitudinal` e `demo_reset`. O painel busca os dados do paciente após cada sinal. Os disparos de WhatsApp desta etapa são internos à demonstração.
 
