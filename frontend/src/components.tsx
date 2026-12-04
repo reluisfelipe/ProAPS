@@ -1,12 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Link, NavLink, Outlet } from 'react-router-dom'
+import { Link, matchPath, Outlet, useLocation } from 'react-router-dom'
 import { Activity, CalendarDays, Check, ChevronRight, ClipboardList, Download, FileUp, HeartPulse, House, Info, LogOut, MapPinned, MessageCircle, Phone, RotateCcw, ShieldAlert, Users, X } from 'lucide-react'
-import { importSample, useDashboard } from './data'
+import { useDashboard } from './data'
 import { approve, errorMessage, resetWorkflow, review } from './workflow'
 import { MAX_PRIORITY } from './model'
 import type { Metric, Patient, VaccineDose } from './model'
 import { ThemeToggle } from './theme'
+import { ActionLink, Button, DownloadLink } from './controls'
+
+const navigation = [
+  { path: '/inicio', label: 'Início', icon: House },
+  { path: '/painel', label: 'Fila Territorial', icon: ClipboardList },
+  { path: '/acs', label: 'Busca Ativa ACS', icon: MapPinned },
+]
 
 export function LegalBanner({ compact = false }: { compact?: boolean }) {
   return <div className="legal"><ShieldAlert size={15} aria-hidden="true" />
@@ -18,10 +25,10 @@ export function Brand() {
   return <Link className="brand" to="/"><span className="brand-mark"><Activity size={23} strokeWidth={2.25} aria-hidden="true" /></span><span>Pro<span className="brand-accent">APS</span><small>Atenção Primária à Saúde</small></span></Link>
 }
 
-export function Modal({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
+export function Modal({ title, close, children, className }: { title: string; close: () => void; children: ReactNode; className?: string }) {
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => { dialog.current?.showModal() }, [])
-  return <dialog ref={dialog} aria-label={title} onCancel={event => { event.preventDefault(); close() }}>
+  return <dialog ref={dialog} className={className} aria-label={title} onCancel={event => { event.preventDefault(); close() }}>
     <header className="dialog-header"><h2>{title}</h2><button className="icon-button" onClick={close} aria-label="Fechar"><X size={20} /></button></header>
     {children}
   </dialog>
@@ -29,37 +36,27 @@ export function Modal({ title, close, children }: { title: string; close: () => 
 
 export function Shell({ onLogout }: { onLogout: () => Promise<void> }) {
   const { unit, patients, slots, refresh } = useDashboard()
+  const { pathname } = useLocation()
+  const inPatientRecord = matchPath('/paciente/:id', pathname) !== null
   const [resetOpen, setResetOpen] = useState(false)
   const [resetting, setResetting] = useState(false)
   const [resetError, setResetError] = useState('')
-  const [importing, setImporting] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
-  const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null)
+  const [notice, setNotice] = useState<{ text: string; error?: boolean; demo?: boolean } | null>(null)
+  useEffect(() => {
+    if (!notice || notice.error) return
+    const timer = window.setTimeout(() => setNotice(null), 5000)
+    return () => window.clearTimeout(timer)
+  }, [notice])
   const available = slots.filter(slot => !slot.ocupada)
   const vacancies = available.length
   const imported = patients.reduce((count, patient) => count + patient.vaccines.length, 0)
   const metrics = [
-    { title: 'Vagas disponíveis', value: vacancies, note: 'Na agenda de demonstração', icon: CalendarDays, tone: 'blue' },
-    { title: 'Pacientes na base', value: patients.length, note: 'Casos sintéticos da unidade', icon: Users, tone: 'neutral' },
-    { title: 'Pendências importadas', value: imported, note: 'Doses registradas no servidor', icon: ClipboardList, tone: 'green' },
-    { title: 'Contatos em andamento', value: patients.filter(p => ['APROVADO_DISPARO', 'EM_LIGACAO_WIFI', 'FALLBACK_WHATSAPP', 'POS_CONTATO_ANALISE'].includes(p.status)).length, note: 'Acompanhados no servidor', icon: MessageCircle, tone: 'neutral' },
+    { title: 'Vagas disponíveis', value: vacancies, note: 'Na agenda de demonstração', icon: CalendarDays, tone: 'blue', demoNote: true },
+    { title: 'Pacientes na base', value: patients.length, note: 'Casos sintéticos da unidade', icon: Users, tone: 'neutral', demoNote: true },
+    { title: 'Pendências importadas', value: imported, note: 'Doses registradas no servidor', icon: ClipboardList, tone: 'green', demoNote: false },
+    { title: 'Contatos em andamento', value: patients.filter(p => ['APROVADO_DISPARO', 'EM_LIGACAO_WIFI', 'FALLBACK_WHATSAPP', 'POS_CONTATO_ANALISE'].includes(p.status)).length, note: 'Acompanhados no servidor', icon: MessageCircle, tone: 'neutral', demoNote: false },
   ]
-  async function runImport() {
-    setImporting(true)
-    setNotice(null)
-    try {
-      const result = await importSample()
-      const text = result.novas_doses === 0
-        ? 'Esse CSV já foi importado. Nenhuma pendência foi duplicada.'
-        : result.novas_doses + (result.novas_doses === 1 ? ' pendência incluída' : ' pendências incluídas') + ' a partir do CSV de exemplo.'
-      await refresh()
-      setNotice({ text })
-    } catch (error) {
-      setNotice({ text: error instanceof Error ? error.message : 'Não foi possível importar o CSV.', error: true })
-    } finally {
-      setImporting(false)
-    }
-  }
   async function reset() {
     setResetting(true)
     setResetError('')
@@ -67,7 +64,7 @@ export function Shell({ onLogout }: { onLogout: () => Promise<void> }) {
       await resetWorkflow()
       await refresh()
       setResetOpen(false)
-      setNotice({ text: 'Demonstração reiniciada.' })
+      setNotice({ text: 'Demonstração reiniciada.', demo: true })
     } catch (error) {
       setResetError(errorMessage(error))
     } finally {
@@ -86,52 +83,59 @@ export function Shell({ onLogout }: { onLogout: () => Promise<void> }) {
   }
   return <>
     <a href="#conteudo" className="skip">Ir para o conteúdo</a>
-    <div className="shell-top">
-      <LegalBanner />
-      <header className="global-header">
-        <div className="header-inner">
-          <div className="header-identity">
-            <Brand />
-            <div className="unit"><strong>{unit.nome}</strong><small>{unit.municipio}</small></div>
+    <div className="app-shell">
+      <div className="shell-top">
+        <div className="shell-legal"><LegalBanner /></div>
+        <header className="global-header">
+          <div className="header-inner">
+            <div className="header-identity">
+              <Brand />
+              <div className="unit"><strong>{unit.nome}</strong><small>{unit.municipio}</small></div>
+            </div>
+            <nav aria-label="Navegação principal" className="main-nav">
+              {navigation.map(({ path, label, icon: Icon }) => {
+                const current = matchPath(path, pathname) ? 'page' : inPatientRecord && path === '/painel' ? 'location' : undefined
+                return <Link key={path} to={path} className={current ? 'active' : undefined} aria-current={current}>
+                  <Icon size={17} strokeWidth={1.8} aria-hidden="true" /><span>{label}</span>
+                </Link>
+              })}
+            </nav>
+            <div className="header-actions">
+              <ThemeToggle />
+              <Button className="header-signout" onClick={() => void signOut()} disabled={signingOut}><LogOut size={17} aria-hidden="true" /> Sair</Button>
+            </div>
           </div>
-          <nav aria-label="Navegação principal" className="main-nav">
-            <NavLink to="/inicio"><House size={17} aria-hidden="true" /><span>Início</span></NavLink>
-            <NavLink to="/painel"><ClipboardList size={17} aria-hidden="true" /><span>Fila Territorial</span></NavLink>
-            <NavLink to="/acs"><MapPinned size={17} aria-hidden="true" /><span>Busca Ativa ACS</span></NavLink>
+        </header>
+      </div>
+      <div className="shell-workspace">
+        <main id="conteudo" className="shell-content" tabIndex={-1}><Outlet context={{ metrics, available }} /></main>
+        <footer className="shell-footer demo-text">
+          <span>ProAPS · Ambiente de demonstração</span>
+          <nav aria-label="Simuladores do paciente">
+            <Link to="/chamada-paciente" target="_blank" rel="noopener"><Phone size={14} /> Discador demo</Link>
+            <Link to="/whatsapp-paciente" target="_blank" rel="noopener"><MessageCircle size={14} /> Mensageiro demo</Link>
           </nav>
-          <div className="header-actions">
-            <ThemeToggle />
-            <button className="header-signout" onClick={() => void signOut()} disabled={signingOut || importing}><LogOut size={17} aria-hidden="true" /> Sair</button>
-          </div>
-        </div>
-      </header>
+          <details className="demo-tools">
+            <summary>Opções da demonstração</summary>
+            <div className="demo-tools-actions">
+              <DownloadLink variant="demo" href="/api/importacoes/pec/exemplo"><Download size={16} /> Baixar CSV de vacinação</DownloadLink>
+              <ActionLink variant="demo" to="/inicio"><FileUp size={16} /> Enviar CSV de vacinação</ActionLink>
+              <Button variant="demo" onClick={() => { setResetError(''); setResetOpen(true) }}><RotateCcw size={16} /> Reiniciar demo</Button>
+            </div>
+          </details>
+        </footer>
+      </div>
+      {notice && <div className={'toast' + (notice.error ? ' error' : notice.demo ? ' demo' : '')} role={notice.error ? 'alert' : 'status'}>{notice.error ? <ShieldAlert size={18} /> : <Check size={18} />} {notice.text}<button className="icon-button" aria-label="Dispensar aviso" onClick={() => setNotice(null)}><X size={16} /></button></div>}
+      {resetOpen && <Modal title="Reiniciar demonstração" className="demo-dialog" close={() => { if (!resetting) setResetOpen(false) }}>
+        <p>Reinicia contatos, consultas, lembretes e reservas da demonstração. As visitas do ACS e os dados importados ficam salvos.</p>
+        {resetError && <p role="alert">{resetError}</p>}
+        <div className="dialog-actions"><Button disabled={resetting} onClick={() => setResetOpen(false)}>Cancelar</Button><Button variant="demo" disabled={resetting} onClick={() => void reset()}>Reiniciar demo</Button></div>
+      </Modal>}
     </div>
-    {notice && <div className={'toast' + (notice.error ? ' error' : '')} role={notice.error ? 'alert' : 'status'}>{notice.error ? <ShieldAlert size={18} /> : <Check size={18} />} {notice.text}<button className="icon-button" aria-label="Dispensar aviso" onClick={() => setNotice(null)}><X size={16} /></button></div>}
-    <main id="conteudo" className="shell-content"><Outlet context={{ metrics, vacancies, available }} /></main>
-    <footer className="shell-footer">
-      <span>ProAPS · Ambiente de demonstração</span>
-      <nav aria-label="Simuladores do paciente">
-        <Link to="/chamada-paciente" target="_blank" rel="noopener"><Phone size={14} /> Discador demo</Link>
-        <Link to="/whatsapp-paciente" target="_blank" rel="noopener"><MessageCircle size={14} /> Mensageiro demo</Link>
-      </nav>
-      <details className="demo-tools">
-        <summary>Opções da demonstração</summary>
-        <div className="demo-tools-actions">
-          <a className="button" href="/api/importacoes/pec/exemplo" download><Download size={16} /> Baixar CSV de vacinação</a>
-          <button onClick={() => void runImport()} disabled={importing}><FileUp size={16} /> {importing ? 'Importando…' : 'Importar CSV de vacinação'}</button>
-          <button onClick={() => { setResetError(''); setResetOpen(true) }}><RotateCcw size={16} /> Reiniciar demo</button>
-        </div>
-      </details>
-    </footer>
-    {resetOpen && <Modal title="Reiniciar demonstração" close={() => { if (!resetting) setResetOpen(false) }}>
-      <p>Reinicia contatos, consultas, lembretes e reservas da demonstração. As visitas do ACS e os dados importados ficam salvos.</p>
-      {resetError && <p role="alert">{resetError}</p>}
-      <div className="dialog-actions"><button disabled={resetting} onClick={() => setResetOpen(false)}>Cancelar</button><button disabled={resetting} className="primary" onClick={() => void reset()}>Reiniciar demo</button></div>
-    </Modal>}
   </>
 }
 
-export function PageHeading({ title, subtitle, children }: { title: string; subtitle: string; children?: ReactNode }) {
+export function PageHeading({ title, subtitle, children }: { title: string; subtitle: ReactNode; children?: ReactNode }) {
   return <div className="page-heading"><div><h1>{title}</h1><p>{subtitle}</p></div>{children}</div>
 }
 

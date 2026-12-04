@@ -3,7 +3,6 @@ import json
 import os
 import re
 import unicodedata
-from copy import deepcopy
 from io import StringIO
 from urllib.error import URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -131,7 +130,12 @@ def numeric(value, label, maximum, *, integer=False):
     return result
 
 
-def build_patient(values, seed, *, hosted):
+def patient_id(identifier):
+    # Keep the IDs of the original cases so imports retain visits and existing links.
+    return identifier if re.fullmatch(r"P(?:0[1-9]|1[0-5])", identifier) else f"DEMO-{identifier}"
+
+
+def build_patient(values):
     match = PATIENT_ID.fullmatch(values["id"].upper())
     if not match:
         raise ValueError("use um ID iniciado por DEMO-, como DEMO-001.")
@@ -139,14 +143,8 @@ def build_patient(values, seed, *, hosted):
     if not name or any(char.isdigit() for char in name) or "@" in name:
         raise ValueError("informe um nome fictício sem números ou e-mail.")
 
-    seed_id = match.group(1)
-    seed_patient = seed.get(seed_id)
-    if seed_patient and canonical(name) != canonical(seed_patient["nome"]):
-        raise ValueError("este ID pertence a um cenário de exemplo. Escolha outro ID iniciado por DEMO-.")
-    if hosted and not seed_patient:
-        raise ValueError("no portal hospedado, use os casos do CSV de exemplo.")
-    patient = deepcopy(seed_patient) if seed_patient else {
-        "id": f"DEMO-{seed_id}",
+    patient = {
+        "id": patient_id(match.group(1)),
         "sintetico": True,
         "idade": None,
         "sexo": None,
@@ -181,20 +179,13 @@ def build_patient(values, seed, *, hosted):
             raise ValueError("use Bom, Frágil ou Em estabilização para o vínculo.")
         patient["vinculo"]["status_atual"] = bond
     supplied = {field for field, value in values.items() if value and field not in REQUIRED}
-    if hosted:
-        fields = supplied & {"microarea", "linha_cuidado", "pendencia_resumo", "idade", "distancia_ubs_km"}
-        changed = any(patient[field] != seed_patient.get(field) for field in fields)
-        changed |= "status_atual" in supplied and patient["vinculo"]["status_atual"] != seed_patient["vinculo"]["status_atual"]
-        if changed:
-            raise ValueError("os campos dos casos hospedados devem corresponder ao CSV de exemplo.")
-        patient = seed_patient
     if "status_atual" in supplied:
         supplied.remove("status_atual")
         supplied.add("vinculo.status_atual")
     return patient, supplied
 
 
-def parse(payload, seed_patients, *, hosted=False):
+def parse(payload, *, hosted=False):
     try:
         content = payload.decode("utf-8-sig")
         for delimiter in (";", ","):
@@ -226,14 +217,13 @@ def parse(payload, seed_patients, *, hosted=False):
         if not rows:
             raise ValueError("O CSV está sem pacientes.")
         method = complete_mapping(fields, unrecognized, hosted=hosted)
-        seed = {patient["id"]: patient for patient in seed_patients}
         patients = {}
         for line, row in rows:
             values = {field: row[index] for field, index in fields.items()}
             if any(len(value) > 280 or any(not char.isprintable() for char in value) for value in values.values()):
                 raise ValueError(f"Linha {line}: há um valor longo demais ou com caracteres inválidos.")
             try:
-                patient, supplied = build_patient(values, seed, hosted=hosted)
+                patient, supplied = build_patient(values)
             except ValueError as error:
                 raise ValueError(f"Linha {line}: {error}") from error
             if patient["id"] in patients:
@@ -242,13 +232,3 @@ def parse(payload, seed_patients, *, hosted=False):
     except (UnicodeError, csv.Error) as error:
         raise ValueError("Salve a planilha como CSV UTF-8, separado por ponto e vírgula ou vírgula.") from error
     return list(patients.values()), method
-
-
-def example(seed_patients):
-    output = StringIO(newline="")
-    writer = csv.writer(output, delimiter=";")
-    writer.writerow([labels[0] for labels in FIELDS.values()])
-    for patient in seed_patients:
-        data = dict(patient, id="DEMO-" + patient["id"], status_atual=patient["vinculo"]["status_atual"])
-        writer.writerow([data.get(key) for key in FIELDS])
-    return output.getvalue().encode("utf-8-sig")

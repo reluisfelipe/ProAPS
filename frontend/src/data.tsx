@@ -47,7 +47,6 @@ type ReportedPatient = {
 }
 
 type Dashboard = { unit: Unit; patients: Patient[]; slots: Slot[] }
-type ImportResult = { linhas: number; pacientes: number; novas_doses: number }
 export type AcsVisit = {
   id: string
   paciente_id: string
@@ -139,16 +138,6 @@ export function importTerritorialCsv(file: File) {
     method: 'POST',
     headers: { 'Content-Type': 'text/csv' },
     body: file,
-  })
-}
-
-export async function importSample() {
-  const sample = await fetch('/api/importacoes/pec/exemplo')
-  if (!sample.ok) throw new Error('Não foi possível abrir o CSV de exemplo.')
-  return requestJson<ImportResult>('/api/importacoes/pec', {
-    method: 'POST',
-    headers: { 'Content-Type': 'text/csv' },
-    body: await sample.arrayBuffer(),
   })
 }
 

@@ -131,7 +131,7 @@ def registered_gaps(patient, clinical):
     return gaps
 
 
-def normalize(row, seed):
+def normalize(row):
     identifier = row["id"].upper()
     if not RAW_ID.fullmatch(identifier) or row["cns"].upper() != "DEMO-" + identifier:
         raise ValueError("Use ID_Registro no formato P01 e o CNS sintético correspondente, como DEMO-P01.")
@@ -143,7 +143,7 @@ def normalize(row, seed):
 
     basic = {key: row[key] for key in ("nome", "idade", "microarea", "distancia_ubs_km")}
     basic["id"] = "DEMO-" + identifier
-    patient, _ = build_patient(basic, seed, hosted=False)
+    patient, _ = build_patient(basic)
     if "endereco_adscrito_sintetico" in row:
         value = row["endereco_adscrito_sintetico"]
         match = re.fullmatch(r"(.{1,180}?)\s+\[sint[eé]tico\]", value, flags=re.IGNORECASE)
@@ -202,11 +202,10 @@ def normalize(row, seed):
     return patient, supplied
 
 
-def parse(payload, seed_patients):
+def parse(payload):
     try:
         content = payload.decode("utf-8-sig")
         headings = {canonical(label): key for key, label in (COLUMNS | OPTIONAL).items()}
-        seed = {patient["id"]: patient for patient in seed_patients}
         for delimiter in (";", ","):
             reader = csv.reader(StringIO(content, newline=""), delimiter=delimiter, strict=True)
             for header in reader:
@@ -251,7 +250,7 @@ def parse(payload, seed_patients):
                 if len(value) > limit or any(not char.isprintable() for char in value):
                     raise ValueError(f"Linha {line}: há um valor longo demais ou com caracteres inválidos.")
             try:
-                patient, supplied = normalize(row, seed)
+                patient, supplied = normalize(row)
             except ValueError as error:
                 raise ValueError(f"Linha {line}: {error}") from error
             if patient["id"] in patients:

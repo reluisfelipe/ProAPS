@@ -99,7 +99,7 @@ export default function PainelACS() {
       <div className="section-head acs-route-head">
         <div>
           <h2 id="acs-route-title">Rota territorial</h2>
-          <p>Agenda de demonstração por microárea.</p>
+          <p className="demo-text">Agenda de demonstração por microárea.</p>
           <p className="acs-print-only">{unit.nome} · {unit.municipio} · Dados 100% sintéticos</p>
         </div>
         <button className="acs-print-button" type="button" disabled={!visits || Boolean(loadError) || saving || visible.length === 0}

@@ -1,8 +1,30 @@
+import hashlib
 import json
 import sqlite3
 from contextlib import closing, contextmanager
 
 from .settings import DATA_DIR
+from .territorial_csv import canonical
+
+
+# Recognize pre-portal catalog rows during migration without keeping patient records.
+LEGACY_CATALOG_FINGERPRINTS = frozenset({
+    "12b48111e2aef509ca3464f5f4eeb6b816628be76cd7a3350f31830093b2ce50",
+    "1a696a63c7943298855679f3eb47259c110e11093a39563cf0eb7400810ede65",
+    "36e92347ef46d03ac1eb6d91e6658d2a3504532318b53f10581374194db592fc",
+    "3a9135de63034225aee0231eb3afc345d437aefb870fb65db1731fc78568cf35",
+    "4604aa31a115075fed5b13f1400239915b02dbcf918c43d148bc168b56e926a1",
+    "556947fc516b1cc8c7a55622ad60007fbd837d06fa771b3b095e124ea20de426",
+    "6b4c6c432f71949ca7c084f8b10931febd96ed73d163ffeef01960877bc95946",
+    "8df5c7a836703ca05a1a50e8045b6d72346e97ec8822034873b126050213c8ba",
+    "986684a52b3d65ad780a600f8f63439847ed987fe7a621038c323423632a2c8d",
+    "98767a4c85632f763302bef6805610867133903bff28b54189ec9037fc4bd9c2",
+    "a47ed8a2f2b84083239be13c967cbffe7d69849f179afbd4db41b3711333d416",
+    "adf1bede8ae3f55ff83430c99b9d6b16dbd0506e14f8ae56f3f70e7a8acbf948",
+    "c8515782cf74e7daf55514510268256aa60d11ed43f0f6b5e097c1306a65159d",
+    "e2f076d703135535d1e854936257265a7a3f1f3968f6850b0f77cd8895274684",
+    "eb9120f00f9974e3aaad9e6f0504cd39c1456a1773210c4e151af2e5c467edb6",
+})
 
 
 URGENT_ACS_REASON = "Acompanhamento domiciliar após o alerta de urgência do mensageiro. O SAMU é a primeira orientação."
@@ -115,12 +137,8 @@ def connect(path):
         yield connection
 
 
-def demo_seed():
-    return json.loads((DATA_DIR / "seed_goiania_aps.json").read_text(encoding="utf-8"))
-
-
 def initialize(path):
-    seed = demo_seed()
+    unit = json.loads((DATA_DIR / "ubs_jardim_do_pequi.json").read_text(encoding="utf-8"))
     path.parent.mkdir(parents=True, exist_ok=True)
     with connect(path) as connection:
         tables = {
@@ -131,12 +149,11 @@ def initialize(path):
         migrating_legacy_queue = tables == {"pacientes"}
         connection.executescript("BEGIN IMMEDIATE;\n" + SCHEMA)
         if migrating_legacy_queue:
-            examples = {patient["id"]: patient for patient in seed["pacientes"]}
             connection.executemany(
                 "INSERT OR IGNORE INTO fila_territorial (paciente_id) VALUES (?)",
                 (
                     (patient_id,) for patient_id, record in connection.execute("SELECT id, dados FROM pacientes")
-                    if json.loads(record) != examples.get(patient_id)
+                    if patient_fingerprint(record) not in LEGACY_CATALOG_FINGERPRINTS
                 ),
             )
             connection.execute(
@@ -146,12 +163,8 @@ def initialize(path):
                    UNION SELECT paciente_id FROM audit_logs"""
             )
         connection.executemany(
-            "INSERT OR IGNORE INTO pacientes (id, dados) VALUES (?, ?)",
-            [(patient["id"], json.dumps(patient, ensure_ascii=False)) for patient in seed["pacientes"]],
-        )
-        connection.executemany(
             "INSERT OR IGNORE INTO vagas (id, dados) VALUES (?, ?)",
-            [(slot["id"], json.dumps(slot, ensure_ascii=False)) for slot in seed["ubs"]["vagas_ociosas_semana"]],
+            [(slot["id"], json.dumps(slot, ensure_ascii=False)) for slot in unit["vagas_ociosas_semana"]],
         )
         connection.execute(
             "INSERT OR IGNORE INTO fila_territorial (paciente_id) SELECT DISTINCT paciente_id FROM vacinas_importadas"
@@ -159,7 +172,12 @@ def initialize(path):
         connection.execute(
             "INSERT OR IGNORE INTO fila_territorial (paciente_id) SELECT DISTINCT paciente_id FROM visitas_acs"
         )
-    return {key: seed["ubs"][key] for key in ("nome", "municipio", "sintetico")}
+    return {key: unit[key] for key in ("nome", "municipio", "sintetico")}
+
+
+def patient_fingerprint(record):
+    canonical_record = json.dumps(json.loads(record), ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical_record.encode()).hexdigest()
 
 
 def list_patients(path):
@@ -293,7 +311,7 @@ def list_acs_visits(path):
 def schedule_acs_visit(path, visit_id, patient_id, reason, day, time):
     with connect(path) as connection:
         connection.row_factory = sqlite3.Row
-        if connection.execute("SELECT 1 FROM pacientes WHERE id = ?", (patient_id,)).fetchone() is None:
+        if connection.execute("SELECT 1 FROM fila_territorial WHERE paciente_id = ?", (patient_id,)).fetchone() is None:
             return None
         values = (patient_id, reason, day, time)
         connection.execute(
@@ -322,19 +340,21 @@ def complete_acs_visit(path, visit_id):
 
 
 def save_import(path, rows):
-    patient_ids = {patient_id for patient_id, _, _ in rows}
+    patient_ids = {patient_id for patient_id, _, _, _ in rows}
     with connect(path) as connection:
-        known_ids = {patient_id for (patient_id,) in connection.execute("SELECT id FROM pacientes")}
-        if not patient_ids <= known_ids:
-            raise ValueError("O CSV contém identificadores fora da base sintética do ProAPS.")
+        connection.execute("BEGIN IMMEDIATE")
+        imported_names = {
+            patient_id: canonical(json.loads(record)["nome"].split()[0])
+            for patient_id, record in connection.execute(
+                "SELECT p.id, p.dados FROM pacientes p JOIN fila_territorial f ON f.paciente_id = p.id"
+            ) if patient_id in patient_ids
+        }
+        if any(imported_names.get(patient_id) != canonical(name.split()[0]) for patient_id, name, _, _ in rows):
+            raise ValueError("A vacinação deve corresponder a um paciente já importado na fila territorial.")
         imported = connection.executemany(
             "INSERT OR IGNORE INTO vacinas_importadas (paciente_id, imunobiologico, dose) VALUES (?, ?, ?)",
-            rows,
+            [(patient_id, vaccine, dose) for patient_id, _, vaccine, dose in rows],
         ).rowcount
-        connection.executemany(
-            "INSERT OR IGNORE INTO fila_territorial (paciente_id) VALUES (?)",
-            [(patient_id,) for patient_id in patient_ids],
-        )
         if imported:
             connection.execute(
                 "INSERT INTO importacoes_auditoria (linhas, pacientes, novas_doses) VALUES (?, ?, ?)",
@@ -352,10 +372,22 @@ def save_territorial_import(path, patients):
             address = patient.pop("endereco_adscrito_sintetico", None)
             patient_id = patient["id"]
             previous = connection.execute(
-                "SELECT dados FROM pacientes WHERE id = ?", (patient_id,)
+                """SELECT p.dados,
+                          EXISTS (SELECT 1 FROM visitas_acs WHERE paciente_id = p.id)
+                          OR EXISTS (SELECT 1 FROM fluxo_paciente WHERE paciente_id = p.id)
+                          OR EXISTS (SELECT 1 FROM consultas WHERE paciente_id = p.id)
+                          OR EXISTS (SELECT 1 FROM vacinas_importadas WHERE paciente_id = p.id)
+                          OR EXISTS (SELECT 1 FROM audit_logs WHERE paciente_id = p.id)
+                   FROM pacientes p JOIN fila_territorial f ON f.paciente_id = p.id
+                   WHERE p.id = ?""", (patient_id,)
             ).fetchone()
             if previous:
                 record = json.loads(previous[0])
+                if previous[1]:
+                    old_name, new_name = canonical(record["nome"]), canonical(patient["nome"])
+                    expanded_name = " " not in old_name and new_name.startswith(old_name + " ")
+                    if new_name != old_name and not expanded_name:
+                        raise ValueError("O ID tem histórico de atendimento. Use um novo ID para outro paciente.")
                 record["nome"] = patient["nome"]
                 record["primeiro_nome"] = patient["primeiro_nome"]
                 for field_path in supplied:
