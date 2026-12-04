@@ -302,6 +302,10 @@ mark.alarm-mark { color: #991b1b; background: var(--red-bg); }
 .consultation-step p { max-width: 65ch; }
 .consultation-step label { display: grid; gap: 6px; min-width: 0; justify-self: start; }
 .consultation-step input[type="file"] { width: 100%; max-width: 360px; min-width: 0; }
+.guest-meeting { position: relative; }
+.jitsi-connecting { position: absolute; visibility: hidden; pointer-events: none; }
+.consultation-guides { display: grid; gap: 8px; }
+.consultation-guides a { font-weight: 600; text-decoration: underline; }
 .jitsi-frame { display: block; border: 0; width: 100%; height: clamp(360px, 65vh, 620px); border-radius: 8px; overflow: hidden; }
 
 .consult-grid { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }

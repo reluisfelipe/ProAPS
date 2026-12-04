@@ -12,6 +12,8 @@ import PainelACS from './pages/PainelACS'
 import PainelFila from './pages/PainelFila'
 import { LoginPage, UnitHome } from './pages/PortalUBS'
 import WhatsAppMobile from './pages/WhatsAppMobile'
+import SmsMobile from './pages/SmsMobile'
+import VideoGuest from './pages/VideoGuest'
 
 function ScrollToTop() {
   const { pathname } = useLocation()
@@ -31,6 +33,7 @@ function DashboardRoutes({ onLogout }: { onLogout: () => Promise<void> }) {
       </Route>
       <Route path="/chamada-paciente" element={<ChamadaMobile />} />
       <Route path="/whatsapp-paciente" element={<WhatsAppMobile />} />
+      <Route path="/sms-paciente" element={<SmsMobile />} />
     </Routes>
   </DashboardProvider>
 }
@@ -72,7 +75,7 @@ function Portal() {
   function login(authenticatedUnit: Unit) {
     setUnit(authenticatedUnit)
     const returnTo = location.state?.returnTo
-    navigate(typeof returnTo === 'string' && /^\/(chamada-paciente|whatsapp-paciente)(\?|$)/.test(returnTo) ? returnTo : '/inicio', { replace: true })
+    navigate(typeof returnTo === 'string' && /^\/(chamada-paciente|whatsapp-paciente|sms-paciente)(\?|$)/.test(returnTo) ? returnTo : '/inicio', { replace: true })
   }
 
   return <Routes>
@@ -85,6 +88,9 @@ function Portal() {
 createRoot(document.getElementById('root')!).render(
   <BrowserRouter>
     <ScrollToTop />
-    <Portal />
+    <Routes>
+      <Route path="/teleconsulta/convidado" element={<VideoGuest />} />
+      <Route path="*" element={<Portal />} />
+    </Routes>
   </BrowserRouter>,
 )

@@ -47,6 +47,7 @@ export type Consultation = {
   status: 'RASCUNHO' | 'VALIDADO'
   soap: SoapFields
   codigos_ciap2: string[]
+  audio_consulta_url?: string | null
   briefing: string[]
   semaforo_clinico: { cor: string; titulo: string; justificativa_ms: string; sugestao_apoio: string | null } | null
   validacao: { profissional_nome: string; profissional_registro: string; validado_em: string } | null
@@ -105,8 +106,15 @@ export const answerMessenger = (id: string, conversation: MessengerConversation,
   post<{ conversa: MessengerConversation }>(messengerPath(id) + '/responder', {
     chamada_id: conversation.chamada_id, versao: conversation.versao, acao, vaga_id,
   })
+export function setVideoRoom(id: string, session: string, state: 'abrir' | 'renovar' | 'encerrar', signal?: AbortSignal) {
+  return requestJson<{ status: 'ok' }>('/api/teleconsulta/' + encodeURIComponent(id) + '/sala', {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ sessao: session, estado: state }), keepalive: state === 'encerrar', signal,
+  })
+}
 export const getConsultation = (id: string, signal?: AbortSignal) =>
   requestJson<{ consulta: Consultation | null }>(consultationPath(id) + '/soap', { signal })
+export const prepareAftercare = (id: string) => post<{ consulta: Consultation }>(aftercarePath(id) + '/preparar', {})
 export const getAftercare = (id: string, signal?: AbortSignal) => requestJson<Aftercare>(aftercarePath(id), { signal })
 export const getAudit = (id: string, signal?: AbortSignal) =>
   requestJson<{ audit_logs: AuditLog[] }>(patientPath(id) + '/auditoria', { signal })

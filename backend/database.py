@@ -65,6 +65,12 @@ CREATE TABLE IF NOT EXISTS chamadas_live (
     conversation_id TEXT NOT NULL UNIQUE,
     dados TEXT
 );
+CREATE TABLE IF NOT EXISTS teleconsulta_salas (
+    chamada_id TEXT PRIMARY KEY REFERENCES chamadas_live(id) ON DELETE CASCADE,
+    sessao TEXT NOT NULL,
+    expira_em INTEGER NOT NULL,
+    encerrada INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS reservas (
     vaga_id TEXT PRIMARY KEY REFERENCES vagas(id),
     paciente_id TEXT NOT NULL UNIQUE REFERENCES pacientes(id),

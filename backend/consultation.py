@@ -154,7 +154,7 @@ def begin_synthesis(path, patient_id, revision):
         return call_id, current, json.loads(patient), json.loads(call)
 
 
-def save_draft(path, patient_id, call_id, previous, draft):
+def save_draft(path, patient_id, call_id, previous, draft, audio=None, mime=None):
     with database.connect(path) as connection:
         connection.execute("BEGIN IMMEDIATE")
         current = load_consultation(connection, patient_id)
@@ -162,6 +162,13 @@ def save_draft(path, patient_id, call_id, previous, draft):
             raise HTTPException(409, "A ficha mudou durante o processamento. Atualize e tente novamente.")
         consultation_id = current["id"] if current else uuid4().hex
         data = dict(draft, id=consultation_id, paciente_id=patient_id, status="RASCUNHO", validacao=None)
+        previous_audio = current.get("audio_consulta_url") if current else None
+        if audio is not None:
+            media_id = f"consulta-{consultation_id}-{sha256(audio).hexdigest()[:16]}"
+            database.store_audio(connection, media_id, (audio, mime))
+            data["audio_consulta_url"] = f"/api/audio/{media_id}"
+        elif previous_audio:
+            data["audio_consulta_url"] = previous_audio
         save(connection, data)
         contact.record_action(
             connection, patient_id, "ETAPA_5", "IA_ASSISTIVA", "ElevenLabs Scribe e AMD Token Lab",
@@ -234,7 +241,7 @@ async def synthesize(path, providers, patient_id, request):
         draft["soap"] = dict(previous["soap"], plano=revision.plano)
         draft["codigos_ciap2"] = previous["codigos_ciap2"]
         draft["briefing"] = previous["briefing"]
-    return save_draft(path, patient_id, call_id, previous, draft)
+    return save_draft(path, patient_id, call_id, previous, draft, audio, mime)
 
 
 def schedule(renewal):

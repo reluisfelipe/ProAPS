@@ -1,12 +1,13 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Video } from 'lucide-react'
 import { Badge, Empty, Loading, Notice } from '../components'
 import { dateLabel } from '../model'
 import type { Patient } from '../model'
-import { DEMO_PROFESSIONAL, errorMessage, revisePlan, scheduled, signConsultation } from '../workflow'
+import { DEMO_PROFESSIONAL, errorMessage, revisePlan, scheduled, setVideoRoom, signConsultation } from '../workflow'
 import type { Call, Consultation, SoapFields } from '../workflow'
 import ConsultationAudio from './ConsultationAudio'
+import ConsultationContext from './ConsultationContext'
 import JitsiRoom from './JitsiRoom'
 
 const fields: [keyof SoapFields, string][] = [
@@ -15,6 +16,7 @@ const fields: [keyof SoapFields, string][] = [
 
 function SoapEditor({ patient, initial, onSign }: { patient: Patient; initial: Consultation; onSign: () => Promise<void> }) {
   const [soap, setSoap] = useState(initial.soap)
+  const [signal, setSignal] = useState(initial.semaforo_clinico)
   const [codes, setCodes] = useState(initial.codigos_ciap2.join(', '))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -46,6 +48,7 @@ function SoapEditor({ patient, initial, onSign }: { patient: Patient; initial: C
     try {
       const { consulta } = await revisePlan(patient.id, initial.id, soap.plano)
       setSoap(current => ({ ...current, plano: consulta.soap.plano }))
+      setSignal(consulta.semaforo_clinico)
       setNotice('Plano revisado pelo servidor. Confira antes de assinar.')
     } catch (failure) {
       setError(errorMessage(failure))
@@ -55,11 +58,15 @@ function SoapEditor({ patient, initial, onSign }: { patient: Patient; initial: C
   }
 
   return <form onSubmit={sign} className="soap-editor">
-    <h3>{signed ? 'SOAP assinado' : 'Rascunho SOAP'}</h3>
+    <h3>{signed ? 'Prontuário assinado' : 'Rascunho do prontuário (SOAP)'}</h3>
     {initial.briefing.length > 0 && <ul>{initial.briefing.map((tip, index) => <li key={index}>{tip}</li>)}</ul>}
-    {initial.semaforo_clinico && <Notice tone={{ verde: 'green', amarelo: 'amber', vermelho: 'red' }[initial.semaforo_clinico.cor]}>
-      <strong>{initial.semaforo_clinico.titulo}</strong><p>{initial.semaforo_clinico.justificativa_ms}</p>
-      {initial.semaforo_clinico.sugestao_apoio && <p>{initial.semaforo_clinico.sugestao_apoio}</p>}
+    {initial.audio_consulta_url?.startsWith('/api/audio/') && <div>
+      <p>Gravação da consulta</p>
+      <audio controls preload="metadata" src={initial.audio_consulta_url} aria-label="Gravação da consulta" />
+    </div>}
+    {signal && <Notice tone={{ verde: 'green', amarelo: 'amber', vermelho: 'red' }[signal.cor]}>
+      <strong>{signal.titulo}</strong><p>{signal.justificativa_ms}</p>
+      {signal.sugestao_apoio && <p>{signal.sugestao_apoio}</p>}
     </Notice>}
     {fields.map(([key, label]) => <label key={key}>{label}<textarea value={(signed ? initial.soap[key] : soap[key]) ?? ''} readOnly={signed}
       required={key === 'plano'} maxLength={3000} onChange={event => setSoap(current => ({ ...current, [key]: event.target.value }))} /></label>)}
@@ -88,25 +95,91 @@ export default function ServerConsultation({ patient, call, resource, onSign }: 
     title={call?.teleconsulta_bloqueada || call?.status_fluxo === 'URGENCIA_SAMU_UPA' ? 'Teleconsulta bloqueada' : 'Aguardando vaga confirmada'}
     body="A consulta da demonstração fica disponível após a confirmação de uma vaga pelo servidor." /></section>
   const room = call.status_fluxo === 'AGENDADO_TELECONSULTA' ? call.jitsi_room ?? null : null
-  return <ConfirmedConsultation key={room ?? patient.id} room={room} patient={patient} resource={resource} onSign={onSign} />
+  return <ConfirmedConsultation key={call.id} room={room} call={call} patient={patient} resource={resource} onSign={onSign} />
 }
 
-function ConfirmedConsultation({ room, patient, resource, onSign }: {
-  room: string | null; patient: Patient
+function ConfirmedConsultation({ room, call, patient, resource, onSign }: {
+  room: string | null; call: Call; patient: Patient
   resource: { data?: { consulta: Consultation | null }; error: string; retry: () => Promise<void> }
   onSign: () => void
 }) {
-  const current = resource.data?.consulta
-  const [roomOpen, setRoomOpen] = useState(false)
+  const [generated, setGenerated] = useState<Consultation | null>(null)
+  const current = resource.data?.consulta ?? generated
+  const [session, setSession] = useState<string | null>(null)
   const [joined, setJoined] = useState(false)
-  const closeRoom = useCallback(() => { setJoined(false); setRoomOpen(false) }, [])
+  const [ready, setReady] = useState(false)
+  const [admitted, setAdmitted] = useState(false)
+  const [ended, setEnded] = useState(false)
+  const [roomError, setRoomError] = useState('')
+  const wasJoined = useRef(false)
+  const openedSession = useRef<string | null>(null)
+  const requestedAdmission = useRef(false)
+
+  function openRoom() {
+    wasJoined.current = false
+    setEnded(false)
+    setRoomError('')
+    const token = crypto.randomUUID().replaceAll('-', '')
+    openedSession.current = token
+    requestedAdmission.current = false
+    setSession(token)
+  }
+  const joinRoom = useCallback(() => { wasJoined.current = true; setJoined(true) }, [])
+  const admitGuest = useCallback(() => { requestedAdmission.current = true; setReady(true) }, [])
+  const closeRoom = useCallback(() => {
+    const token = openedSession.current
+    openedSession.current = null
+    if (wasJoined.current && token) {
+      setEnded(true)
+      if (!requestedAdmission.current) void setVideoRoom(call.id, token, 'encerrar').catch(() => {})
+    }
+    setJoined(false)
+    setReady(false)
+    setAdmitted(false)
+    setSession(null)
+  }, [call.id])
+  const receiveDraft = useCallback((draft: Consultation) => {
+    setGenerated(draft)
+    void resource.retry()
+  }, [resource.retry])
+
+  useEffect(() => {
+    if (!session || !joined || !ready || current) return
+    const token = session
+    const controller = new AbortController()
+    let admitted = false
+    let timer: number | undefined
+    async function publishState() {
+      try {
+        await setVideoRoom(call.id, token, admitted ? 'renovar' : 'abrir', controller.signal)
+        if (controller.signal.aborted) return
+        admitted = true
+        setAdmitted(true)
+        setRoomError('')
+      } catch (failure) {
+        if (controller.signal.aborted) return
+        setRoomError(errorMessage(failure))
+      }
+      timer = window.setTimeout(publishState, 5000)
+    }
+    void publishState()
+    return () => {
+      controller.abort()
+      window.clearTimeout(timer)
+      void setVideoRoom(call.id, token, 'encerrar').catch(() => {})
+    }
+  }, [call.id, current, joined, ready, session])
+
   return <section className="surface inner-card">
-    <div className="card-heading"><span className="tile-icon"><Video size={20} /></span><div><h2>Consulta e SOAP</h2><p>Revise e assine o registro da consulta sintética.</p></div></div>
-    {room && <JitsiRoom room={room} open={roomOpen} joined={joined} onOpen={() => setRoomOpen(true)}
-      onJoined={setJoined} onClose={closeRoom} />}
-    {resource.error ? <Notice tone="red"><span role="alert">{resource.error}</span><button onClick={() => void resource.retry()}>Tentar novamente</button></Notice> :
-      !resource.data ? <Loading label="Carregando a consulta" /> :
-        current ? <SoapEditor key={current.id} patient={patient} initial={current} onSign={async () => { await resource.retry(); onSign() }} /> :
-        <ConsultationAudio patientId={patient.id} withTab={Boolean(room)} joined={joined} onSuccess={resource.retry} />}
+    <div className="card-heading"><span className="tile-icon"><Video size={20} /></span><div><h2>Teleconsulta e prontuário</h2><p>Revise e assine o registro da consulta sintética.</p></div></div>
+    <ConsultationContext patient={patient} call={call} />
+    {room && !current && <JitsiRoom room={room} callId={call.id} open={Boolean(session)} joined={joined}
+      admitted={admitted} onOpen={openRoom} onJoined={joinRoom} onClose={closeRoom} />}
+    {roomError && <Notice tone="red"><p role="alert">{roomError}</p></Notice>}
+    {current ? <SoapEditor key={current.id} patient={patient} initial={current} onSign={async () => { await resource.retry(); onSign() }} /> :
+      resource.data ? <ConsultationAudio patientId={patient.id} withTab={Boolean(room)} joined={joined} ended={ended}
+        onRecordingReady={admitGuest} onSkipRecording={admitGuest} onDraft={receiveDraft} /> :
+      resource.error ? <Notice tone="red"><span role="alert">{resource.error}</span><button onClick={() => void resource.retry()}>Tentar novamente</button></Notice> :
+      <Loading label="Carregando a consulta" />}
   </section>
 }
