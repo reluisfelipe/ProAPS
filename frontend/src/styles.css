@@ -351,8 +351,8 @@ mark.alarm-mark { color: var(--red); background: var(--red-bg); }
 .audit td { vertical-align: top; }
 .audit td:first-child { white-space: nowrap; }
 
-.agenda { margin-top: 14px; padding: 12px 18px; }
-.agenda ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 285px), 1fr)); gap: 7px 14px; list-style: none; padding: 8px 0 0; }
+.agenda { padding: 12px 18px; }
+.agenda ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 285px), 1fr)); gap: 7px 14px; list-style: none; margin: 0; padding: 8px 0 0; }
 .agenda li { display: flex; flex-wrap: wrap; align-content: flex-start; align-items: center; gap: 6px 10px; padding: 7px 0; border-top: 1px solid var(--border); font-size: .8125rem; }
 .agenda time { font-weight: 620; }
 .agenda-patient { flex-basis: 100%; overflow-wrap: anywhere; }
@@ -431,7 +431,9 @@ mark.alarm-mark { color: var(--red); background: var(--red-bg); }
 .chat-composer label { display: grid; gap: 4px; min-width: 0; }
 .chat-composer textarea { min-width: 0; min-height: 56px; resize: vertical; }
 .chat-composer button { min-height: 44px; }
-.chat-picker { max-width: 100%; min-height: 44px; }
+.chat-slots { display: grid; gap: 6px; min-width: 0; max-height: 15rem; overflow: auto; margin: 0; padding: 8px; border: 1px solid var(--border); border-radius: 8px; }
+.chat-slots label { display: flex; gap: 8px; align-items: center; width: 100%; max-width: none; min-height: 44px; cursor: pointer; }
+.chat-slots input { flex: none; }
 .chat-location { margin-top: 9px; padding-top: 7px; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
 .chat-footer { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 9px; border-top: 1px solid var(--border); color: var(--muted); font-size: .75rem; background: var(--canvas); }
 .guest-meeting { background: var(--canvas); }

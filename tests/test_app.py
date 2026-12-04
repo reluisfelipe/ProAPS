@@ -361,8 +361,7 @@ class DemoTests(unittest.TestCase):
         auth = ("equipe", "senha-de-teste-segura")
         with patch("backend.main.FRONTEND_DIR", build):
             with TestClient(create_app(db_path=self.db, credentials=auth)) as guarded:
-                for route in ("/", "/login", "/inicio", "/painel", "/agenda", "/paciente/P01", "/acs",
-                              "/chamada-paciente", "/whatsapp-paciente"):
+                for route in ("/", "/login", "/inicio", "/painel", "/paciente/P01", "/acs", "/agenda", "/chamada-paciente", "/whatsapp-paciente"):
                     with self.subTest(route=route):
                         response = guarded.get(route)
                         self.assertEqual(response.status_code, 200)

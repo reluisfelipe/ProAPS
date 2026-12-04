@@ -12,8 +12,8 @@ import { ActionLink, Button, DownloadLink } from './controls'
 const navigation = [
   { path: '/inicio', label: 'Início', icon: House },
   { path: '/painel', label: 'Fila Territorial', icon: ClipboardList },
-  { path: '/agenda', label: 'Agenda da UBS', icon: CalendarDays },
   { path: '/acs', label: 'Busca Ativa ACS', icon: MapPinned },
+  { path: '/agenda', label: 'Agenda', icon: CalendarDays },
 ]
 
 export function LegalBanner({ compact = false }: { compact?: boolean }) {
@@ -49,8 +49,7 @@ export function Shell({ onLogout }: { onLogout: () => Promise<void> }) {
     const timer = window.setTimeout(() => setNotice(null), 5000)
     return () => window.clearTimeout(timer)
   }, [notice])
-  const available = slots.filter(slot => !slot.ocupada)
-  const vacancies = available.length
+  const vacancies = slots.filter(slot => !slot.ocupada).length
   const imported = patients.reduce((count, patient) => count + patient.vaccines.length, 0)
   const metrics = [
     { title: 'Vagas disponíveis', value: vacancies, note: 'Na agenda de demonstração', icon: CalendarDays, tone: 'blue', demoNote: true },

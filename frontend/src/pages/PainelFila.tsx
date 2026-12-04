@@ -6,14 +6,13 @@ import { Badge, Bond, Empty, FactorList, ImportedDoses, Modal, PageHeading, Revi
 import { ActionLink, Button, SearchField } from '../controls'
 import { useDashboard } from '../data'
 import { areaLabel, canonical, flowLabels, scoredFactors } from '../model'
-import { AgendaHorarios } from './AgendaUBS'
 
 const bounds = ['Frágil', 'Em estabilização', 'Bom vínculo']
 type Dashboard = { metrics: { title: string; value: number; note: string; icon: LucideIcon; tone: string; demoNote: boolean }[] }
 
 export default function PainelFila() {
   const { metrics } = useOutletContext<Dashboard>()
-  const { patients, slots } = useDashboard()
+  const { patients } = useDashboard()
   const areas = [...new Set(patients.map(p => p.area).filter(Boolean))].sort()
   const lines = [...new Set(patients.map(p => p.line))].sort()
   const navigate = useNavigate()
@@ -94,10 +93,6 @@ export default function PainelFila() {
         </table>}
       <div className="table-foot"><span><Stethoscope size={16} /> Decisão final da equipe de APS</span></div>
     </section>
-    <details className="surface agenda">
-      <summary>Agenda de demonstração · {slots.length} horários</summary>
-      <AgendaHorarios />
-    </details>
     {showScenarios && <Modal title="Cenários da demonstração" className="demo-dialog" close={() => setShowScenarios(false)}>
       <div className="scenario-list">
         {[
