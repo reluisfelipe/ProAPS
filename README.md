@@ -74,6 +74,7 @@ Faça o clone do repositório, crie uma branch a partir de `main` e siga os pass
 - [Plano geral do ProAPS](docs/Plano_Desenvolvimento_MVP_ProAPS.md)
 - [Guia da Etapa 1: risco, vínculo e capacidade](docs/plano-etapas/02_Etapa1_Algoritmos_Estratificacao_Risco_e_Vinculo.md)
 - [Divisão em três frentes](docs/plano-etapas/10_Divisao_3_Frentes_Simultaneas.md)
+- [Guia de design do ProAPS](docs/design-system.md)
 - [Guias por etapa](docs/plano-etapas/) e [documentos oficiais do concurso](docs/concurso/)
 
 Os guias registram o planejamento. Para conferir o que já roda, use a descrição da Etapa 0 e o contrato inicial deste README.
