@@ -156,6 +156,43 @@ class MessengerTests(unittest.TestCase):
         referral = self.answer(patient, clarified, "mensagem", text="Ainda não sei.")
         self.assertEqual(referral["status_fluxo"], "ENCAMINHADO_ACS")
 
+    def test_mild_headache_clarification_continues_with_no_model_configured(self):
+        async def complete(prompt, payload):
+            provider = Providers(None)
+            provider.amd_key = None
+            return await provider.complete(prompt, payload)
+
+        self.providers.complete = complete
+        fixture = Path(__file__).resolve().parents[1] / "data" / "extracao_sus_100_ubs_jardim_do_pequi_ensaio.csv"
+        self.client.post("/api/importacoes/territorial", content=fixture.read_bytes(),
+                         headers={"Content-Type": "text/csv"}).raise_for_status()
+        patient = "DEMO-P32"
+        consent = self.answer(patient, self.start(patient), "aceitar")
+        clarified = self.answer(patient, consent, "mensagem", text="Estou sentindo uma dor de cabeça bem leve")
+        self.assertEqual(clarified["etapa"], "sinais")
+        self.assertIn("pode dizer «Não»", clarified["mensagens"][-1]["texto"])
+
+        text = "Não, só a dor de cabeça mesmo"
+        barrier = self.answer(patient, clarified, "mensagem", text=text)
+        self.assertEqual(barrier["etapa"], "barreira")
+        self.assertEqual(barrier["status_fluxo"], "FALLBACK_WHATSAPP")
+        self.assertEqual(barrier["mensagens"][-2], {"autor": "paciente", "texto": text})
+        self.assertEqual(barrier["vagas"], [])
+        self.assertIsNone(barrier["vaga_id"])
+        self.assertEqual(self.answer(patient, clarified, "mensagem", text=text), barrier)
+        audit = self.client.get(f"/api/pacientes/{patient}/auditoria").json()["audit_logs"]
+        failures = [log["detalhes"] for log in audit if log["acao"] == "IA_INDISPONIVEL"]
+        self.assertEqual(len(failures), 2)
+        self.assertTrue(all(failure["motivo"] == "sem_configuracao" for failure in failures))
+
+    def test_headache_reference_without_prior_mild_report_does_not_clear_alarms(self):
+        patient = "P01"
+        consent = self.answer(patient, self.start(patient), "aceitar")
+        clarified = self.answer(patient, consent, "mensagem", text="Estou com dor de cabeça que começou de repente.")
+        still_unclear = self.answer(patient, clarified, "mensagem", text="Não, só a dor de cabeça mesmo")
+        self.assertEqual(still_unclear["status_fluxo"], "ENCAMINHADO_ACS")
+        self.assertIsNone(still_unclear["vaga_id"])
+
     def test_urgent_text_works_before_consent_without_storing_the_report(self):
         patient = "P01"
         start = self.start(patient)
@@ -286,6 +323,15 @@ class MessengerTests(unittest.TestCase):
         patient = "P02"
         consent = self.answer(patient, self.start(patient), "aceitar")
         urgent = self.answer(patient, consent, "mensagem", text="Não, estou tranquila, mas sinto aperto no peito agora.")
+        self.assertEqual(urgent["status_fluxo"], "URGENCIA_SAMU_UPA")
+        self.assertIsNone(urgent["vaga_id"])
+
+    def test_reported_alarm_overrides_denial_with_a_mild_headache(self):
+        patient = "P02"
+        consent = self.answer(patient, self.start(patient), "aceitar")
+        clarified = self.answer(patient, consent, "mensagem", text="Estou com dor de cabeça leve")
+        urgent = self.answer(patient, clarified, "mensagem",
+                             text="Não, só a dor de cabeça mesmo, mas estou com falta de ar.")
         self.assertEqual(urgent["status_fluxo"], "URGENCIA_SAMU_UPA")
         self.assertIsNone(urgent["vaga_id"])
 

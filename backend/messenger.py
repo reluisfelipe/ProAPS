@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field, StringConstraints, model_validator
 
 from . import contact, database, safety_router
 from .pii_sanitizer import sanitize
-from .providers import ProviderError
+from .providers import ProviderError, ProviderNotConfigured
 
 
 CONSENT = "consentimento"
@@ -37,6 +37,10 @@ PROMPTS = {
     BARRIER: "O que dificultou continuar o acompanhamento ou retirar a medicação?",
     BOOKING: "Para confirmar, digite «Confirmo» seguido do código da vaga ou selecione um horário na lista.",
 }
+ALARM_CLARIFICATION = (
+    "Para esclarecer: você sente algum sinal forte agora, como aperto no peito ou falta de ar? "
+    "Se sim, diga qual. Se não, pode dizer «Não» e completar com o que está sentindo."
+)
 NO_REPLY = contact.NO_REPLY
 REFUSED = "Recusa registrada. Contato automático encerrado. A equipe territorial pode avaliar o caso."
 INCOMPLETE = contact.INCOMPLETE
@@ -52,8 +56,12 @@ SAMU_REQUEST = re.compile(
 NO_ALARM = re.compile(
     r"(?:nao|(?:nao[, ]+)?(?:(?:estou|to|tudo) bem|me sinto bem|estou me sentindo bem)|sem (?:sinais de alarme|sintomas)|"
     r"nao[, ]+(?:eu )?(?:estou|to) tranquil[oa]|"
-    r"nao (?:tenho|sinto|estou sentindo) (?:(?:nenhum )?(?:sinal de alarme|sinais de alarme|sintomas)|nada))"
+    r"nao (?:tenho|sinto|estou sentindo) (?:(?:nenhum )?(?:sinal de alarme|sinais de alarme|sintomas)|"
+    r"(?:esses|estes) sinais|nada))"
 )
+ONLY_SYMPTOM = re.compile(r"nao\s*,\s*(?:e )?(?:so|apenas|somente) (.+)")
+HEADACHE = r"(?:(?:a|uma) )?dor de cabeca"
+MILD_HEADACHE = re.compile(rf"(?:(?:estou|to) (?:com|sentindo) |(?:sinto|tenho) )?{HEADACHE} (?:bem )?leve")
 CONSENT_YES = re.compile(
     r"(?:sim(?:[, ]+(?:sou eu|pode (?:falar|conversar)(?: comigo)?|autorizo(?: a conversa)?))?|"
     r"pode (?:falar|conversar)(?: comigo)?|autorizo(?: a conversa)?|"
@@ -69,7 +77,9 @@ pessoais ou disponibilidade de agenda. Nunca anuncie consentimento, encaminhamen
 Retorne somente JSON {"acao": "<uma ação permitida ou incompleta>", "trecho": "<citação literal da mensagem>",
 "resposta": "<frase curta para o paciente ou null>"}. O servidor vai conduzir a etapa e confirmar o resultado.
 sinal_alarme: relato afirmativo e atual da própria pessoa com um sinal grave, nunca uma pergunta, hipótese, negação
-ou situação de outra pessoa. sem_sinal_alarme: a pessoa nega explicitamente sintomas atuais.
+ou situação de outra pessoa. sem_sinal_alarme: a pessoa nega explicitamente os sinais de alarme perguntados.
+Essa negativa pode vir acompanhada do relato de outra queixa. Não conclua que uma queixa é leve, que a pessoa
+está bem ou que pode agendar. Em caso de dúvida, peça esclarecimento sobre a pergunta atual.
 Na etapa barreira, escolha a barreira expressa: horario_trabalho, falta_tempo, transporte, efeito_colateral,
 falta_insumo, duvida_uso ou nenhuma. Prefira horario_trabalho quando a falta de tempo for atribuída ao trabalho.
 Use nenhuma só se negar dificuldades. Se houver outras barreiras simultâneas e o motivo principal for incerto, use incompleta.
@@ -119,6 +129,7 @@ UNSAFE_ASSISTANT = re.compile(
 class AIReply:
     action: str | None
     text: str | None
+    failure: str | None = None
 
 
 class Reply(BaseModel):
@@ -223,7 +234,26 @@ def finish(connection, patient_id, call_id, state, status, reason, *, slot=None,
     return status
 
 
-def interpret(text, stage, slots=()):
+def denies_alarms(text, normalized, state):
+    if "?" in text:
+        return False
+    if NO_ALARM.fullmatch(normalized):
+        return True
+    only = ONLY_SYMPTOM.fullmatch(normalized)
+    if not only:
+        return False
+    symptom = only[1].removesuffix(" mesmo")
+    if MILD_HEADACHE.fullmatch(symptom):
+        return True
+    if not state["esclarecimento"] or not re.fullmatch(HEADACHE, symptom):
+        return False
+    # A referência abreviada só vale para a queixa leve que já consta na conversa sintética.
+    previous = next((item["texto"] for item in reversed(state["mensagens"]) if item["autor"] == "paciente"), "")
+    return bool(MILD_HEADACHE.fullmatch(safety_router.canonical(previous).strip().rstrip(".!")))
+
+
+def interpret(text, state, slots=()):
+    stage = state["etapa"]
     normalized = safety_router.canonical(text).strip().rstrip(".!?")
     turns = [{"role": "user", "message": text}]
     if SAMU_REQUEST.search(normalized) or safety_router.has_alarm(turns):
@@ -242,7 +272,7 @@ def interpret(text, stage, slots=()):
         ])
         if consent:
             return "aceitar", None
-    elif stage == ALARM and NO_ALARM.fullmatch(normalized):
+    elif stage == ALARM and denies_alarms(text, normalized, state):
         return "sem_sinal_alarme", None
     elif stage == BARRIER:
         matching = [barrier for barrier, pattern in TYPED_BARRIERS.items() if re.search(pattern, normalized)]
@@ -279,7 +309,7 @@ def safe_ai_reply(result, stage, text, names):
     ):
         action = None
     if action == "sem_sinal_alarme" and (
-        not CLEAR_DENIAL.search(normalized) or re.search(r"\b(?:mas|porem|contudo)\b", normalized)
+        "?" in text or not CLEAR_DENIAL.search(normalized) or re.search(r"\b(?:mas|porem|contudo)\b", normalized)
     ):
         action = None
     generated = result.get("resposta")
@@ -307,7 +337,7 @@ async def converse(path, providers, patient_id, reply):
         stage = state["etapa"]
         if stage not in AI_ACTIONS or not state["opt_in"] or state["versao"] != reply.versao:
             return None
-        local_action, _ = interpret(reply.texto, stage, options(connection, state))
+        local_action, _ = interpret(reply.texto, state, options(connection, state))
         if local_action in {"sinal_alarme", "recusar", "confirmar_vaga", "nao_posso_agendar"}:
             return None
         (raw,) = connection.execute("SELECT dados FROM pacientes WHERE id = ?", (patient_id,)).fetchone()
@@ -324,10 +354,15 @@ async def converse(path, providers, patient_id, reply):
     try:
         result = await asyncio.wait_for(providers.complete(CLASSIFY_MESSAGE, {
             "etapa": stage, "acoes_permitidas": sorted(AI_ACTIONS[stage]), "mensagem": text,
-            "historico": history, "pergunta_ubs": PROMPTS[stage],
+            "historico": history,
+            "pergunta_ubs": ALARM_CLARIFICATION if stage == ALARM and state["esclarecimento"] else PROMPTS[stage],
         }), timeout=10)
-    except (ProviderError, TimeoutError):
-        return None
+    except ProviderNotConfigured:
+        return AIReply(None, None, failure="sem_configuracao")
+    except TimeoutError:
+        return AIReply(None, None, failure="tempo_limite")
+    except ProviderError:
+        return AIReply(None, None, failure="erro_provedor")
     return safe_ai_reply(result, stage, text, names)
 
 
@@ -366,8 +401,13 @@ def advance(connection, patient_id, call_id, state, action, slot_id, *, authored
         if state["esclarecimento"]:
             return finish(connection, patient_id, call_id, state, contact.ACS, INCOMPLETE)
         state["esclarecimento"] = True
-        clarification = ("Você pode esclarecer? Se você é a pessoa da ficha e autoriza conversar, responda «Sim». "
-                         "Se prefere encerrar, responda «Não».") if stage == CONSENT else "Você pode esclarecer? " + PROMPTS[stage]
+        if stage == CONSENT:
+            clarification = ("Você pode esclarecer? Se você é a pessoa da ficha e autoriza conversar, responda «Sim». "
+                             "Se prefere encerrar, responda «Não».")
+        elif stage == ALARM:
+            clarification = ALARM_CLARIFICATION
+        else:
+            clarification = "Você pode esclarecer? " + PROMPTS[stage]
         if ai_text:
             append(state, "ubs", ai_text, ai=True)
         if not (stage == BARRIER and ai_text and ai_text.endswith("?")):
@@ -450,7 +490,7 @@ def respond(path, call_id, action, *, patient_id=None, version=None, slot_id=Non
         if text is not None:
             offered = set(state["ofertadas"])
             slots = [slot for slot in database.load_slots(connection) if slot["id"] in offered] if offered else []
-            action, slot_id = interpret(text, state["etapa"], slots)
+            action, slot_id = interpret(text, state, slots)
             if action == "incompleta" and ai_reply and ai_reply.action in AI_ACTIONS.get(state["etapa"], ()):
                 action, used_ai = ai_reply.action, True
             (raw,) = connection.execute("SELECT dados FROM pacientes WHERE id = ?", (patient_id,)).fetchone()
@@ -477,6 +517,10 @@ def respond(path, call_id, action, *, patient_id=None, version=None, slot_id=Non
                                   "MENSAGEM_CLASSIFICADA",
                                   {"chamada_id": call_id, "acao": action, "resposta_gerada": generated},
                                   sanitized=True)
+        if ai_reply and ai_reply.failure:
+            contact.record_action(connection, patient_id, "ETAPA_3", "REGRA_DETERMINISTICA", "AMD Token Lab",
+                                  "IA_INDISPONIVEL",
+                                  {"chamada_id": call_id, "motivo": ai_reply.failure, "roteiro_local": True})
         contact.record_action(connection, patient_id, "ETAPA_3", "REGRA_DETERMINISTICA", "Mensageiro demo",
                               "RESPOSTA_MENSAGEIRO" if new_status == status else new_status,
                               {"chamada_id": call_id, "acao_simulada": action, "vaga_id": state["vaga_id"]})
