@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ClinicIcon, LegalBanner, Notice } from '../components'
+import { ThemeToggle } from '../theme'
 import { requestJson } from '../data'
 import { JitsiFrame } from './JitsiRoom'
 
@@ -41,7 +42,7 @@ export default function VideoGuest() {
 
   return <div className="mobile-layout">
     <LegalBanner compact />
-    <header className="mobile-bar"><ClinicIcon /><strong>Teleconsulta · ProAPS</strong></header>
+    <header className="mobile-bar"><ClinicIcon /><strong>Teleconsulta · ProAPS</strong><ThemeToggle /></header>
     <main className="inner-card guest-meeting">
       {!valid ? <h1>Convite indisponível</h1> :
         invite.estado === 'encerrada' ? <h1>Consulta encerrada</h1> :

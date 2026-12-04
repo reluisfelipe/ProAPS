@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, MessageCircle } from 'lucide-react'
 import { ClinicIcon, LegalBanner, Loading, Notice } from '../components'
+import { ThemeToggle } from '../theme'
 import { useDashboard } from '../data'
 import { flowLabels, slotLabel } from '../model'
 import type { Step } from '../model'
@@ -66,6 +67,7 @@ export default function WhatsAppMobile() {
     <header className="mobile-bar">
       <Link to={patient ? '/paciente/' + patient.id : '/painel'} aria-label="Voltar ao painel"><ArrowLeft size={21} /></Link><ClinicIcon />
       <div><strong>{unit.nome}</strong><small>Busca ativa · Mensageiro demo</small></div>
+      <ThemeToggle />
     </header>
     <main className="chat-messages">
       {eligible.length > 1 && <label>Caso da demonstração

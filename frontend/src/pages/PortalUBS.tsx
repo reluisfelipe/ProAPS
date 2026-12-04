@@ -3,6 +3,7 @@ import type { FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { ArrowRight, Building2, ClipboardList, Download, Eye, EyeOff, FileUp, LockKeyhole } from 'lucide-react'
 import { Brand, LegalBanner } from '../components'
+import { ThemeToggle } from '../theme'
 import { importTerritorialCsv, loginUbs, useDashboard } from '../data'
 import type { Unit } from '../data'
 import './portal.css'
@@ -30,7 +31,7 @@ export function LoginPage({ onLogin }: { onLogin: (unit: Unit) => void }) {
   return <div className="portal">
     <header>
       <LegalBanner compact />
-      <div className="portal-header"><Brand /></div>
+      <div className="portal-header"><Brand /><ThemeToggle /></div>
     </header>
     <main className="portal-login">
       <section className="portal-intro" aria-labelledby="login-unit">
