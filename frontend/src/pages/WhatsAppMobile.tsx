@@ -43,15 +43,17 @@ export default function WhatsAppMobile() {
     }
   }
 
-  async function respond(action: MessengerAction, slot?: string) {
-    if (!patient || !conversation || busy) return
+  async function respond(action: MessengerAction, options?: { vaga_id?: string; texto?: string }) {
+    if (!patient || !conversation || busy) return false
     if (!requested) setParams({ paciente: patient.id }, { replace: true })
     setBusy(true)
     setError('')
     try {
-      await answerMessenger(patient.id, conversation, action, slot)
+      await answerMessenger(patient.id, conversation, action, options)
+      return true
     } catch (failure) {
       setError(errorMessage(failure))
+      return false
     } finally {
       await Promise.all([messenger.retry(), refresh()])
       setBusy(false)
@@ -91,7 +93,16 @@ export default function WhatsAppMobile() {
                 <p>{message.texto}</p>
               </div>)}
             {conversation.motivo && <Notice tone={conversation.status_fluxo === 'URGENCIA_SAMU_UPA' ? 'red' : booking ? 'green' : undefined}>
-              <div><p>{conversation.motivo}</p>{booking && <p><strong>{slotLabel(booking)} · {booking.id}</strong></p>}</div>
+              <div role={conversation.status_fluxo === 'URGENCIA_SAMU_UPA' ? 'alert' : undefined}>
+                <p>{conversation.motivo}</p>
+                {conversation.status_fluxo === 'URGENCIA_SAMU_UPA' && <div className="chat-location">
+                  {conversation.endereco_adscrito_sintetico && <p><strong>Endereço cadastrado na UBS (sintético)</strong>
+                    <br />{conversation.endereco_adscrito_sintetico}</p>}
+                  <p>{conversation.endereco_adscrito_sintetico ? 'Confirme se está nesse endereço. Se estiver em outro local, informe ao SAMU onde está agora e um ponto de referência.' :
+                    'Informe ao SAMU o local onde está agora e um ponto de referência.'}</p>
+                </div>}
+                {booking && <p><strong>{slotLabel(booking)} · {booking.id}</strong></p>}
+              </div>
             </Notice>}
           </>}
           {plan && <div className="bubble in"><p>{plan.orientacao_simples}</p><p>{plan.pergunta_teach_back}</p><RecordedAudio src={plan.audio_url} label="Orientação em áudio" /></div>}
@@ -106,7 +117,8 @@ export default function WhatsAppMobile() {
         </div>}
       <div ref={bottom} />
       {conversation && <MessengerOptions key={conversation.chamada_id} conversation={conversation} busy={busy}
-        answer={(action, slot) => void respond(action, slot)} />}
+        answer={(action, slot) => void respond(action, { vaga_id: slot })}
+        sendMessage={texto => respond('mensagem', { texto })} />}
     </main>
     <footer className="chat-footer"><MessageCircle size={16} /> Canal de mensagens simulado</footer>
   </div>

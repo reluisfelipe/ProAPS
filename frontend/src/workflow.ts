@@ -22,7 +22,7 @@ export type Call = {
 }
 export type MessengerAction = 'aceitar' | 'recusar' | 'sinal_alarme' | 'sem_sinal_alarme' | 'incompleta' | 'sem_resposta'
   | 'horario_trabalho' | 'transporte' | 'efeito_colateral' | 'falta_insumo' | 'duvida_uso' | 'nenhuma'
-  | 'confirmar_vaga' | 'sem_vaga' | 'nao_posso_agendar'
+  | 'confirmar_vaga' | 'sem_vaga' | 'nao_posso_agendar' | 'mensagem'
 export type MessengerConversation = {
   chamada_id: string
   status_fluxo: FlowStatus
@@ -33,6 +33,7 @@ export type MessengerConversation = {
   vagas: Slot[]
   vaga_id: string | null
   motivo: string | null
+  endereco_adscrito_sintetico: string | null
 }
 
 export type CallToken = {
@@ -102,9 +103,10 @@ export const simulateCall = (call: Call, acao: 'nao_atendeu' | 'sem_resposta') =
 const messengerPath = (id: string) => '/api/mensageiro/' + encodeURIComponent(id)
 export const getMessenger = (id: string, signal?: AbortSignal) =>
   requestJson<{ conversa: MessengerConversation | null }>(messengerPath(id), { signal })
-export const answerMessenger = (id: string, conversation: MessengerConversation, acao: MessengerAction, vaga_id?: string) =>
+export const answerMessenger = (id: string, conversation: MessengerConversation, acao: MessengerAction,
+  options: { vaga_id?: string; texto?: string } = {}) =>
   post<{ conversa: MessengerConversation }>(messengerPath(id) + '/responder', {
-    chamada_id: conversation.chamada_id, versao: conversation.versao, acao, vaga_id,
+    chamada_id: conversation.chamada_id, versao: conversation.versao, acao, ...options,
   })
 export function setVideoRoom(id: string, session: string, state: 'abrir' | 'renovar' | 'encerrar', signal?: AbortSignal) {
   return requestJson<{ status: 'ok' }>('/api/teleconsulta/' + encodeURIComponent(id) + '/sala', {

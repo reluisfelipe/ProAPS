@@ -5,10 +5,16 @@ from contextlib import closing, contextmanager
 from .settings import DATA_DIR
 
 
+URGENT_ACS_REASON = "Acompanhamento domiciliar após o alerta de urgência do mensageiro. O SAMU é a primeira orientação."
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS pacientes (
     id TEXT PRIMARY KEY,
     dados TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS enderecos_ensaio (
+    paciente_id TEXT PRIMARY KEY REFERENCES pacientes(id) ON DELETE CASCADE,
+    endereco TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS fila_territorial (
     paciente_id TEXT PRIMARY KEY REFERENCES pacientes(id)
@@ -187,18 +193,24 @@ def load_patients(connection):
         overdue_vaccines = patient["clinico"]["vacinas_atrasadas"]
         if vaccine not in overdue_vaccines:
             overdue_vaccines.append(vaccine)
-    for patient_id, call_id, summary, review in connection.execute(
-        """SELECT f.paciente_id, f.chamada_id, c.dados,
+    for patient_id, call_id, status, summary, review in connection.execute(
+        """SELECT f.paciente_id, f.chamada_id, f.status_fluxo, c.dados,
                   (SELECT detalhes_json FROM audit_logs
                    WHERE paciente_id = f.paciente_id AND acao = 'ENCAMINHAMENTO_ACS' ORDER BY id DESC LIMIT 1)
            FROM fluxo_paciente f LEFT JOIN chamadas_live c ON c.id = f.chamada_id
-           WHERE f.status_fluxo = 'ENCAMINHADO_ACS'"""
+           WHERE f.status_fluxo IN ('ENCAMINHADO_ACS', 'URGENCIA_SAMU_UPA')"""
     ):
         if patient_id not in patients:
             continue
-        reason = (json.loads(summary or "{}").get("motivo_roteamento")
-                  or json.loads(review or "{}").get("justificativa")
-                  or ("Sem resposta na ligação e no mensageiro." if call_id else "Encaminhado pela equipe."))
+        call = json.loads(summary or "{}")
+        if status == "URGENCIA_SAMU_UPA":
+            if call.get("canal") != "mensageiro":
+                continue
+            reason = URGENT_ACS_REASON
+        else:
+            reason = (call.get("motivo_roteamento")
+                      or json.loads(review or "{}").get("justificativa")
+                      or ("Sem resposta na ligação e no mensageiro." if call_id else "Encaminhado pela equipe."))
         patients[patient_id]["encaminhamento_acs"] = {"id": call_id or f"acs-{patient_id}", "motivo": reason}
     for patient_id, record in connection.execute("SELECT paciente_id, dados FROM consultas"):
         consultation = json.loads(record)
@@ -335,7 +347,9 @@ def save_territorial_import(path, patients):
     with connect(path) as connection:
         connection.execute("BEGIN IMMEDIATE")
         added = 0
-        for patient, supplied in patients:
+        for imported, supplied in patients:
+            patient = dict(imported)
+            address = patient.pop("endereco_adscrito_sintetico", None)
             patient_id = patient["id"]
             previous = connection.execute(
                 "SELECT dados FROM pacientes WHERE id = ?", (patient_id,)
@@ -356,6 +370,14 @@ def save_territorial_import(path, patients):
                 "INSERT INTO pacientes (id, dados) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET dados = excluded.dados",
                 (patient_id, json.dumps(record, ensure_ascii=False)),
             )
+            if address:
+                connection.execute(
+                    """INSERT INTO enderecos_ensaio (paciente_id, endereco) VALUES (?, ?)
+                       ON CONFLICT(paciente_id) DO UPDATE SET endereco = excluded.endereco""",
+                    (patient_id, address),
+                )
+            elif "endereco_adscrito_sintetico" in imported:
+                connection.execute("DELETE FROM enderecos_ensaio WHERE paciente_id = ?", (patient_id,))
             added += connection.execute(
                 "INSERT OR IGNORE INTO fila_territorial (paciente_id) VALUES (?)", (patient_id,)
             ).rowcount

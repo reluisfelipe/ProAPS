@@ -71,6 +71,14 @@ class SusImportTests(unittest.TestCase):
         self.assertIsNone(luzia["vinculo"]["ultimo_lead_time_dias"])
         self.assertIsNone(luzia["vulnerabilidade"]["dificuldade_locomocao"])
 
+    def test_adscribed_address_requires_the_synthetic_marker(self):
+        label = "Endereço adscrito simulado"
+        data = record("P20", "Caso Fictício", **{label: "Rua do Ensaio, 12"})
+        response = self.upload([data], headers=[*HEADERS, label])
+        self.assertEqual(response.status_code, 422)
+        self.assertIn("[SINTÉTICO]", response.json()["detail"])
+        self.assertEqual(self.patients(), [])
+
     def test_raw_sus_normalizes_facts_and_preserves_the_capacity(self):
         names = ("Alpha", "Beta", "Gama", "Delta", "Epsilon", "Zeta", "Eta", "Teta", "Iota", "Kapa")
         records = [record(f"P{index + 20:02}", names[index % len(names)]) for index in range(100)]

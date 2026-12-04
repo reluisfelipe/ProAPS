@@ -5,11 +5,11 @@ from unicodedata import normalize
 
 
 ALARM = re.compile(
-    r"\b(dor no peito|aperto no peito|pressao no peito|falta de ar|nao consigo respirar|suor frio|"
+    r"\b(dor no peito|dor toracica|aperto no peito|pressao no peito|falta de ar|dificuldade para respirar|nao consigo respirar|suor frio|"
     r"desmaiei|desmaio|desmaiando|confusao subita|visao turva subita|fraqueza de um lado|"
     r"pe com pus|sangramento forte|tontura forte|ferida infeccionada)\b"
 )
-NEGATION = re.compile(r"\b(nao (?:estou|sinto|tenho|tive|ha|to|estava|sentindo|com)(?:\s+\w+){0,3}|sem)\s*$")
+NEGATION = re.compile(r"\b(nao (?:estou|sinto|tenho|tive|ha|to|estava|sentindo|com)(?:\s+\w+){0,3}|sem|nem)\s*$")
 REFUSAL = re.compile(
     r"\b(nao autorizo|nao quero (?:falar|conversar|receber|continuar)|nao pode (?:falar|conversar)|"
     r"retiro (?:meu )?consentimento|revogo (?:meu )?consentimento|pare de ligar)\b"
