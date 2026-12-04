@@ -173,6 +173,7 @@ export function Breadcrumb({ current }: { current: string }) {
 export function ReviewActions({ patient, onApprove }: { patient: Patient; onApprove?: () => void }) {
   const { refresh } = useDashboard()
   const [mode, setMode] = useState<'reclassificar' | 'pausar' | 'enviar_acs' | null>(null)
+  const [mobileSetup, setMobileSetup] = useState(false)
   const [reason, setReason] = useState('')
   const [priority, setPriority] = useState(patient.teamPriority?.toString() ?? '')
   const [busy, setBusy] = useState(false)
@@ -194,11 +195,16 @@ export function ReviewActions({ patient, onApprove }: { patient: Patient; onAppr
   }
 
   return <div className="review-actions">
-    <button className="primary" disabled={busy || !eligible} onClick={() => void act(() => approve(patient.id), () => onApprove?.())}><Phone size={16} /> Aprovar e iniciar ligação Wi-Fi</button>
+    <button className="primary" disabled={busy || !eligible} onClick={() => void act(() => approve(patient.id), () => onApprove?.())}><Phone size={16} /> Aprovar e ligar por Wi-Fi</button>
+    <button disabled={busy} onClick={() => setMobileSetup(true)}>Preparar celular</button>
     <button disabled={busy} onClick={() => { setReason(''); setError(''); setMode('reclassificar') }}>Reclassificar prioridade</button>
     <button disabled={busy} onClick={() => { setReason(''); setError(''); setMode('pausar') }}>Pausar / enviar ao ACS</button>
     {!eligible && <small className="muted review-hint">Este caso está fora da capacidade atual. Revise a prioridade ou a agenda.</small>}
     {!mode && error && <p className="review-hint" role="alert">{error}</p>}
+    {mobileSetup && <Modal title="Preparar o celular para a ligação Wi-Fi" close={() => setMobileSetup(false)}>
+      <p>Abra o link no celular, entre na mesma UBS e toque em <strong>Ativar toque do celular</strong>. Deixe a página aberta e inicie a ligação pelo computador.</p>
+      <label>Link do discador para este caso<input readOnly value={new URL('/chamada-paciente?paciente=' + encodeURIComponent(patient.id), window.location.origin).href} onFocus={event => event.currentTarget.select()} /></label>
+    </Modal>}
     {mode && <Modal title={mode === 'reclassificar' ? 'Reclassificar prioridade' : 'Pausar ou encaminhar ao ACS'} close={() => { if (!busy) setMode(null) }}>
       <form onSubmit={event => {
         event.preventDefault()
