@@ -56,6 +56,7 @@ export type AcsVisit = {
   hora: string
   realizada_em: string | null
 }
+export type AcsRoute = { visitas: AcsVisit[]; logradouros: Record<string, string | undefined> }
 
 const bondStatuses: Record<SourceBond, BondStatus> = {
   bom: 'Bom vínculo',
@@ -142,10 +143,7 @@ export function importTerritorialCsv(file: File) {
   })
 }
 
-export async function listAcsVisits(signal?: AbortSignal) {
-  const { visitas } = await requestJson<{ visitas: AcsVisit[] }>('/api/acs/visitas', { signal })
-  return visitas
-}
+export const getAcsRoute = (signal?: AbortSignal) => requestJson<AcsRoute>('/api/acs/rota', { signal })
 
 export async function scheduleAcsVisit(referralId: string, patientId: string, reason: string, day: string, time: string) {
   const { visita } = await requestJson<{ visita: AcsVisit }>('/api/acs/visitas', {
