@@ -120,9 +120,9 @@ fieldset { min-width: 0; }
 .shell-footer { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; color: var(--muted); padding-block: 2px 24px; font-size: .75rem; }
 .shell-footer nav { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
 .shell-footer a { display: inline-flex; align-items: center; gap: 6px; }
-.demo-tools { flex-basis: 100%; }
-.demo-tools summary { width: fit-content; cursor: pointer; }
-.demo-tools-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.demo-tools { grid-column: 1 / -1; padding-block: 4px; color: var(--muted); }
+.demo-tools summary { width: fit-content; color: inherit; padding-block: 6px; }
+.demo-tools > .button { margin-top: 4px; }
 .page-heading { display: flex; gap: 14px; justify-content: space-between; align-items: flex-end; margin-bottom: 22px; }
 .page-heading p { color: var(--muted); font-size: .9375rem; margin-top: 5px; }
 .toast { z-index: 7; position: fixed; bottom: 16px; right: 16px; max-width: calc(100% - 32px); display: flex; align-items: center; gap: 10px; padding: 7px 10px 7px 14px; border: 1px solid var(--border); border-radius: 9px; background: var(--green-bg); color: var(--green); }
@@ -210,6 +210,7 @@ dialog form { display: grid; gap: 12px; }
 .case-heading { margin-bottom: 20px; }
 .case-heading h1 { font-size: 2rem; letter-spacing: -.035em; overflow-wrap: anywhere; }
 .case-heading p { font-size: .875rem; }
+:root:has(.patient-case) { scrollbar-gutter: stable; }
 .case-grid {
   display: grid;
   grid-template-columns: minmax(280px, 1fr) minmax(0, 2.25fr);

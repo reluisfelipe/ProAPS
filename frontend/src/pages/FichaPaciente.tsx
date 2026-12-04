@@ -22,7 +22,7 @@ export function RecordedAudio({ src, label }: { src?: string | null; label: stri
   return <audio aria-label={label} controls preload="none" src={src} />
 }
 
-function Contact({ patient, call, retry }: { patient: Patient; call?: Call | null; retry: () => Promise<void> }) {
+function Contact({ patient, call, retry, onReclassify }: { patient: Patient; call?: Call | null; retry: () => Promise<void>; onReclassify: () => void }) {
   const { slots, refresh } = useDashboard()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -43,7 +43,7 @@ function Contact({ patient, call, retry }: { patient: Patient; call?: Call | nul
 
   return <section className="surface inner-card">
     <div className="card-heading"><span className="tile-icon"><Phone size={20} /></span><div><h2>Contato com o paciente</h2><p>{flowLabels[status]}</p></div></div>
-    {status === 'ESTRATIFICADO' && <ReviewActions patient={patient} />}
+    {status === 'ESTRATIFICADO' && <ReviewActions patient={patient} onReclassify={onReclassify} />}
     {call && status === 'APROVADO_DISPARO' && <div className="action-stack">
       <ActionLink variant="demo" to={'/chamada-paciente?paciente=' + patient.id} target="_blank" rel="noopener">Abrir discador demo</ActionLink>
       <Button variant="demo" disabled={busy} onClick={() => void act(() => simulateCall(call, 'nao_atendeu'))}>Simular não atendeu</Button>
@@ -162,8 +162,9 @@ const summaryTabs = [
   { id: 'estratificacao', name: 'Estratificação auditável' },
 ] as const
 
-function PatientSummary({ patient }: { patient: Patient }) {
-  const [tab, setTab] = useState<(typeof summaryTabs)[number]['id']>('contexto')
+type SummaryTab = (typeof summaryTabs)[number]['id']
+
+function PatientSummary({ patient, tab, setTab }: { patient: Patient; tab: SummaryTab; setTab: (tab: SummaryTab) => void }) {
   const score = patient.stratification
   return <aside className="case-aside surface" aria-label="Resumo do prontuário">
     <div className="tabs summary-tabs" role="tablist" aria-label="Resumo do prontuário" onKeyDown={event => {
@@ -191,10 +192,13 @@ function PatientSummary({ patient }: { patient: Patient }) {
       <dl className="aside-scores">
         <div><dt>Risco clínico</dt><dd><Risk patient={patient} /></dd></div>
         <div><dt>Vínculo</dt><dd><Bond patient={patient} /></dd></div>
+        {patient.teamPriority !== null && <div><dt>Prioridade da equipe</dt><dd><span className="score">
+          <strong>{patient.teamPriority.toLocaleString('pt-BR')}</strong><Badge tone="blue">Reclassificada</Badge>
+        </span></dd></div>}
       </dl>
       <details className="factor-details"><summary>{score ? 'Ver fatores de pontuação' : 'Ver dados de vínculo'}<ChevronDown size={16} aria-hidden="true" /></summary>
-        {score && <FactorList label="Risco clínico" factors={scoredFactors(score.fatores_risco)} />}
-        <FactorList label="Histórico de vínculo" factors={score ? scoredFactors(score.fatores_vinculo) : patient.bondFactors} />
+        {score && <FactorList label="Risco clínico" factors={scoredFactors(score.fatores_risco, { showSource: false })} />}
+        <FactorList label="Histórico de vínculo" factors={score ? scoredFactors(score.fatores_vinculo, { showSource: false }) : patient.bondFactors} />
       </details>
     </div>
   </aside>
@@ -204,6 +208,7 @@ function Case({ patient }: { patient: Patient }) {
   const callData = useWorkflowResource(patient.id, getCall)
   const call = callData.data?.chamada
   const [tab, setTab] = useState<(typeof tabs)[number]['id']>('contato')
+  const [summaryTab, setSummaryTab] = useState<SummaryTab>('contexto')
   const signed = patient.status === 'CONDUTA_VALIDADA' || patient.status === 'REGUA_LONGITUDINAL'
   const consultation = useWorkflowResource(scheduled(call) ? patient.id : undefined, getConsultation)
   const validated = signed || consultation.data?.consulta?.status === 'VALIDADO'
@@ -227,7 +232,7 @@ function Case({ patient }: { patient: Patient }) {
           <Icon size={16} aria-hidden="true" /><span>{name}</span>{id === 'regua' && !validated && <LockKeyhole size={12} role="img" aria-label="Aguardando assinatura" />}
         </button>)}</div>
         {tabs.map(({ id }) => <div key={id} role="tabpanel" id={'panel-' + id} aria-labelledby={'tab-' + id} hidden={id !== tab} tabIndex={id === tab ? 0 : -1}>
-          {id === tab && id === 'contato' && <Contact patient={patient} call={call} retry={callData.retry} />}
+          {id === tab && id === 'contato' && <Contact patient={patient} call={call} retry={callData.retry} onReclassify={() => setSummaryTab('estratificacao')} />}
           {id === 'consulta' && <ServerConsultation patient={patient} call={call} resource={consultation} onSign={() => {
             setTab('regua')
             document.getElementById('tab-regua')?.focus()
@@ -236,7 +241,7 @@ function Case({ patient }: { patient: Patient }) {
           {id === tab && id === 'auditoria' && <Audit patient={patient} />}
         </div>)}
       </div>
-      <PatientSummary patient={patient} />
+      <PatientSummary patient={patient} tab={summaryTab} setTab={setSummaryTab} />
     </div>
   </div>
 }
