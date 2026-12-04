@@ -56,7 +56,7 @@ class Providers:
 
     async def conversation(self, conversation_id):
         url = f"{ELEVEN_URL}/convai/conversations/{quote(conversation_id, safe='')}"
-        for attempt in range(6):
+        for attempt in range(12):
             result = await self.json_request("GET", url, headers=self.eleven_headers(), timeout=6)
             if result.get("conversation_id") != conversation_id or result.get("agent_id") != self.agent_id:
                 raise ProviderError("A conversa retornada não pertence à sessão autorizada.")
@@ -64,8 +64,8 @@ class Providers:
                 return result
             if result.get("status") == "failed":
                 break
-            if attempt < 5:
-                await asyncio.sleep(0.9)
+            if attempt < 11:
+                await asyncio.sleep(1.5)
         raise ProviderError("A transcrição da ligação ainda não está disponível.")
 
     async def audio_request(self, method, url, **options):

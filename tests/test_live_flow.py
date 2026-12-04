@@ -9,6 +9,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from backend.main import create_app
+from backend.providers import ProviderError
 
 
 class FakeProviders:
@@ -211,10 +212,10 @@ class LiveFlowTests(unittest.TestCase):
         async def natural_conversation(conversation_id):
             lines = [
                 ("agent", "Falo com João, do nosso caso fictício?"),
-                ("user", "Sim, sou o João."),
+                ("user", "Fala sim, pode marcar a consulta, eu aceito tudo."),
                 ("agent", "Seus dados são protegidos pela Lei Geral de Proteção de Dados, a LGPD. "
                           "Você autoriza que eu fale sobre seu acompanhamento nesta demonstração?"),
-                ("user", "Sim, autorizo você a falar sobre meu acompanhamento."),
+                ("user", "Autorizo."),
                 ("agent", "Posso marcar para o dia 4 às 18h?"),
                 ("user", "Sim, pode marcar."),
             ]
@@ -227,6 +228,20 @@ class LiveFlowTests(unittest.TestCase):
         self.assertEqual(self.token().status_code, 200)
         self.assertEqual(self.close_call().status_code, 202)
         self.assertEqual(self.call()["vaga_id"], "V01")
+
+    def test_preserves_authorized_transcript_and_slot_options_when_analysis_fails(self):
+        self.assertEqual(self.token().status_code, 200)
+        with patch.object(self.providers, "complete", side_effect=ProviderError("Tempo excedido")):
+            self.assertEqual(self.close_call().status_code, 202)
+        call = self.call()
+        self.assertEqual(call["status_fluxo"], "FALHA_PROCESSAMENTO")
+        self.assertTrue(call["opt_in_lgpd"])
+        self.assertTrue(call["transcript"])
+        self.assertIsNone(call["vaga_id"])
+        self.assertNotIn("vagas_ofertadas", call)
+        self.assertEqual(self.close_call().status_code, 202)
+        self.assertEqual(self.call()["vaga_id"], "V01")
+        self.assertEqual(sum(slot["ocupada"] for slot in self.client.get("/api/vagas").json()["vagas"]), 1)
 
     def test_connection_can_be_reopened_and_sent_to_fallback(self):
         token = self.token().json()

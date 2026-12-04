@@ -209,7 +209,7 @@ def finish_processing(path, patient_id, call_id, status, summary=None, requested
             connection.execute(
                 "UPDATE chamadas_live SET dados = ? WHERE id = ?", (json.dumps(summary, ensure_ascii=False), call_id),
             )
-            if summary["opt_in_lgpd"] or summary["recusa_explicita"]:
+            if status != PROCESSING_FAILED and (summary["opt_in_lgpd"] or summary["recusa_explicita"]):
                 contact.record_action(
                     connection, patient_id, "ETAPA_3", "PACIENTE", "Paciente sintético",
                     "CONSENTIMENTO_REGISTRADO" if summary["opt_in_lgpd"] else "OPT_OUT",
@@ -257,21 +257,24 @@ async def process(path, providers, request, call_id):
         names = (patient["nome"], patient["primeiro_nome"])
         safe_turns = [dict(turn, message=sanitize(turn["message"], names)) for turn in turns]
         extraction = {}
+        analysis_failed = False
         if allowed:
             try:
                 data = await providers.complete(EXTRACT, {"transcricao": safe_turns, "vagas_ofertadas": slots})
                 extraction = Extraction.model_validate(data).model_dump()
             except (ProviderError, ValidationError):
-                if not urgent:
-                    raise
+                analysis_failed = not urgent
             refused |= extraction.get("recusa_explicita") is True
             if refused:
                 allowed = False
             urgent |= extraction.get("urgencia_detectada") is True
-        status, requested_slot, modality = safety_router.choose_route(patient, extraction, urgent, allowed)
-        selected = next((slot for slot in slots if slot["id"] == requested_slot and slot["modalidade"] == modality), None)
-        if requested_slot is not None and not safety_router.booking_confirmed(turns, selected, slots):
-            status, requested_slot, modality = contact.ACS, None, None
+        if analysis_failed:
+            status, requested_slot, modality = PROCESSING_FAILED, None, None
+        else:
+            status, requested_slot, modality = safety_router.choose_route(patient, extraction, urgent, allowed)
+            selected = next((slot for slot in slots if slot["id"] == requested_slot and slot["modalidade"] == modality), None)
+            if requested_slot is not None and not safety_router.booking_confirmed(turns, selected, slots):
+                status, requested_slot, modality = contact.ACS, None, None
 
         speech = [turn["message"] for turn in safe_turns if turn["role"] == "user"]
         highlights = [
@@ -284,10 +287,12 @@ async def process(path, providers, request, call_id):
             "trechos_destacados": highlights if allowed else [], "teleconsulta_bloqueada": urgent,
             "paciente_respondeu": bool(speech),
             "barreira_principal": extraction.get("barreira_principal") if allowed else None,
-            "ia_usada": bool(extraction),
+            "ia_usada": bool(extraction), "vagas_ofertadas": slots,
         }
+        if analysis_failed:
+            summary["motivo_roteamento"] = "A transcrição foi salva. Tente analisar novamente antes de reservar a vaga."
         audio = None
-        if allowed and result.get("has_audio"):
+        if allowed and not analysis_failed and result.get("has_audio"):
             try:
                 audio = await providers.conversation_audio(request.conversation_id)
             except ProviderError:
