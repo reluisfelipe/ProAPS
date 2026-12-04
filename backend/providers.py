@@ -17,6 +17,10 @@ class ProviderError(Exception):
     pass
 
 
+class ProviderNotConfigured(ProviderError):
+    pass
+
+
 class Providers:
     def __init__(self, client):
         self.client = client
@@ -123,7 +127,7 @@ class Providers:
 
     async def complete(self, prompt, payload):
         if not self.amd_key or not self.amd_model:
-            raise ProviderError("Configure o acesso ao AMD Token Lab no servidor.")
+            raise ProviderNotConfigured("Configure o acesso ao AMD Token Lab no servidor.")
         result = await self.json_request(
             "POST", f"{AMD_URL}/chat/completions", headers={"Authorization": f"Bearer {self.amd_key}"},
             json={

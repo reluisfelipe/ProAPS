@@ -22,7 +22,7 @@ export type Call = {
   mensagem_whatsapp?: AudioMessage | null
 }
 export type MessengerAction = 'aceitar' | 'recusar' | 'sinal_alarme' | 'sem_sinal_alarme' | 'incompleta' | 'sem_resposta'
-  | 'horario_trabalho' | 'transporte' | 'efeito_colateral' | 'falta_insumo' | 'duvida_uso' | 'nenhuma'
+  | 'horario_trabalho' | 'falta_tempo' | 'transporte' | 'efeito_colateral' | 'falta_insumo' | 'duvida_uso' | 'nenhuma'
   | 'confirmar_vaga' | 'sem_vaga' | 'nao_posso_agendar' | 'mensagem'
 export type MessengerConversation = {
   chamada_id: string
@@ -30,7 +30,7 @@ export type MessengerConversation = {
   versao: number
   etapa: 'consentimento' | 'sinais' | 'barreira' | 'agendamento' | 'encerrado'
   mensagem_inicial: AudioMessage
-  mensagens: { autor: 'ubs' | 'paciente'; texto: string }[]
+  mensagens: { autor: 'ubs' | 'paciente'; texto: string; origem?: 'ia' }[]
   vagas: Slot[]
   vaga_id: string | null
   motivo: string | null

@@ -381,12 +381,12 @@ def create_app(*, db_path=None, credentials=READ_CREDENTIALS, providers=None):
 
     @app.post("/api/mensageiro/{paciente_id}/responder")
     async def messenger_reply(paciente_id: str, reply: messenger.Reply):
-        assisted_action = await messenger.classify_message(path, app.state.providers, paciente_id, reply)
+        ai_reply = await messenger.converse(path, app.state.providers, paciente_id, reply)
         async with event_lock:
             result, changed = await run_in_threadpool(
                 messenger.respond, path, reply.chamada_id, reply.acao,
                 patient_id=paciente_id, version=reply.versao, slot_id=reply.vaga_id, text=reply.texto,
-                assisted_action=assisted_action,
+                ai_reply=ai_reply,
             )
             if changed:
                 await publish_call_status(result, "mensageiro_atualizado")

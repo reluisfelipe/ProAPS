@@ -6,8 +6,9 @@ import unittest
 import httpx
 from fastapi.testclient import TestClient
 
+from backend import database
 from backend.main import create_app
-from backend.providers import AMD_URL, Providers
+from backend.providers import AMD_URL, ProviderError, Providers
 from test_live_flow import FakeProviders
 
 
@@ -156,6 +157,43 @@ class MessengerTests(unittest.TestCase):
         referral = self.answer(patient, clarified, "mensagem", text="Ainda não sei.")
         self.assertEqual(referral["status_fluxo"], "ENCAMINHADO_ACS")
 
+    def test_mild_headache_clarification_continues_with_no_model_configured(self):
+        async def complete(prompt, payload):
+            provider = Providers(None)
+            provider.amd_key = None
+            return await provider.complete(prompt, payload)
+
+        self.providers.complete = complete
+        fixture = Path(__file__).resolve().parents[1] / "data" / "extracao_sus_100_ubs_jardim_do_pequi_ensaio.csv"
+        self.client.post("/api/importacoes/territorial", content=fixture.read_bytes(),
+                         headers={"Content-Type": "text/csv"}).raise_for_status()
+        patient = "DEMO-P32"
+        consent = self.answer(patient, self.start(patient), "aceitar")
+        clarified = self.answer(patient, consent, "mensagem", text="Estou sentindo uma dor de cabeça bem leve")
+        self.assertEqual(clarified["etapa"], "sinais")
+        self.assertIn("pode dizer «Não»", clarified["mensagens"][-1]["texto"])
+
+        text = "Não, só a dor de cabeça mesmo"
+        barrier = self.answer(patient, clarified, "mensagem", text=text)
+        self.assertEqual(barrier["etapa"], "barreira")
+        self.assertEqual(barrier["status_fluxo"], "FALLBACK_WHATSAPP")
+        self.assertEqual(barrier["mensagens"][-2], {"autor": "paciente", "texto": text})
+        self.assertEqual(barrier["vagas"], [])
+        self.assertIsNone(barrier["vaga_id"])
+        self.assertEqual(self.answer(patient, clarified, "mensagem", text=text), barrier)
+        audit = self.client.get(f"/api/pacientes/{patient}/auditoria").json()["audit_logs"]
+        failures = [log["detalhes"] for log in audit if log["acao"] == "IA_INDISPONIVEL"]
+        self.assertEqual(len(failures), 2)
+        self.assertTrue(all(failure["motivo"] == "sem_configuracao" for failure in failures))
+
+    def test_headache_reference_without_prior_mild_report_does_not_clear_alarms(self):
+        patient = "P01"
+        consent = self.answer(patient, self.start(patient), "aceitar")
+        clarified = self.answer(patient, consent, "mensagem", text="Estou com dor de cabeça que começou de repente.")
+        still_unclear = self.answer(patient, clarified, "mensagem", text="Não, só a dor de cabeça mesmo")
+        self.assertEqual(still_unclear["status_fluxo"], "ENCAMINHADO_ACS")
+        self.assertIsNone(still_unclear["vaga_id"])
+
     def test_urgent_text_works_before_consent_without_storing_the_report(self):
         patient = "P01"
         start = self.start(patient)
@@ -202,7 +240,7 @@ class MessengerTests(unittest.TestCase):
             "acao": "retomar_ligacao", "profissional_nome": "Equipe de teste", "profissional_registro": "DEMO-01",
         })
 
-    def test_natural_messages_and_api_classification_without_sending_consent(self):
+    def test_natural_messages_use_the_api_to_understand_and_reply_after_consent(self):
         patient = "P01"
         calls = []
 
@@ -213,42 +251,120 @@ class MessengerTests(unittest.TestCase):
             self.assertEqual(body["model"], "modelo-ficticio")
             payload = json.loads(body["messages"][-1]["content"])
             calls.append(payload)
-            self.assertEqual(payload["etapa"], "barreira")
-            self.assertIn("[EMAIL]", payload["mensagem"])
-            self.assertNotIn("equipe@example.com", payload["mensagem"])
-            return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps({
-                "acao": "horario_trabalho", "trecho": "O plantão só termina à noite",
-            })}}]})
+            if payload["etapa"] == "sinais":
+                answer = {"acao": "sem_sinal_alarme", "trecho": "Estou bem", "resposta": "Obrigado por me contar."}
+            else:
+                self.assertEqual(payload["etapa"], "barreira")
+                self.assertIn("[EMAIL]", payload["mensagem"])
+                self.assertNotIn("equipe@example.com", payload["mensagem"])
+                self.assertIn({"autor": "paciente", "texto": "Estou bem."}, payload["historico"])
+                answer = {
+                    "acao": "horario_trabalho", "trecho": "O plantão só termina à noite",
+                    "resposta": "Esta frase vem apenas do provedor.",
+                }
+            return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(answer)}}]})
 
-        async def classify(prompt, payload):
+        async def complete(prompt, payload):
             async with httpx.AsyncClient(transport=httpx.MockTransport(handle_request)) as client:
                 provider = Providers(client)
                 provider.amd_key = "chave-ficticia"
                 provider.amd_model = "modelo-ficticio"
                 return await provider.complete(prompt, payload)
 
-        self.providers.complete = classify
+        self.providers.complete = complete
         initial = self.start(patient)
         greeting = self.answer(patient, initial, "mensagem", text="Olá, boa tarde!")
         self.assertEqual(greeting["etapa"], "consentimento")
         consent = self.answer(patient, greeting, "mensagem", text="Sim, pode falar comigo.")
         self.assertEqual(consent["etapa"], "sinais")
+        self.assertEqual(calls, [])
         safe = self.answer(patient, consent, "mensagem", text="Estou bem.")
         self.assertEqual(safe["etapa"], "barreira")
-        self.assertEqual(calls, [])
-        offered = self.answer(patient, safe, "mensagem", text="O plantão só termina à noite. Meu e-mail é equipe@example.com.")
         self.assertEqual(len(calls), 1)
+        self.assertEqual(safe["mensagens"][-2], {
+            "autor": "ubs", "texto": "Obrigado por me contar.", "origem": "ia",
+        })
+        offered = self.answer(patient, safe, "mensagem", text="O plantão só termina à noite. Meu e-mail é equipe@example.com.")
+        self.assertEqual(len(calls), 2)
         self.assertEqual(offered["etapa"], "agendamento")
+        self.assertEqual(offered["mensagens"][-2], {
+            "autor": "ubs", "texto": "Entendi que o trabalho dificultou o acompanhamento.", "origem": "ia",
+        })
+        self.assertNotIn("Esta frase vem apenas do provedor.", [item["texto"] for item in offered["mensagens"]])
         confirmed = self.answer(patient, offered, "mensagem", text="Pode marcar dia 4 às 18h.")
         self.assertEqual(confirmed["vaga_id"], "V01")
+        self.assertEqual(len(calls), 2)
         logs = self.client.get(f"/api/pacientes/{patient}/auditoria").json()["audit_logs"]
-        self.assertIn("MENSAGEM_CLASSIFICADA", [log["acao"] for log in logs])
+        ai_logs = [log["detalhes"] for log in logs if log["acao"] == "MENSAGEM_CLASSIFICADA"]
+        self.assertEqual([log["resposta_gerada"] for log in ai_logs], [True, True])
+
+    def test_ignores_provider_prose_and_keeps_the_barrier_clarification(self):
+        async def complete(prompt, payload):
+            return {"acao": "incompleta", "trecho": payload["mensagem"], "resposta": "Você gosta de conversar?"}
+
+        self.providers.complete = complete
+        patient = "P01"
+        consent = self.answer(patient, self.start(patient), "aceitar")
+        barrier = self.answer(patient, consent, "sem_sinal_alarme")
+        clarified = self.answer(patient, barrier, "mensagem", text="Ainda estou tentando explicar.")
+        self.assertEqual(clarified["etapa"], "barreira")
+        self.assertEqual(clarified["mensagens"][-1], {
+            "autor": "ubs", "texto": "Você pode esclarecer? O que dificultou continuar o acompanhamento ou retirar a medicação?",
+        })
+        self.assertFalse(any(message.get("origem") == "ia" for message in clarified["mensagens"]))
+
+    def test_keeps_the_conversation_open_for_reported_work_and_lack_of_time(self):
+        async def unavailable(*_):
+            raise ProviderError("AMD indisponível no teste")
+
+        self.providers.complete = unavailable
+        consent = self.answer("P01", self.start("P01"), "aceitar")
+        barrier = self.answer("P01", consent, "mensagem", text="Não, estou tranquilo")
+        self.assertEqual(barrier["etapa"], "barreira")
+        offered = self.answer("P01", barrier, "mensagem", text="Estava trabalhando")
+        self.assertEqual(offered["etapa"], "agendamento")
+        repeated = self.answer("P01", offered, "mensagem", text="Não tive tempo")
+        self.assertEqual(repeated["etapa"], "agendamento")
+        self.assertEqual(repeated["vagas"], offered["vagas"])
+        self.assertIsNone(repeated["vaga_id"])
+        self.assertFalse(any(message.get("origem") == "ia" for message in repeated["mensagens"]))
+
+        consent = self.answer("P02", self.start("P02"), "aceitar")
+        barrier = self.answer("P02", consent, "sem_sinal_alarme")
+        offered = self.answer("P02", barrier, "mensagem", text="Não tive tempo")
+        self.assertEqual(offered["etapa"], "agendamento")
+        history = self.client.get("/api/pacientes/P02/auditoria").json()["audit_logs"]
+        self.assertEqual(history[-1]["detalhes"]["acao_simulada"], "falta_tempo")
+        with database.connect(self.path) as connection:
+            (raw,) = connection.execute("SELECT dados FROM conversas_mensageiro WHERE chamada_id = ?",
+                                        (offered["chamada_id"],)).fetchone()
+        self.assertIsNone(json.loads(raw)["barreira"])
+        finished = self.answer("P02", offered, "confirmar_vaga", offered["vagas"][0]["id"])
+        self.assertIsNotNone(finished["vaga_id"])
+        call = self.client.get("/api/pacientes/P02/chamada").json()["chamada"]
+        self.assertEqual(call["barreira_principal"], "falta_tempo")
+
+    def test_calm_response_with_explicit_alarm_still_blocks_booking(self):
+        patient = "P02"
+        consent = self.answer(patient, self.start(patient), "aceitar")
+        urgent = self.answer(patient, consent, "mensagem", text="Não, estou tranquila, mas sinto aperto no peito agora.")
+        self.assertEqual(urgent["status_fluxo"], "URGENCIA_SAMU_UPA")
+        self.assertIsNone(urgent["vaga_id"])
+
+    def test_reported_alarm_overrides_denial_with_a_mild_headache(self):
+        patient = "P02"
+        consent = self.answer(patient, self.start(patient), "aceitar")
+        clarified = self.answer(patient, consent, "mensagem", text="Estou com dor de cabeça leve")
+        urgent = self.answer(patient, clarified, "mensagem",
+                             text="Não, só a dor de cabeça mesmo, mas estou com falta de ar.")
+        self.assertEqual(urgent["status_fluxo"], "URGENCIA_SAMU_UPA")
+        self.assertIsNone(urgent["vaga_id"])
 
     def test_model_can_surface_a_fictional_alarm_but_cannot_skip_safety(self):
         async def classify(prompt, payload):
             if payload["etapa"] == "sinais":
                 return {"acao": "sinal_alarme", "trecho": "perdi os movimentos do braço direito"}
-            return {"acao": "confirmar_vaga", "trecho": payload["mensagem"]}
+            return {"acao": "confirmar_vaga", "trecho": payload["mensagem"], "resposta": "Tome 2 comprimidos."}
 
         self.providers.complete = classify
         patient = "P02"
@@ -263,6 +379,7 @@ class MessengerTests(unittest.TestCase):
         undecided = self.answer("P01", offered, "mensagem", text="Ainda estou olhando.")
         self.assertIsNone(undecided["vaga_id"])
         self.assertEqual(undecided["etapa"], "agendamento")
+        self.assertFalse(any(message.get("origem") == "ia" for message in undecided["mensagens"]))
 
     def test_team_can_resume_an_incomplete_contact_and_keep_the_history(self):
         patient = "P03"
