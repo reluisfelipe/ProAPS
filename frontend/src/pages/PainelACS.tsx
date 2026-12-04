@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom'
 import { Badge, Empty, PageHeading } from '../components'
 import { useDashboard } from '../data'
 import { demo, journeyFor, useDemo } from '../demo-store'
-import { canonical, dateLabel } from '../model'
+import { areaLabel, canonical, dateLabel } from '../model'
 
 export default function PainelACS() {
   const { patients } = useDashboard()
@@ -28,7 +28,7 @@ export default function PainelACS() {
       <div className="section-head"><div><h2>Rota territorial</h2><p>A base sintética identifica os casos por microárea.</p></div></div>
       <div className="filters acs-filters">
         <label>Microárea<select value={area} onChange={e => setArea(e.target.value)}>
-          <option value="">Todas</option>{areas.map(value => <option key={value} value={value}>{value}</option>)}
+          <option value="">Todas</option>{areas.filter(Boolean).map(value => <option key={value} value={value}>{value}</option>)}
         </select></label>
         <label>Buscar paciente<input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Nome ou ID sintético" /></label>
       </div>
@@ -37,7 +37,7 @@ export default function PainelACS() {
         {entries.length ? <button onClick={() => { setArea(''); setQuery('') }}>Limpar filtros</button> : <Link className="button" to="/painel">Abrir fila territorial <ChevronRight size={15} /></Link>}
       </Empty> : <div className="acs-groups">
         {areas.filter(value => visible.some(({ patient }) => patient.area === value)).map(value => <section className="acs-group" key={value}>
-          <h3><MapPin size={18} /> Microárea {value}</h3>
+          <h3><MapPin size={18} /> {areaLabel(value)}</h3>
           <div className="street-group">{visible.filter(({ patient }) => patient.area === value).map(({ patient, visit }) => <article className="visit" key={patient.id}>
             <div>
               <Link to={'/paciente/' + patient.id}><strong>{patient.name}</strong> · {patient.id} <ChevronRight size={15} /></Link>

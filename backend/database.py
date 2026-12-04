@@ -10,6 +10,13 @@ CREATE TABLE IF NOT EXISTS pacientes (
     id TEXT PRIMARY KEY,
     dados TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS fila_territorial (
+    paciente_id TEXT PRIMARY KEY REFERENCES pacientes(id)
+);
+CREATE TABLE IF NOT EXISTS sessoes_ubs (
+    token_hash TEXT PRIMARY KEY,
+    expira_em INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS vagas (
     id TEXT PRIMARY KEY,
     dados TEXT NOT NULL
@@ -37,8 +44,12 @@ def connect(path):
         yield connection
 
 
+def demo_seed():
+    return json.loads((DATA_DIR / "seed_goiania_aps.json").read_text(encoding="utf-8"))
+
+
 def initialize(path):
-    seed = json.loads((DATA_DIR / "seed_goiania_aps.json").read_text(encoding="utf-8"))
+    seed = demo_seed()
     path.parent.mkdir(parents=True, exist_ok=True)
     with connect(path) as connection:
         connection.executescript(SCHEMA)
@@ -50,6 +61,9 @@ def initialize(path):
             "INSERT OR IGNORE INTO vagas (id, dados) VALUES (?, ?)",
             [(slot["id"], json.dumps(slot, ensure_ascii=False)) for slot in seed["ubs"]["vagas_ociosas_semana"]],
         )
+        connection.execute(
+            "INSERT OR IGNORE INTO fila_territorial (paciente_id) SELECT DISTINCT paciente_id FROM vacinas_importadas"
+        )
     return {key: seed["ubs"][key] for key in ("nome", "municipio", "sintetico")}
 
 
@@ -57,7 +71,9 @@ def list_patients(path):
     with connect(path) as connection:
         patients = {
             patient_id: dict(json.loads(record), vacinas_importadas=[])
-            for patient_id, record in connection.execute("SELECT id, dados FROM pacientes ORDER BY id")
+            for patient_id, record in connection.execute(
+                "SELECT p.id, p.dados FROM fila_territorial f JOIN pacientes p ON p.id = f.paciente_id ORDER BY p.id"
+            )
         }
         for patient_id, vaccine, dose in connection.execute(
             "SELECT paciente_id, imunobiologico, dose FROM vacinas_importadas ORDER BY imunobiologico, dose"
@@ -85,9 +101,62 @@ def save_import(path, rows):
             "INSERT OR IGNORE INTO vacinas_importadas (paciente_id, imunobiologico, dose) VALUES (?, ?, ?)",
             rows,
         ).rowcount
+        connection.executemany(
+            "INSERT OR IGNORE INTO fila_territorial (paciente_id) VALUES (?)",
+            [(patient_id,) for patient_id in patient_ids],
+        )
         if imported:
             connection.execute(
                 "INSERT INTO importacoes_auditoria (linhas, pacientes, novas_doses) VALUES (?, ?, ?)",
                 (len(rows), len(patient_ids), imported),
             )
     return {"linhas": len(rows), "pacientes": len(patient_ids), "novas_doses": imported}
+
+
+def save_territorial_import(path, patients):
+    with connect(path) as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        added = 0
+        for patient, supplied in patients:
+            patient_id = patient["id"]
+            previous = connection.execute(
+                "SELECT dados FROM pacientes WHERE id = ?", (patient_id,)
+            ).fetchone()
+            if previous:
+                record = json.loads(previous[0])
+                record["nome"] = patient["nome"]
+                record["primeiro_nome"] = patient["primeiro_nome"]
+                for field in supplied & {"microarea", "linha_cuidado", "pendencia_resumo", "idade", "distancia_ubs_km"}:
+                    record[field] = patient[field]
+                if "status_atual" in supplied:
+                    record["vinculo"]["status_atual"] = patient["vinculo"]["status_atual"]
+            else:
+                record = patient
+            connection.execute(
+                "INSERT INTO pacientes (id, dados) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET dados = excluded.dados",
+                (patient_id, json.dumps(record, ensure_ascii=False)),
+            )
+            added += connection.execute(
+                "INSERT OR IGNORE INTO fila_territorial (paciente_id) VALUES (?)", (patient_id,)
+            ).rowcount
+    return {"pacientes": len(patients), "novos": added, "atualizados": len(patients) - added}
+
+
+def active_ubs_session(path, digest, now):
+    with connect(path) as connection:
+        return connection.execute(
+            "SELECT 1 FROM sessoes_ubs WHERE token_hash = ? AND expira_em > ?", (digest, now)
+        ).fetchone() is not None
+
+
+def create_ubs_session(path, digest, now, expires, previous):
+    with connect(path) as connection:
+        connection.execute("DELETE FROM sessoes_ubs WHERE expira_em <= ?", (now,))
+        if previous:
+            connection.execute("DELETE FROM sessoes_ubs WHERE token_hash = ?", (previous,))
+        connection.execute("INSERT INTO sessoes_ubs VALUES (?, ?)", (digest, expires))
+
+
+def delete_ubs_session(path, digest):
+    with connect(path) as connection:
+        connection.execute("DELETE FROM sessoes_ubs WHERE token_hash = ?", (digest,))

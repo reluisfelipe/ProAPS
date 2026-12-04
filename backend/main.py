@@ -7,15 +7,38 @@ from secrets import compare_digest
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import database, synthetic_csv
+from . import database, synthetic_csv, territorial_csv, ubs_auth
 from .settings import CSV_EXAMPLE, DATA_DIR, FRONTEND_DIR, demo_credentials
 
 
 READ_CREDENTIALS = object()
 MAX_CSV_BYTES = 16 * 1024
+MAX_TERRITORIAL_BYTES = 256 * 1024
+PUBLIC_SESSION_ROUTES = frozenset({"/api/login", "/api/logout", "/api/sessao"})
+
+
+async def read_csv(request, size, size_message):
+    media_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
+    if media_type != "text/csv":
+        raise HTTPException(415, "Envie um arquivo no formato CSV.")
+    payload = bytearray()
+    async for chunk in request.stream():
+        if len(payload) + len(chunk) > size:
+            raise HTTPException(413, size_message)
+        payload.extend(chunk)
+    return payload
+
+
+def import_territorial(path, payload):
+    if payload.removeprefix(b"\xef\xbb\xbf").startswith(synthetic_csv.MARKER[0].encode("utf-8")):
+        rows = synthetic_csv.parse(payload)
+        result = database.save_import(path, rows)
+        return {"pacientes": result["pacientes"], "doses": result["novas_doses"], "mapeamento": "regras"}
+    patients, method = territorial_csv.parse(payload, database.demo_seed()["pacientes"])
+    return dict(database.save_territorial_import(path, patients), mapeamento=method)
 
 
 def valid_credentials(authorization, expected):
@@ -43,15 +66,20 @@ def create_app(*, db_path=None, credentials=READ_CREDENTIALS):
 
     app = FastAPI(title="ProAPS · Demonstração", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 
+    ubs_auth.register_routes(app, path)
+
     @app.middleware("http")
     async def demo_access(request, call_next):
-        if credentials and not valid_credentials(request.headers.get("authorization", ""), credentials):
-            return JSONResponse(
-                {"detail": "Use as credenciais da demonstração."},
-                status_code=401,
-                headers={"WWW-Authenticate": 'Basic realm="ProAPS", charset="UTF-8"'},
-            )
-        response = await call_next(request)
+        route = request.url.path
+        protected = route.startswith("/api/") and route not in PUBLIC_SESSION_ROUTES
+        if protected and (route != "/api/health" or credentials):
+            basic = credentials and valid_credentials(request.headers.get("authorization", ""), credentials)
+            if not basic and not await run_in_threadpool(ubs_auth.authenticated, path, request):
+                response = JSONResponse({"detail": "Entre com as credenciais da UBS."}, status_code=401)
+            else:
+                response = await call_next(request)
+        else:
+            response = await call_next(request)
         response.headers["Cache-Control"] = "no-store"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
@@ -75,21 +103,32 @@ def create_app(*, db_path=None, credentials=READ_CREDENTIALS):
 
     @app.post("/api/importacoes/pec")
     async def import_csv(request: Request):
-        media_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
-        if media_type != "text/csv":
-            raise HTTPException(415, "Use o arquivo CSV sintético do ProAPS.")
-        payload = bytearray()
-        async for chunk in request.stream():
-            if len(payload) + len(chunk) > MAX_CSV_BYTES:
-                raise HTTPException(413, "O CSV sintético ultrapassa 16 KB.")
-            payload.extend(chunk)
+        payload = await read_csv(request, MAX_CSV_BYTES, "O CSV sintético ultrapassa 16 KB.")
         try:
             rows = synthetic_csv.parse(payload)
             return await run_in_threadpool(database.save_import, path, rows)
         except ValueError as error:
             raise HTTPException(422, str(error)) from error
 
+    @app.get("/api/importacoes/territorial/exemplo")
+    def territorial_example():
+        return Response(
+            territorial_csv.example(database.demo_seed()["pacientes"]),
+            media_type="text/csv",
+            headers={"Content-Disposition": 'attachment; filename="proaps-fila-sintetica.csv"'},
+        )
+
+    @app.post("/api/importacoes/territorial")
+    async def territorial_import(request: Request):
+        payload = await read_csv(request, MAX_TERRITORIAL_BYTES, "O CSV sintético ultrapassa 256 KB.")
+        try:
+            return await run_in_threadpool(import_territorial, path, payload)
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
+
     @app.get("/")
+    @app.get("/login")
+    @app.get("/inicio")
     @app.get("/painel")
     @app.get("/acs")
     @app.get("/chamada-paciente")

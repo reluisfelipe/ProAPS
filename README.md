@@ -2,9 +2,17 @@
 
 Protótipo de busca ativa em Atenção Primária à Saúde para apresentação. A UBS Jardim do Pequi é fictícia. Pacientes, históricos, pendências e horários são 100% sintéticos. O painel é de uso demonstrativo, sem uso clínico.
 
+## Portal da UBS Jardim do Pequi
+
+Acesse a [página inicial](http://127.0.0.1:8000/) e entre como `jardimdopequi` com a senha compartilhada pela equipe para a demonstração. O portal oferece **Importar planilha CSV** e **Fila Territorial**. Em um banco novo, a fila começa vazia. Após a importação, o painel abre com os pacientes gravados no SQLite. Reimporte o mesmo ID para atualizar as colunas preenchidas sem duplicar o paciente.
+
+O CSV territorial aceita UTF-8, vírgula ou ponto e vírgula, até 256 KB e 500 pacientes. Use uma linha por pessoa, com as colunas `ID sintético` e `Nome sintético`. Os IDs devem começar com `DEMO-`. As colunas opcionais incluem microárea, linha de cuidado, pendência, idade, distância à UBS e vínculo. Baixe o CSV de exemplo no portal para testar com os 15 casos da demonstração. Use apenas dados fictícios e mantenha vazios os campos de identificação pessoal e contato.
+
+Para reconhecer cabeçalhos fora dos formatos conhecidos, configure `AMD_API_KEY` e `AMD_MODEL` no ambiente do servidor. O AMD Token Lab recebe somente os nomes de colunas candidatas a mapeamento. O servidor valida e importa as linhas. Com os cabeçalhos do modelo, a importação funciona pelas regras locais, mesmo sem integração externa.
+
 ## O que a Etapa 0 entrega
 
-O painel abre com 15 casos e 14 horários fictícios. Clique em **Importar CSV de exemplo** para vincular as três pendências vacinais ao caso P05, Pedro. Abra o registro para ver as doses. A segunda importação não duplica registros. O CSV reproduz 13 nomes de coluna e metadados inspirados na Figura 11.8 do manual do PEC, usa um identificador explícito de teste e deixa campos pessoais em branco. A compatibilidade com exportações reais do PEC depende de validação posterior.
+A demonstração mantém 14 horários fictícios. Use **Importar CSV de exemplo** no cabeçalho do painel para vincular as três pendências vacinais ao caso P05, Pedro. O CSV reproduz nomes de coluna e metadados inspirados na Figura 11.8 do manual do PEC. Usa identificadores de teste e campos pessoais vazios. A segunda importação preserva uma cópia de cada dose. A compatibilidade com exportações reais do PEC depende de validação posterior.
 
 ## Frontend integrado à Etapa 0
 
@@ -26,7 +34,7 @@ Neste computador, com as dependências instaladas, execute na pasta do projeto:
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\iniciar-local.ps1
 ```
 
-Abra [a Fila Territorial](http://127.0.0.1:8000/painel). Para preparar outra máquina com Python 3.12+ e Node.js 24:
+Abra [o portal da UBS](http://127.0.0.1:8000/). Para preparar outra máquina com Python 3.12+ e Node.js 24:
 
 ```powershell
 python -m venv .venv
@@ -51,9 +59,9 @@ Os guias registram o planejamento. Para conferir o que já roda, use a descriç�
 
 ## Publicação e serviços
 
-A demonstração da Etapa 0 abre em [proaps.luisfelipe.me/painel](https://proaps.luisfelipe.me/painel). O endereço exige autenticação. O arquivo local `demo-access.txt` guarda os dados de acesso para a equipe.
+O portal está configurado para [proaps.luisfelipe.me](https://proaps.luisfelipe.me/). O login da UBS protege o acesso aos dados do painel. Os operadores podem configurar `PROAPS_UBS_USER` e `PROAPS_UBS_PASSWORD` no ambiente do servidor para substituir a conta sintética padrão.
 
-O `Dockerfile` empacota o painel e o servidor. Na VPS, defina `DEMO_USER` e `DEMO_PASSWORD` de pelo menos quatro caracteres para o acesso ao protótipo sintético. O contêiner usa `/state` para o SQLite, que pode ser preservado em um volume Docker. O Caddy usa o [Caddyfile](Caddyfile) na rede Docker do ProAPS e publica o serviço apenas em `127.0.0.1:18740` na VPS. A rota do Cloudflare Tunnel encaminha `proaps.luisfelipe.me` para esse serviço e oferece HTTPS no endereço público.
+O `Dockerfile` empacota o painel e o servidor. Na VPS, defina `DEMO_USER` e `DEMO_PASSWORD` de pelo menos quatro caracteres para manter o acesso HTTP Basic à API que a Etapa 0 já oferece. O contêiner usa `/state` para o SQLite, que pode ser preservado em um volume Docker. O Caddy usa o [Caddyfile](Caddyfile) na rede Docker do ProAPS e publica o serviço apenas em `127.0.0.1:18740` na VPS. A rota do Cloudflare Tunnel encaminha `proaps.luisfelipe.me` para esse serviço e oferece HTTPS no endereço público.
 
 Para conferir os serviços antes das próximas etapas, copie `.env.example` para `.env` e preencha apenas as credenciais necessárias no próprio computador. Execute `python scripts/checar_servicos.py` com as dependências de teste. O comando tenta obter um token WebRTC, gerar e transcrever uma frase de teste, receber um objeto do AMD Token Lab e abrir o script do Jitsi. O resultado informa os serviços pendentes e omite chaves, tokens, áudios e respostas. No ElevenLabs, o transporte WebRTC usa um token de conversa. URLs assinadas são para o transporte por WebSocket.
 
@@ -78,6 +86,9 @@ Use o [contrato de dados v1](docs/contrato-api-v1.md) como referência para a in
 | `GET /api/health` | Estado do servidor e modo sintético. |
 | `GET /api/pacientes` | `ubs` e `pacientes[]`. Cada caso traz `id`, `clinico`, `vinculo`, `vulnerabilidade` e `vacinas_importadas[]`. |
 | `GET /api/vagas` | `vagas[]`, com `id`, `dia` (AAAA-MM-DD), `hora` e `modalidade`. |
+| `POST /api/login`, `GET /api/sessao`, `POST /api/logout` | Abre, consulta e encerra a sessão da UBS. |
+| `GET /api/importacoes/territorial/exemplo` | Baixa o CSV sintético do portal. |
+| `POST /api/importacoes/territorial` | Recebe o CSV em `text/csv` e grava os pacientes na fila. Retorna o número de pacientes processados e o método de mapeamento. |
 | `GET /api/importacoes/pec/exemplo` | Arquivo da demonstração. |
 | `POST /api/importacoes/pec` | Recebe o arquivo em `text/csv` e devolve `linhas`, `pacientes` e `novas_doses`. |
 

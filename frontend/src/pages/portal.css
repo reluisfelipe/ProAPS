@@ -1,0 +1,77 @@
+.portal { min-height: 100svh; display: flex; flex-direction: column; }
+.portal-header {
+  display: flex; align-items: center; justify-content: space-between;
+  max-width: 1160px; min-height: 72px; margin: 0 auto; padding: 12px clamp(16px, 5vw, 40px);
+}
+.portal > header { background: var(--canvas); border-bottom: 1px solid var(--border); }
+.portal-login {
+  width: min(1020px, calc(100% - 32px));
+  margin: auto;
+  display: grid; grid-template-columns: 1.1fr 1fr;
+  border: 1px solid var(--border); border-radius: 16px; overflow: hidden;
+  box-shadow: 0 20px 45px rgb(15 23 42 / .08);
+}
+.portal-intro {
+  position: relative; isolation: isolate; overflow: hidden;
+  display: flex; flex-direction: column; align-items: flex-start; justify-content: center;
+  padding: clamp(26px, 5.5vw, 64px); background: #173b9c; color: white;
+}
+.portal-intro::before, .portal-intro::after {
+  content: ""; position: absolute; z-index: -1; pointer-events: none;
+  width: 360px; height: 360px; border-radius: 50%;
+}
+.portal-intro::before {
+  right: -108px; bottom: -163px; background: rgb(96 165 250 / .17);
+  box-shadow: 0 0 0 36px rgb(96 165 250 / .12), 0 0 0 72px rgb(96 165 250 / .07);
+}
+.portal-intro::after {
+  width: 110px; height: 110px; left: -44px; top: -44px; background: rgb(219 234 254 / .08);
+}
+.portal-unit-mark {
+  display: grid; place-items: center; width: 64px; height: 64px;
+  border-radius: 12px; border: 1px solid rgb(255 255 255 / .28); background: rgb(255 255 255 / .12);
+  margin-bottom: 26px;
+}
+.portal-intro h1 { font-size: clamp(2rem, 6vw, 3.55rem); line-height: 1.04; letter-spacing: -.05em; }
+.portal-intro p { color: #dbeafe; max-width: 28ch; margin-top: 18px; }
+.portal-auth { padding: clamp(24px, 5vw, 52px); background: var(--canvas); }
+.portal-auth h2 { margin-top: 14px; font-size: clamp(1.5rem, 3vw, 1.9rem); }
+.portal-auth > p, .portal-option > p, .portal-home-title p { margin-top: 6px; color: var(--muted); }
+.portal-auth form { display: grid; gap: 16px; margin-top: 23px; }
+.portal-password { display: grid; gap: 7px; }
+.portal-password > div { position: relative; }
+.portal-password input { padding-right: 46px; }
+.portal-password-toggle { position: absolute; inset: 2px 2px 2px auto; min-height: 0; padding: 0 10px; border-color: transparent; }
+.portal-submit { justify-content: space-between; width: 100%; min-height: 44px; }
+.portal-footer { text-align: center; padding: 20px 16px; color: var(--muted); font-size: .8125rem; }
+.portal > header + .portal-login { margin-block: 32px auto; }
+.portal-home { width: min(100%, 1160px); margin: 0 auto; flex: 1; padding: clamp(26px, 6vw, 60px) clamp(16px, 5vw, 40px); }
+.portal-home-title { display: flex; gap: 14px; align-items: center; margin-bottom: 24px; }
+.portal-home-title .tile-icon { width: 54px; height: 54px; }
+.portal-options { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+.portal-option { padding: clamp(18px, 3vw, 28px); }
+.portal-option > h2 { margin-top: 14px; }
+.portal-upload { display: grid; gap: 12px; margin-top: 20px; }
+.portal-upload > p { color: var(--muted); font-size: .8125rem; }
+.portal-upload input[type=file] { border-style: dashed; background: var(--subtle); padding: 12px; cursor: pointer; }
+.portal-upload input::file-selector-button {
+  border: 1px solid var(--border); border-radius: 6px; background: var(--canvas);
+  color: var(--ink); padding: 7px 10px; margin-right: 10px; font: inherit; cursor: pointer;
+}
+.portal-check { display: flex; align-items: flex-start; gap: 8px; }
+.portal-check input { margin-top: 4px; }
+.portal-upload-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; margin-top: 5px; }
+.portal-template { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; font-size: .8125rem; }
+.portal-queue { background: linear-gradient(150deg, var(--canvas), var(--blue-bg)); }
+.portal-queue > a { margin-top: 20px; }
+.portal-error { margin: 32px auto; width: min(100% - 32px, 600px); }
+
+@media (max-width: 680px) {
+  .portal > header + .portal-login { margin-block: 20px; }
+  .portal-login { grid-template-columns: 1fr; }
+  .portal-unit-mark { width: 44px; height: 44px; margin-bottom: 14px; }
+  .portal-unit-mark svg { width: 24px; height: 24px; }
+  .portal-unit-break { display: none; }
+  .portal-intro p { margin-top: 9px; max-width: none; }
+  .portal-options { grid-template-columns: 1fr; }
+}
