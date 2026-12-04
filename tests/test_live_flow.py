@@ -161,6 +161,26 @@ class LiveFlowTests(unittest.TestCase):
         self.assertIsNone(call["audio_url"])
         self.assertIsNone(call["vaga_id"])
 
+    def test_guest_only_receives_room_when_team_admits_and_old_heartbeat_cannot_reopen(self):
+        token = self.token().json()
+        self.assertEqual(self.close_call().status_code, 202)
+        code = token["chamada_id"]
+        route = f"/api/teleconsulta/{code}/sala"
+        invite = {"convite": code}
+        update = {"sessao": "1" * 32, "estado": "abrir"}
+        with TestClient(self.client.app) as guest:
+            self.assertEqual(guest.get("/teleconsulta/convidado").status_code, self.client.get("/").status_code)
+            self.assertEqual(guest.post("/api/teleconsulta/convite", json=invite).json(), {"estado": "aguardando"})
+            self.assertEqual(guest.put(route, json=update).status_code, 401)
+            self.assertEqual(self.client.put(route, json=update).status_code, 200)
+            self.assertEqual(guest.post("/api/teleconsulta/convite", json=invite).json(),
+                             {"estado": "aberta", "sala": f"proaps-demo-{code}"})
+            another = {"sessao": "2" * 32, "estado": "abrir"}
+            self.assertEqual(self.client.put(route, json=another).status_code, 409)
+            self.assertEqual(self.client.put(route, json=dict(update, estado="encerrar")).status_code, 200)
+            self.assertEqual(self.client.put(route, json=dict(update, estado="renovar")).status_code, 409)
+            self.assertEqual(guest.post("/api/teleconsulta/convite", json=invite).json(), {"estado": "encerrada"})
+
     def test_soap_signing_followup_and_reset(self):
         synthesize = "/api/consultas/P01/sintetizar"
         sample = {"audio": ("consulta.webm", b"\x1a\x45\xdf\xa3audio-ficticio", "audio/webm")}
@@ -171,12 +191,21 @@ class LiveFlowTests(unittest.TestCase):
         self.assertEqual(draft.status_code, 200, draft.text)
         draft = draft.json()["consulta"]
         self.assertEqual(draft["status"], "RASCUNHO")
+        saved_audio = self.client.get(draft["audio_consulta_url"])
+        self.assertEqual(saved_audio.headers["content-type"], "audio/webm")
+        self.assertEqual(saved_audio.content, sample["audio"][1])
+        self.assertEqual(self.client.post("/api/longitudinal/P01/preparar", json={}).status_code, 409)
+
         self.assertEqual(self.client.post("/api/longitudinal/P01/disparar", json={"marco": "D+2"}).status_code, 409)
         data = {"consulta_id": draft["id"], "soap": draft["soap"], "codigos_ciap2": ["T90"],
                 "profissional_nome": "Médico demo", "profissional_registro": "DEMO-01", "receita_vence_em": "2026-12-10"}
         signed = self.client.post("/api/consultas/P01/validar", json=data)
         self.assertEqual(signed.status_code, 200, signed.text)
         self.assertEqual(signed.json()["consulta"]["status"], "VALIDADO")
+        plan = self.client.get("/api/longitudinal/P01").json()["plano_pos_consulta"]
+        self.assertTrue(plan["orientacao_simples"])
+        self.assertEqual(self.client.get(plan["audio_url"]).content, b"ID3-ficticio")
+
         self.assertEqual(self.client.post("/api/consultas/P01/validar", json=data).json(), signed.json())
         self.assertEqual(self.client.post(synthesize, files=sample).status_code, 409)
         dispatched = self.client.post("/api/longitudinal/P01/disparar", json={"marco": "D+2"})

@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StringConstraints
 
-from . import consultation, contact, database, live_call, messenger, risk_engine, sus_csv, synthetic_csv, territorial_csv, ubs_auth
+from . import consultation, contact, database, live_call, messenger, risk_engine, sus_csv, synthetic_csv, teleconference, territorial_csv, ubs_auth
 from .providers import ProviderError, Providers
 from .settings import CSV_EXAMPLE, DATA_DIR, FRONTEND_DIR, demo_credentials, hosted_demo
 
@@ -25,7 +25,7 @@ from .settings import CSV_EXAMPLE, DATA_DIR, FRONTEND_DIR, demo_credentials, hos
 READ_CREDENTIALS = object()
 MAX_CSV_BYTES = 16 * 1024
 MAX_TERRITORIAL_BYTES = 256 * 1024
-PUBLIC_SESSION_ROUTES = frozenset({"/api/login", "/api/logout", "/api/sessao"})
+PUBLIC_SESSION_ROUTES = frozenset({"/api/login", "/api/logout", "/api/sessao", "/api/teleconsulta/convite"})
 
 
 async def read_csv(request, size, size_message):
@@ -295,6 +295,15 @@ def create_app(*, db_path=None, credentials=READ_CREDENTIALS, providers=None):
         mime, content = result
         return Response(content, media_type=mime)
 
+    @app.post("/api/teleconsulta/convite")
+    def consultation_invite(invite: teleconference.Invite):
+        return teleconference.guest_state(path, invite.convite)
+
+    @app.put("/api/teleconsulta/{call_id}/sala")
+    def set_consultation_room(call_id: teleconference.RoomCode, update: teleconference.HostState):
+        teleconference.set_host_state(path, call_id, update)
+        return {"status": "ok"}
+
     @app.get("/api/consultas/{paciente_id}/soap")
     def consultation_draft(paciente_id: str):
         return {"consulta": consultation.get(path, paciente_id)}
@@ -302,6 +311,7 @@ def create_app(*, db_path=None, credentials=READ_CREDENTIALS, providers=None):
     @app.post("/api/consultas/{paciente_id}/sintetizar")
     async def synthesize_consultation(paciente_id: str, request: Request):
         result = await consultation.synthesize(path, app.state.providers, paciente_id, request)
+        await publish_event({"event": "consulta_rascunho_pronto", "paciente_id": paciente_id, "consulta_id": result["id"]})
         return {"consulta": result}
 
     @app.post("/api/consultas/{paciente_id}/validar")
@@ -312,14 +322,21 @@ def create_app(*, db_path=None, credentials=READ_CREDENTIALS, providers=None):
                 await publish_event({
                     "event": "consulta_validada", "paciente_id": paciente_id, "consulta_id": result["id"],
                 })
+        return await prepare_patient_aftercare(paciente_id, result["id"])
+
+    async def prepare_patient_aftercare(paciente_id, consultation_id=None):
         async with aftercare_locks.setdefault(paciente_id, asyncio.Lock()):
             current = consultation.get(path, paciente_id)
-            if not current or current["id"] != result["id"]:
-                raise HTTPException(409, "O ensaio foi reiniciado após a assinatura.")
+            if not current or current["status"] != "VALIDADO" or (consultation_id and current["id"] != consultation_id):
+                raise HTTPException(409, "Assine o prontuário antes de preparar orientações.")
             outcome = await consultation.followup_plan(path, app.state.providers, paciente_id, current)
             if outcome["plano_pos_consulta"] and outcome["plano_pos_consulta"] != current["plano_pos_consulta"]:
-                await publish_event({"event": "plano_pos_consulta_pronto", "paciente_id": paciente_id, "consulta_id": result["id"]})
+                await publish_event({"event": "plano_pos_consulta_pronto", "paciente_id": paciente_id, "consulta_id": outcome["id"]})
         return {"consulta": outcome}
+
+    @app.post("/api/longitudinal/{paciente_id}/preparar")
+    async def retry_patient_aftercare(paciente_id: str):
+        return await prepare_patient_aftercare(paciente_id)
 
     @app.get("/api/longitudinal/{paciente_id}")
     def patient_followup(paciente_id: str):
@@ -433,6 +450,8 @@ def create_app(*, db_path=None, credentials=READ_CREDENTIALS, providers=None):
     @app.get("/acs")
     @app.get("/chamada-paciente")
     @app.get("/whatsapp-paciente")
+    @app.get("/sms-paciente")
+    @app.get("/teleconsulta/convidado")
     def panel():
         entry = FRONTEND_DIR / "index.html"
         if not entry.is_file():

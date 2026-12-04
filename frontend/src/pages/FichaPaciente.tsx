@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { CalendarClock, ClipboardList, FileText, LockKeyhole, MapPin, MessageCircle, Phone, ShieldCheck } from 'lucide-react'
+import { CalendarClock, ClipboardList, FileText, LockKeyhole, MapPin, MessageCircle, MessageSquareText, Phone, ShieldCheck } from 'lucide-react'
 import { Badge, Bond, Breadcrumb, Empty, FactorList, ImportedDoses, Loading, Notice, ReviewActions, Risk } from '../components'
 import { useDashboard } from '../data'
 import { areaLabel, dateLabel, flowLabels, scoredFactors, slotLabel } from '../model'
 import type { Patient } from '../model'
-import { closeCall, errorMessage, getAftercare, getAudit, getCall, getConsultation, markerTitles, scheduled, sendMarker, simulateCall, useWorkflowResource } from '../workflow'
+import { closeCall, errorMessage, getAftercare, getAudit, getCall, getConsultation, markerTitles, prepareAftercare, scheduled, sendMarker, simulateCall, useWorkflowResource } from '../workflow'
 import type { Call } from '../workflow'
 import ServerConsultation from './ServerConsultation'
 
@@ -54,7 +54,7 @@ function Contact({ patient, call, retry }: { patient: Patient; call?: Call | nul
       <button disabled={busy} onClick={() => void act(() => closeCall(patient.id, call.conversation_id!))}>Tentar analisar novamente</button>
     </div>}
     {call && status === 'FALLBACK_WHATSAPP' && <div className="action-stack">
-      <Link className="button primary" to={'/whatsapp-paciente?paciente=' + patient.id} target="_blank" rel="noopener"><MessageCircle size={16} /> Abrir mensageiro demo</Link>
+        <Link className="button" to={'/whatsapp-paciente?paciente=' + patient.id} target="_blank" rel="noopener"><MessageCircle size={16} /> Abrir mensageiro demo</Link>
       <button disabled={busy} onClick={() => void act(() => simulateCall(call, 'sem_resposta'))}>Simular sem resposta · Enviar ao ACS</button>
     </div>}
     {status === 'ENCAMINHADO_ACS' && <div className="action-stack">
@@ -99,9 +99,24 @@ function Followup({ patient, signed }: { patient: Patient; signed: boolean }) {
       setBusy(false)
     }
   }
+  async function retryPlan() {
+    setBusy(true)
+    setError('')
+    try {
+      await prepareAftercare(patient.id)
+      await resource.retry()
+    } catch (failure) {
+      setError(errorMessage(failure))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return <section className="surface inner-card">
     <div className="card-heading"><span className="tile-icon"><CalendarClock size={20} /></span><div><h2>Linha do tempo longitudinal</h2><p>Simule um disparo e responda no mensageiro.</p></div></div>
     {plan && <div className="inner-card"><h3>Orientação após a consulta</h3><p>{plan.orientacao_simples}</p><p>{plan.pergunta_teach_back}</p><RecordedAudio src={plan.audio_url} label="Orientação em áudio" /></div>}
+    {(!plan || !plan.audio_url) && <button type="button" disabled={busy}
+      onClick={() => void retryPlan()}>{plan ? 'Gerar áudio da orientação' : 'Preparar orientações ao paciente'}</button>}
     {error && <p role="alert">{error}</p>}
     <div className="steps">
       {regua.map(marker => <article className="step" key={marker.marco}>
@@ -113,7 +128,10 @@ function Followup({ patient, signed }: { patient: Patient; signed: boolean }) {
         <button disabled={busy || marker.status !== 'AGENDADO'} onClick={() => void send(marker.marco)}>Disparar {marker.marco} agora</button>
       </article>)}
     </div>
-    <Link className="button" to={'/whatsapp-paciente?paciente=' + patient.id} target="_blank" rel="noopener"><MessageCircle size={16} /> Abrir mensageiro demo</Link>
+    <div className="action-stack">
+      <Link className="button" to={'/whatsapp-paciente?paciente=' + patient.id} target="_blank" rel="noopener"><MessageCircle size={16} /> WhatsApp demo</Link>
+      <Link className="button" to={'/sms-paciente?paciente=' + patient.id} target="_blank" rel="noopener"><MessageSquareText size={16} /> SMS demo</Link>
+    </div>
   </section>
 }
 
@@ -180,7 +198,7 @@ function Case({ patient }: { patient: Patient }) {
         }}>{tabs.map(({ id, name, icon: Icon }) => <button key={id} type="button" role="tab" id={'tab-' + id} aria-controls={'panel-' + id} aria-selected={tab === id} tabIndex={tab === id ? 0 : -1} onClick={() => setTab(id)}><Icon size={17} /> {name}{id === 'regua' && !validated && <LockKeyhole size={13} aria-label="Aguardando assinatura" />}</button>)}</div>
         {tabs.map(({ id }) => <div key={id} role="tabpanel" id={'panel-' + id} aria-labelledby={'tab-' + id} hidden={id !== tab}>
           {id === tab && id === 'contato' && <Contact patient={patient} call={call} retry={callData.retry} />}
-          {id === tab && id === 'consulta' && <ServerConsultation patient={patient} call={call} resource={consultation} onSign={() => setTab('regua')} />}
+          {id === 'consulta' && <ServerConsultation patient={patient} call={call} resource={consultation} onSign={() => setTab('regua')} />}
           {id === tab && id === 'regua' && <Followup patient={patient} signed={validated} />}
           {id === tab && id === 'auditoria' && <Audit patient={patient} />}
         </div>)}
