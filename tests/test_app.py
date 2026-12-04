@@ -270,14 +270,38 @@ class DemoTests(unittest.TestCase):
         self.assertEqual(self.client.post("/api/acs/visitas/visita-inexistente/realizar").status_code, 404)
         self.assertEqual(self.client.get("/api/acs/visitas").json(), {"visitas": []})
 
-    def test_upgrading_the_previous_database_preserves_the_queue(self):
+    def test_upgrading_an_empty_database_from_before_the_portal_keeps_the_queue_empty(self):
         legacy = Path(self.temp_dir.name) / "legacy.sqlite3"
         with closing(sqlite3.connect(legacy)) as connection, connection:
             connection.execute("CREATE TABLE pacientes (id TEXT PRIMARY KEY, dados TEXT NOT NULL)")
         for _ in range(2):
             with TestClient(create_app(db_path=legacy, credentials=None)) as reopened:
                 self.assertEqual(self.login(reopened).status_code, 200)
-                self.assertEqual(len(reopened.get("/api/pacientes").json()["pacientes"]), 15)
+                self.assertEqual(reopened.get("/api/pacientes").json()["pacientes"], [])
+                self.assertEqual(len(reopened.get("/api/vagas").json()["vagas"]), 14)
+
+    def test_legacy_migration_excludes_catalog_cases_without_activity(self):
+        self.load_demo_queue()
+        self.assertEqual(self.client.post("/api/pacientes/P01/aprovar", json=APPROVAL).status_code, 200)
+        self.assertEqual(self.import_csv(self.csv).status_code, 200)
+        updated = self.territorial_import("id,nome,microárea\nDEMO-P06,Raimundo,09\nDEMO-NOVO,Caso Fictício,\n")
+        self.assertEqual(updated.status_code, 200, updated.text)
+        visit = self.client.post("/api/acs/visitas", json={
+            "encaminhamento_id": "visita-migrada", "paciente_id": "P03",
+            "motivo": "Ensaio de migração", "dia": "2026-12-08", "hora": "14:30",
+        })
+        self.assertEqual(visit.status_code, 200, visit.text)
+        with closing(sqlite3.connect(self.db)) as connection, connection:
+            connection.execute("DROP TABLE fila_territorial")
+
+        with TestClient(create_app(db_path=self.db, credentials=None)) as reopened:
+            self.assertEqual(self.login(reopened).status_code, 200)
+            patients = {patient["id"]: patient for patient in reopened.get("/api/pacientes").json()["pacientes"]}
+            self.assertEqual(set(patients), {"P01", "P03", "P05", "P06", "DEMO-NOVO"})
+            self.assertEqual(patients["P01"]["status_fluxo"], "APROVADO_DISPARO")
+            self.assertEqual(len(patients["P05"]["vacinas_importadas"]), 3)
+            self.assertEqual(patients["P06"]["microarea"], "09")
+            self.assertEqual(reopened.get("/api/acs/visitas").json()["visitas"], [visit.json()["visita"]])
 
     def test_accepts_utf8_bom_and_download_returns_packaged_example(self):
         sample = self.client.get("/api/importacoes/pec/exemplo")
@@ -418,7 +442,10 @@ class DemoTests(unittest.TestCase):
             self.assertEqual(self.login(hosted).status_code, 401)
             login = hosted.post("/api/login", json={"usuario": "equipe", "senha": "1234"})
             self.assertEqual(login.status_code, 200, login.text)
+            self.assertEqual(hosted.get("/api/pacientes").json()["pacientes"], [])
+            self.assertEqual(len(hosted.get("/api/vagas").json()["vagas"]), 14)
             example = hosted.get("/api/importacoes/territorial/exemplo").content
+            self.assertEqual(hosted.get("/api/pacientes").json()["pacientes"], [])
             headers = {"Content-Type": "text/csv"}
             with patch("backend.territorial_csv.infer_headers") as mapper:
                 upload = "/api/importacoes/territorial"

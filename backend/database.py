@@ -112,8 +112,23 @@ def initialize(path):
                 "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('pacientes', 'fila_territorial')"
             )
         }
-        existing_queue = tables == {"pacientes"}
-        connection.executescript(SCHEMA)
+        migrating_legacy_queue = tables == {"pacientes"}
+        connection.executescript("BEGIN IMMEDIATE;\n" + SCHEMA)
+        if migrating_legacy_queue:
+            examples = {patient["id"]: patient for patient in seed["pacientes"]}
+            connection.executemany(
+                "INSERT OR IGNORE INTO fila_territorial (paciente_id) VALUES (?)",
+                (
+                    (patient_id,) for patient_id, record in connection.execute("SELECT id, dados FROM pacientes")
+                    if json.loads(record) != examples.get(patient_id)
+                ),
+            )
+            connection.execute(
+                """INSERT OR IGNORE INTO fila_territorial (paciente_id)
+                   SELECT paciente_id FROM fluxo_paciente
+                   UNION SELECT paciente_id FROM consultas
+                   UNION SELECT paciente_id FROM audit_logs"""
+            )
         connection.executemany(
             "INSERT OR IGNORE INTO pacientes (id, dados) VALUES (?, ?)",
             [(patient["id"], json.dumps(patient, ensure_ascii=False)) for patient in seed["pacientes"]],
@@ -128,8 +143,6 @@ def initialize(path):
         connection.execute(
             "INSERT OR IGNORE INTO fila_territorial (paciente_id) SELECT DISTINCT paciente_id FROM visitas_acs"
         )
-        if existing_queue:
-            connection.execute("INSERT OR IGNORE INTO fila_territorial (paciente_id) SELECT id FROM pacientes")
     return {key: seed["ubs"][key] for key in ("nome", "municipio", "sintetico")}
 
 

@@ -4,7 +4,7 @@ Protótipo de busca ativa em Atenção Primária à Saúde para apresentação. 
 
 ## Portal da UBS Jardim do Pequi
 
-Acesse a [página inicial](http://127.0.0.1:8000/) e entre com as credenciais da demonstração. No uso local sem configuração, o usuário padrão é `jardimdopequi`. O portal oferece **Importar planilha CSV** e **Fila Territorial**. Em um banco novo, a fila começa vazia. A atualização de um banco existente preserva os pacientes e as visitas do ACS. Após a importação, o painel abre com os pacientes gravados no SQLite.
+Acesse a [página inicial](http://127.0.0.1:8000/) e entre com as credenciais da demonstração. No uso local sem configuração, o usuário padrão é `jardimdopequi`. O portal oferece **Importar planilha CSV** e **Fila Territorial**. Em um banco novo, a fila começa vazia. Na primeira atualização de um banco anterior ao portal, os casos do catálogo só entram na fila se tiverem dados alterados ou atividade registrada, como vacinação, visita ou contato. As filas já existentes são preservadas. Após a importação, o painel abre com os pacientes gravados no SQLite.
 
 O portal aceita arquivos CSV UTF-8, separados por vírgula ou ponto e vírgula, com até 256 KB e 500 pacientes. Use uma linha por pessoa. Os dois formatos disponíveis são:
 
@@ -73,6 +73,8 @@ Os guias registram o planejamento. Para conferir o que já roda, use a descriç�
 Na hospedagem, o login da UBS usa `DEMO_USER` e `DEMO_PASSWORD`. Para configurar uma conta própria do portal, defina `PROAPS_UBS_USER` e `PROAPS_UBS_PASSWORD` juntos. O navegador recebe uma sessão da UBS. O mapeamento de CSV hospedado usa cabeçalhos reconhecidos localmente. A consulta opcional ao AMD Token Lab fica disponível no ambiente local, depois da validação estrutural do arquivo sintético.
 
 O `Dockerfile` empacota o painel e o servidor. Na VPS, defina `DEMO_USER` e `DEMO_PASSWORD` de pelo menos quatro caracteres para manter o acesso HTTP Basic à API que a Etapa 0 já oferece. O contêiner usa `/state` para o SQLite, que pode ser preservado em um volume Docker. O Caddy usa o [Caddyfile](Caddyfile) na rede Docker do ProAPS e publica o serviço apenas em `127.0.0.1:18740` na VPS. A rota do Cloudflare Tunnel encaminha `proaps.luisfelipe.me` para esse serviço e oferece HTTPS no endereço público.
+
+Se a instalação já exibiu a fila de exemplo e a equipe precisa ensaiar a primeira importação, recrie o contêiner com o mesmo volume `/state` e defina `PROAPS_DB_PATH` para um arquivo ainda inexistente, por exemplo `/state/proaps-fila-inicial.db`. Mantenha o banco anterior no volume. Após entrar novamente, confirme **0 pacientes** e **14 vagas** antes do CSV. Para retomar a fila anterior, use novamente o caminho do banco antigo. A opção **Reiniciar demo** usa o mesmo banco e conserva a fila registrada.
 
 O contêiner valida `Origin` de `/ws/demo` pelo endereço externo da demonstração em `PROAPS_PUBLIC_ORIGIN`. Para hospedar em outro endereço, configure sua origem HTTPS sem barra final. O servidor atual distribui eventos em um único processo Uvicorn, como no Dockerfile.
 
