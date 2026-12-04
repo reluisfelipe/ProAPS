@@ -21,7 +21,9 @@ HEADERS = [
     "Receita contínua vencida", "Dias sem retirada na farmácia", "Passagens UPA (90d)", "Internações hospitalares (12m)",
 ]
 ROUTE = "/api/importacoes/territorial"
+ACS_ROUTE = "/api/acs/rota"
 CONTENT_TYPE = {"Content-Type": "text/csv"}
+ENSAIO = Path(__file__).resolve().parents[1] / "data" / "extracao_sus_100_ubs_jardim_do_pequi_ensaio.csv"
 
 
 def record(identifier, name, **fields):
@@ -54,8 +56,7 @@ class SusImportTests(unittest.TestCase):
         return self.client.get("/api/pacientes").json()["pacientes"]
 
     def test_ensaio_sus_fixture_contains_the_three_demo_cases(self):
-        fixture = Path(__file__).resolve().parents[1] / "data" / "extracao_sus_100_ubs_jardim_do_pequi_ensaio.csv"
-        response = self.client.post(ROUTE, content=fixture.read_bytes(), headers=CONTENT_TYPE)
+        response = self.client.post(ROUTE, content=ENSAIO.read_bytes(), headers=CONTENT_TYPE)
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(response.json()["novos"], 100)
         patients = {patient["id"]: patient for patient in self.patients()}
@@ -74,6 +75,34 @@ class SusImportTests(unittest.TestCase):
         self.assertIsNone(luzia["clinico"]["pa_ultima"])
         self.assertIsNone(luzia["vinculo"]["ultimo_lead_time_dias"])
         self.assertIsNone(luzia["vulnerabilidade"]["dificuldade_locomocao"])
+
+    def test_acs_route_exposes_only_the_street_of_referred_patients(self):
+        with TestClient(self.client.app) as anonymous:
+            self.assertEqual(anonymous.get(ACS_ROUTE).status_code, 401)
+        self.assertEqual(self.client.get(ACS_ROUTE).json(), {"visitas": [], "logradouros": {}})
+        response = self.client.post(ROUTE, content=ENSAIO.read_bytes(), headers=CONTENT_TYPE)
+        self.assertEqual(response.status_code, 200, response.text)
+        patients = self.patients()
+        self.assertEqual(len(patients), 100)
+        self.assertEqual(self.client.get(ACS_ROUTE).json()["logradouros"], {})
+
+        for patient in patients:
+            response = self.client.post(f"/api/pacientes/{patient['id']}/governanca", json={
+                "acao": "enviar_acs", "justificativa": "Encaminhamento simulado",
+                "profissional_nome": "Profissional fictício",
+            })
+            self.assertEqual(response.status_code, 200, response.text)
+        response = self.client.get(ACS_ROUTE)
+        self.assertEqual(response.status_code, 200, response.text)
+        streets = response.json()["logradouros"]
+        self.assertEqual(set(streets), {patient["id"] for patient in patients})
+        self.assertEqual(streets["P01"], "Avenida Comercial do Pequi")
+        self.assertEqual(streets["P03"], "Rua das Lobeiras")
+        self.assertIn("Rua C-14", streets.values())
+        self.assertEqual(len({(patient["microarea"], streets[patient["id"]]) for patient in patients}), 20)
+        self.assertNotIn("Qd.", response.text)
+        self.assertNotIn("Lt.", response.text)
+        self.assertNotIn("Comercial do Pequi", self.client.get("/api/pacientes").text)
 
     def test_adscribed_address_requires_the_synthetic_marker(self):
         label = "Endereço adscrito simulado"
@@ -162,6 +191,7 @@ class SusImportTests(unittest.TestCase):
                  "dia": "2026-12-07", "hora": "10:30"}
         scheduled = self.client.post("/api/acs/visitas", json=visit)
         self.assertEqual(scheduled.status_code, 200, scheduled.text)
+        self.assertEqual(self.client.get(ACS_ROUTE).json(), {"visitas": [scheduled.json()["visita"]], "logradouros": {}})
 
         patient["Microárea"] = "05"
         patient["Meses desde último CCU"] = ""

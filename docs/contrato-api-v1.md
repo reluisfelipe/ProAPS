@@ -26,6 +26,7 @@ Referência comum para o servidor, o painel e o celular durante o hackathon. O a
 | `GET /api/vagas` | `{vagas[]}`. A agenda inclui `ocupada` e `paciente_id`, que é nulo para um horário disponível. `chamada_editavel_id` identifica as reservas que a equipe pode alterar. |
 | `POST /api/vagas/{vaga_id}/alterar` | `{chamada_id, acao, nova_vaga_id?}`. Use `acao=remarcar` com uma vaga livre da mesma modalidade ou `acao=cancelar`. Retorna `{paciente_id, chamada_id, status_fluxo, vaga_id}` e publica `agenda_atualizada`. A vaga anterior é liberada na mesma transação. Uma reserva alterada ou consulta já iniciada retorna `409`. |
 | `GET /api/acs/visitas` | `{visitas[]}` com as visitas persistidas. |
+| `GET /api/acs/rota` | `{visitas[], logradouros}`. O mapa associa o ID de cada paciente com encaminhamento ou visita ao logradouro do endereço sintético importado. Número, quadra, lote e complemento ficam fora da rota. IDs sem logradouro reconhecido são omitidos do mapa. |
 | `POST /api/acs/visitas` | Recebe `{encaminhamento_id, paciente_id, motivo, dia, hora}` e retorna `{visita}`. |
 | `POST /api/acs/visitas/{visit_id}/realizar` | Marca a visita como realizada e retorna `{visita}`. |
 | `GET /api/indicadores` | Contadores sintéticos de aprovações, alcance, engajamento, vagas disponíveis, reservas e retornos D+2. |

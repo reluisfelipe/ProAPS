@@ -1,5 +1,6 @@
 import hashlib
 import json
+import re
 import sqlite3
 from contextlib import closing, contextmanager
 
@@ -186,6 +187,10 @@ def list_patients(path):
         return load_patients(connection)
 
 
+ACS_REFERRAL = """(f.status_fluxo = 'ENCAMINHADO_ACS'
+                   OR (f.status_fluxo = 'URGENCIA_SAMU_UPA' AND json_extract(c.dados, '$.canal') = 'mensageiro'))"""
+
+
 def load_patients(connection):
     patients = {
         patient_id: dict(
@@ -212,20 +217,18 @@ def load_patients(connection):
         if vaccine not in overdue_vaccines:
             overdue_vaccines.append(vaccine)
     for patient_id, call_id, status, summary, review in connection.execute(
-        """SELECT f.paciente_id, f.chamada_id, f.status_fluxo, c.dados,
+        f"""SELECT f.paciente_id, f.chamada_id, f.status_fluxo, c.dados,
                   (SELECT detalhes_json FROM audit_logs
                    WHERE paciente_id = f.paciente_id AND acao = 'ENCAMINHAMENTO_ACS' ORDER BY id DESC LIMIT 1)
            FROM fluxo_paciente f LEFT JOIN chamadas_live c ON c.id = f.chamada_id
-           WHERE f.status_fluxo IN ('ENCAMINHADO_ACS', 'URGENCIA_SAMU_UPA')"""
+           WHERE {ACS_REFERRAL}"""
     ):
         if patient_id not in patients:
             continue
-        call = json.loads(summary or "{}")
         if status == "URGENCIA_SAMU_UPA":
-            if call.get("canal") != "mensageiro":
-                continue
             reason = URGENT_ACS_REASON
         else:
+            call = json.loads(summary or "{}")
             reason = (call.get("motivo_roteamento")
                       or json.loads(review or "{}").get("justificativa")
                       or ("Sem resposta na ligação e no mensageiro." if call_id else "Encaminhado pela equipe."))
@@ -313,9 +316,49 @@ def indicators(path):
 
 def list_acs_visits(path):
     with connect(path) as connection:
-        connection.row_factory = sqlite3.Row
-        rows = connection.execute("SELECT * FROM visitas_acs ORDER BY dia, hora, id")
-        return [dict(row) for row in rows]
+        return load_acs_visits(connection)
+
+
+def load_acs_visits(connection):
+    cursor = connection.cursor()
+    cursor.row_factory = sqlite3.Row
+    return [dict(row) for row in cursor.execute("SELECT * FROM visitas_acs ORDER BY dia, hora, id")]
+
+
+STREET_TYPES = {
+    "r": "Rua", "av": "Avenida", "al": "Alameda", "tv": "Travessa", "trav": "Travessa",
+    **{canonical(name): name for name in (
+        "Rua", "Avenida", "Alameda", "Travessa", "Viela", "Beco", "Estrada", "Chácara",
+        "Praça", "Rodovia", "Largo", "Caminho", "Ladeira", "Passagem", "Servidão", "Via",
+    )},
+}
+STREET_END = re.compile(
+    r"[,;]|\s+[-–—]\s+|\s+(?:(?:qd\.?|quadra|lt\.?|lote|n[º°.]|n[uú]mero)\s*(?=\d)|s/n\b)",
+    flags=re.IGNORECASE,
+)
+
+
+def acs_street(address):
+    first_part = STREET_END.split(address.strip(), maxsplit=1)[0]
+    kind, _, name = " ".join(first_part.split()).partition(" ")
+    prefix = STREET_TYPES.get(canonical(kind))
+    name = re.sub(r"\s+\d+[A-Za-z]?$", "", name)
+    return f"{prefix} {name}" if prefix and name else None
+
+
+def list_acs_route(path):
+    with connect(path) as connection:
+        connection.execute("BEGIN")
+        rows = connection.execute(
+            f"""SELECT e.paciente_id, e.endereco FROM enderecos_ensaio e
+               WHERE EXISTS (SELECT 1 FROM visitas_acs v WHERE v.paciente_id = e.paciente_id)
+                  OR EXISTS (
+                      SELECT 1 FROM fluxo_paciente f LEFT JOIN chamadas_live c ON c.id = f.chamada_id
+                      WHERE f.paciente_id = e.paciente_id AND {ACS_REFERRAL}
+                  )"""
+        )
+        streets = {patient_id: street for patient_id, address in rows if (street := acs_street(address))}
+        return {"visitas": load_acs_visits(connection), "logradouros": streets}
 
 
 def schedule_acs_visit(path, visit_id, patient_id, reason, day, time):

@@ -164,6 +164,10 @@ def create_app(*, db_path=None, credentials=READ_CREDENTIALS, providers=None):
     def acs_visits():
         return {"visitas": database.list_acs_visits(path)}
 
+    @app.get("/api/acs/rota")
+    def acs_route():
+        return database.list_acs_route(path)
+
     @app.post("/api/acs/visitas")
     async def schedule_visit(schedule: AcsSchedule):
         try:
