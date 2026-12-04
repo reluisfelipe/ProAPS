@@ -200,7 +200,6 @@
   .app-shell td { height: 72px; padding-block: 14px; }
   .app-shell :is(th, td):first-child { padding-left: var(--card-padding); }
   .app-shell :is(th, td):last-child { padding-right: var(--card-padding); }
-  .app-shell .queue-table :is(th, td) { overflow-wrap: anywhere; }
   .app-shell .table-foot { padding: var(--space-3) var(--card-padding); }
   .app-shell .badge { border-radius: var(--radius-compact); }
 

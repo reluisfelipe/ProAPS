@@ -43,7 +43,7 @@ export default function PainelFila() {
     <section className="surface queue" aria-labelledby="queue-title">
       <div className="section-head"><div><h2 id="queue-title">Pacientes <span className="demo-text">sintéticos</span></h2><p>{hasScore ? 'Ordenados pela prioridade registrada para a equipe.' : 'Os escores aparecem quando a API fornece a estratificação.'}</p></div><Badge tone="blue"><ListFilter size={14} /> {filtered.length} de {patients.length} pacientes</Badge></div>
       <div className="filters">
-        <SearchField className="search" label="Buscar paciente" placeholder="Nome ou ID sintético" value={search} onChange={setSearch} />
+        <SearchField className="search" label="Buscar paciente" placeholder="Nome ou ID" value={search} onChange={setSearch} />
         <label>Microárea<select value={area} onChange={e => setArea(e.target.value)}><option value="">Todas</option>{areas.map(a => <option key={a} value={a}>{a}</option>)}</select></label>
         <label>Linha de cuidado<select value={line} onChange={e => setLine(e.target.value)}><option value="">Todas</option>{lines.map(option => <option key={option}>{option}</option>)}</select></label>
         <label>Vínculo<select value={bond} onChange={e => setBond(e.target.value)}><option value="">Todos</option>{bounds.map(option => <option key={option}>{option}</option>)}</select></label>
@@ -58,15 +58,27 @@ export default function PainelFila() {
               const expanded = open === p.id
               const stratification = p.stratification
               return <Fragment key={p.id}>
-                <tr className={expanded ? 'selected-row' : ''}>
-                  <td><div className="patient-cell"><button className="row-toggle" aria-expanded={expanded} aria-controls={expanded ? 'factors-' + p.id : undefined} onClick={() => setOpen(expanded ? '' : p.id)}>
-                    <ChevronDown size={16} aria-hidden="true" className={expanded ? 'chevron-open' : ''} />
-                    <span><strong>{p.name}</strong><small>{p.age !== null && p.age + " anos · "}{p.id}</small></span>
-                  </button><small className="location"><MapPin size={13} /> {areaLabel(p.area)}{p.distance !== null && " · " + p.distance + " km"}</small></div></td>
+                <tr className={expanded ? 'queue-entry selected-row' : 'queue-entry'}>
+                  <td>
+                    <button className="row-toggle" aria-expanded={expanded} aria-controls={expanded ? 'factors-' + p.id : undefined} onClick={() => setOpen(expanded ? '' : p.id)}>
+                      <ChevronDown size={16} aria-hidden="true" className={expanded ? 'chevron-open' : ''} />
+                      <span>
+                        <strong>{p.name}</strong>
+                        <small>{p.age !== null && <>{p.age}&nbsp;anos · </>}<span className="patient-id">{p.id}</span></small>
+                      </span>
+                    </button>
+                    <small className="location">
+                      <MapPin size={13} aria-hidden="true" />
+                      <span>{areaLabel(p.area)}{p.distance !== null && <> · {p.distance}&nbsp;km</>}</span>
+                    </small>
+                  </td>
                   <td data-label="Linha e pendência"><strong>{p.line}</strong><small>{p.gap}</small></td>
                   <td data-label="Risco clínico"><Risk patient={p} /></td>
                   <td data-label="Vínculo"><Bond patient={p} /></td>
-                  <td data-label="Ação"><ActionLink className="open-button" to={'/paciente/' + p.id}>Abrir ficha <ArrowRight size={15} /></ActionLink>{p.status !== 'ESTRATIFICADO' && <small className="row-status">{flowLabels[p.status]}</small>}</td>
+                  <td className="queue-actions">
+                    <ActionLink className="open-button" to={'/paciente/' + p.id}>Abrir ficha <ArrowRight size={15} aria-hidden="true" /></ActionLink>
+                    {p.status !== 'ESTRATIFICADO' && <small>{flowLabels[p.status]}</small>}
+                  </td>
                 </tr>
                 {expanded && <tr className="expanded-row" id={'factors-' + p.id}><td colSpan={5}>
                   <div className="expand-content">
