@@ -6,6 +6,7 @@ import unittest
 import httpx
 from fastapi.testclient import TestClient
 
+from backend import database
 from backend.main import create_app
 from backend.providers import AMD_URL, ProviderError, Providers
 from test_live_flow import FakeProviders
@@ -259,7 +260,7 @@ class MessengerTests(unittest.TestCase):
                 self.assertIn({"autor": "paciente", "texto": "Estou bem."}, payload["historico"])
                 answer = {
                     "acao": "horario_trabalho", "trecho": "O plantão só termina à noite",
-                    "resposta": "Entendi que o plantão dificulta encontrar um horário.",
+                    "resposta": "Esta frase vem apenas do provedor.",
                 }
             return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(answer)}}]})
 
@@ -287,14 +288,30 @@ class MessengerTests(unittest.TestCase):
         self.assertEqual(len(calls), 2)
         self.assertEqual(offered["etapa"], "agendamento")
         self.assertEqual(offered["mensagens"][-2], {
-            "autor": "ubs", "texto": "Entendi que o plantão dificulta encontrar um horário.", "origem": "ia",
+            "autor": "ubs", "texto": "Entendi que o trabalho dificultou o acompanhamento.", "origem": "ia",
         })
+        self.assertNotIn("Esta frase vem apenas do provedor.", [item["texto"] for item in offered["mensagens"]])
         confirmed = self.answer(patient, offered, "mensagem", text="Pode marcar dia 4 às 18h.")
         self.assertEqual(confirmed["vaga_id"], "V01")
         self.assertEqual(len(calls), 2)
         logs = self.client.get(f"/api/pacientes/{patient}/auditoria").json()["audit_logs"]
         ai_logs = [log["detalhes"] for log in logs if log["acao"] == "MENSAGEM_CLASSIFICADA"]
         self.assertEqual([log["resposta_gerada"] for log in ai_logs], [True, True])
+
+    def test_ignores_provider_prose_and_keeps_the_barrier_clarification(self):
+        async def complete(prompt, payload):
+            return {"acao": "incompleta", "trecho": payload["mensagem"], "resposta": "Você gosta de conversar?"}
+
+        self.providers.complete = complete
+        patient = "P01"
+        consent = self.answer(patient, self.start(patient), "aceitar")
+        barrier = self.answer(patient, consent, "sem_sinal_alarme")
+        clarified = self.answer(patient, barrier, "mensagem", text="Ainda estou tentando explicar.")
+        self.assertEqual(clarified["etapa"], "barreira")
+        self.assertEqual(clarified["mensagens"][-1], {
+            "autor": "ubs", "texto": "Você pode esclarecer? O que dificultou continuar o acompanhamento ou retirar a medicação?",
+        })
+        self.assertFalse(any(message.get("origem") == "ia" for message in clarified["mensagens"]))
 
     def test_keeps_the_conversation_open_for_reported_work_and_lack_of_time(self):
         async def unavailable(*_):
@@ -318,6 +335,14 @@ class MessengerTests(unittest.TestCase):
         self.assertEqual(offered["etapa"], "agendamento")
         history = self.client.get("/api/pacientes/P02/auditoria").json()["audit_logs"]
         self.assertEqual(history[-1]["detalhes"]["acao_simulada"], "falta_tempo")
+        with database.connect(self.path) as connection:
+            (raw,) = connection.execute("SELECT dados FROM conversas_mensageiro WHERE chamada_id = ?",
+                                        (offered["chamada_id"],)).fetchone()
+        self.assertIsNone(json.loads(raw)["barreira"])
+        finished = self.answer("P02", offered, "confirmar_vaga", offered["vagas"][0]["id"])
+        self.assertIsNotNone(finished["vaga_id"])
+        call = self.client.get("/api/pacientes/P02/chamada").json()["chamada"]
+        self.assertEqual(call["barreira_principal"], "falta_tempo")
 
     def test_calm_response_with_explicit_alarm_still_blocks_booking(self):
         patient = "P02"
