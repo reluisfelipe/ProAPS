@@ -2,7 +2,7 @@ import asyncio
 import base64
 import binascii
 import os
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from datetime import date
 from pathlib import Path
 from secrets import compare_digest
@@ -86,7 +86,14 @@ def create_app(*, db_path=None, credentials=READ_CREDENTIALS, providers=None):
         app.state.ubs = database.initialize(path)
         async with httpx.AsyncClient(follow_redirects=False) as client:
             app.state.providers = providers if providers is not None else Providers(client)
-            yield
+            pending = await run_in_threadpool(live_call.pending_processing, path)
+            recovery = asyncio.create_task(resume_calls(pending))
+            try:
+                yield
+            finally:
+                recovery.cancel()
+                with suppress(asyncio.CancelledError):
+                    await recovery
 
     app = FastAPI(title="ProAPS · Demonstração", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     demo_sockets: set[WebSocket] = set()
@@ -255,6 +262,10 @@ def create_app(*, db_path=None, credentials=READ_CREDENTIALS, providers=None):
         result = await live_call.process(path, app.state.providers, request, call_id)
         if result:
             await publish_event({"event": "call_summary_ready", **result})
+
+    async def resume_calls(pending):
+        for call_id, request in pending:
+            await finish_call(request, call_id)
 
     @app.post("/api/chamadas/{chamada_id}/reabrir")
     async def reopen_call(chamada_id: str, request: live_call.CloseRequest):

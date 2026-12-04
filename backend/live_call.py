@@ -129,11 +129,32 @@ def reopen_session(path, call_id, request):
         return {"paciente_id": request.paciente_id, "chamada_id": call_id, "status_fluxo": contact.APPROVED}
 
 
+def pending_processing(path):
+    with database.connect(path) as connection:
+        rows = connection.execute(
+            """SELECT f.chamada_id, f.paciente_id, c.conversation_id
+               FROM fluxo_paciente AS f JOIN chamadas_live AS c ON c.id = f.chamada_id
+               WHERE f.status_fluxo = ?""",
+            (PROCESSING,),
+        ).fetchall()
+    return [(call_id, CloseRequest(paciente_id=patient_id, conversation_id=conversation_id))
+            for call_id, patient_id, conversation_id in rows]
+
+
 def processing_context(path, patient_id, call_id):
     with database.connect(path) as connection:
-        (data,) = connection.execute("SELECT dados FROM pacientes WHERE id = ?", (patient_id,)).fetchone()
-        row = connection.execute("SELECT dados FROM chamadas_live WHERE id = ?", (call_id,)).fetchone()
-    return json.loads(data), json.loads(row[0] or "{}").get("vagas_ofertadas", []) if row else []
+        row = connection.execute(
+            """SELECT p.dados, c.dados
+               FROM fluxo_paciente AS f
+               JOIN pacientes AS p ON p.id = f.paciente_id
+               JOIN chamadas_live AS c ON c.id = f.chamada_id
+               WHERE f.paciente_id = ? AND f.chamada_id = ? AND f.status_fluxo = ?""",
+            (patient_id, call_id, PROCESSING),
+        ).fetchone()
+    if row is None:
+        return None
+    patient_data, call_data = row
+    return json.loads(patient_data), json.loads(call_data or "{}").get("vagas_ofertadas", [])
 
 
 def finish_processing(path, patient_id, call_id, status, summary=None, requested_slot=None, modality=None, audio=None):
@@ -203,7 +224,10 @@ def extract_turns(result):
 
 
 async def process(path, providers, request, call_id):
-    patient, slots = processing_context(path, request.paciente_id, call_id)
+    context = processing_context(path, request.paciente_id, call_id)
+    if context is None:
+        return None
+    patient, slots = context
     try:
         result = await providers.conversation(request.conversation_id)
         turns = extract_turns(result)

@@ -1,7 +1,9 @@
 import tempfile
 import unittest
+from contextlib import ExitStack
 from datetime import date
 from pathlib import Path
+from time import monotonic, sleep
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
@@ -49,9 +51,11 @@ class FakeProviders:
 class LiveFlowTests(unittest.TestCase):
     def setUp(self):
         work = self.enterContext(tempfile.TemporaryDirectory())
+        self.db_path = Path(work) / "demo.db"
         self.providers = FakeProviders()
-        self.client = self.enterContext(TestClient(create_app(
-            db_path=Path(work) / "demo.db", credentials=None, providers=self.providers,
+        self.server = self.enterContext(ExitStack())
+        self.client = self.server.enter_context(TestClient(create_app(
+            db_path=self.db_path, credentials=None, providers=self.providers,
         )))
         response = self.client.post("/api/login", json={"usuario": "jardimdopequi", "senha": "pequi123"})
         self.assertEqual(response.status_code, 200)
@@ -88,6 +92,27 @@ class LiveFlowTests(unittest.TestCase):
         self.assertEqual(self.call()["vaga_id"], "V01")
         self.assertEqual(self.close_call().status_code, 200)
         self.assertEqual(sum(vaga.get("ocupada", False) for vaga in self.client.get("/api/vagas").json()["vagas"]), 1)
+
+    def test_resumes_interrupted_processing_on_restart(self):
+        self.assertEqual(self.token().status_code, 200)
+        with patch("backend.live_call.process", return_value=None):
+            self.assertEqual(self.close_call().status_code, 202)
+        self.assertEqual(self.call()["status_fluxo"], "POS_CONTATO_ANALISE")
+        cookies = self.client.cookies
+        self.server.close()
+
+        with TestClient(create_app(db_path=self.db_path, credentials=None, providers=self.providers), cookies=cookies) as client:
+            self.client = client
+            deadline = monotonic() + 5
+            call = self.call()
+            while call["status_fluxo"] == "POS_CONTATO_ANALISE" and monotonic() < deadline:
+                sleep(0.02)
+                call = self.call()
+            self.assertEqual(call["status_fluxo"], "AGENDADO_TELECONSULTA")
+            self.assertEqual(call["vaga_id"], "V01")
+            self.assertEqual(self.close_call().status_code, 200)
+            occupied = [slot["id"] for slot in client.get("/api/vagas").json()["vagas"] if slot["ocupada"]]
+            self.assertEqual(occupied, ["V01"])
 
     def test_alarm_in_patient_speech_blocks_booking_even_if_model_misses_it(self):
         original = self.providers.conversation

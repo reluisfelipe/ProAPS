@@ -130,9 +130,6 @@ def initialize(path):
         )
         if existing_queue:
             connection.execute("INSERT OR IGNORE INTO fila_territorial (paciente_id) SELECT id FROM pacientes")
-        connection.execute(
-            "UPDATE fluxo_paciente SET status_fluxo = 'FALHA_PROCESSAMENTO' WHERE status_fluxo = 'POS_CONTATO_ANALISE'"
-        )
     return {key: seed["ubs"][key] for key in ("nome", "municipio", "sintetico")}
 
 
