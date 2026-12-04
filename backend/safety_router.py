@@ -56,6 +56,8 @@ def consent(turns):
         reply = without_opening_interjection(text)
         if REFUSAL.search(reply) or (asks_permission and re.match(r"^(?:nao|agora nao|prefiro nao)\b", reply)):
             return False, True
+        if "?" in text:
+            continue
         if (
             identity_confirmed and PATIENT_PERMISSION.search(text)
             and re.search(r"\b(acompanhamento|saude|demonstracao)\b", text) and not re.search(r"\bnao\b", text)

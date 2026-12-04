@@ -447,6 +447,12 @@ class LiveFlowTests(unittest.TestCase):
         self.assertFalse(call["opt_in_lgpd"])
         self.assertIsNone(call["vaga_id"])
 
+    def test_echoing_a_permission_question_does_not_grant_authorization(self):
+        self.use_structured_voice("Posso marcar presencial, para o dia cinco às oito e trinta?",
+                                  authorization="Pode?")
+        self.assertFalse(self.call()["opt_in_lgpd"])
+        self.assertIsNone(self.call()["vaga_id"])
+
     def test_structured_voice_does_not_book_when_provider_and_agenda_disagree(self):
         self.use_structured_voice("Posso marcar presencial, para o dia cinco às oito e trinta?", reported_vaga="14:00")
         self.assertTrue(self.call()["opt_in_lgpd"])
