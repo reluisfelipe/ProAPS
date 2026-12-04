@@ -1,6 +1,6 @@
 .portal { min-height: 100svh; display: flex; flex-direction: column; }
 .portal-header {
-  display: flex; align-items: center; justify-content: space-between;
+  display: flex; align-items: center;
   max-width: 1160px; min-height: 72px; margin: 0 auto; padding: 12px clamp(16px, 5vw, 40px);
 }
 .portal > header { background: var(--canvas); border-bottom: 1px solid var(--border); }
@@ -45,7 +45,7 @@
 .portal-submit { justify-content: space-between; width: 100%; min-height: 44px; }
 .portal-footer { text-align: center; padding: 20px 16px; color: var(--muted); font-size: .8125rem; }
 .portal > header + .portal-login { margin-block: 32px auto; }
-.portal-home { width: min(100%, 1160px); margin: 0 auto; flex: 1; padding: clamp(26px, 6vw, 60px) clamp(16px, 5vw, 40px); }
+.portal-home { max-width: 1160px; }
 .portal-home-title { display: flex; gap: 14px; align-items: center; margin-bottom: 24px; }
 .portal-home-title .tile-icon { width: 54px; height: 54px; }
 .portal-options { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 18px; align-items: start; }

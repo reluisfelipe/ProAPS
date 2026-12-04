@@ -19,11 +19,11 @@ Para reconhecer cabeçalhos alternativos do CSV simples no ambiente local, confi
 
 ## O que a Etapa 0 entrega
 
-A demonstração mantém 14 horários fictícios. Use **Importar CSV de exemplo** no cabeçalho do painel para vincular as três pendências vacinais ao caso P05, Pedro. O CSV reproduz nomes de coluna e metadados inspirados na Figura 11.8 do manual do PEC. Usa identificadores de teste e campos pessoais vazios. A segunda importação preserva uma cópia de cada dose. A compatibilidade com exportações reais do PEC depende de validação posterior.
+A demonstração mantém 14 horários fictícios. Abra **Opções da demonstração** no rodapé e use **Importar CSV de vacinação** para vincular as três pendências vacinais ao caso P05, Pedro. O CSV reproduz nomes de coluna e metadados inspirados na Figura 11.8 do manual do PEC. Usa identificadores de teste e campos pessoais vazios. A segunda importação preserva uma cópia de cada dose. A compatibilidade com exportações reais do PEC depende de validação posterior.
 
 ## Ensaio integrado das Frentes 1 e 2
 
-A [fila territorial](http://127.0.0.1:8000/painel) consulta pacientes, vagas e doses importadas pela API da mesma origem. Use **Baixar CSV de exemplo** ou **Importar CSV de exemplo** no cabeçalho. A agenda da demonstração fica abaixo da fila. A ficha do paciente também exibe as doses registradas.
+A [fila territorial](http://127.0.0.1:8000/painel) consulta pacientes, vagas e doses importadas pela API da mesma origem. O rodapé oferece o download e a importação do CSV de vacinação em **Opções da demonstração**. A agenda da demonstração fica abaixo da fila. A ficha do paciente também exibe as doses registradas.
 
 - **João · P01** · aprove o contato no computador. No discador, atenda e confirme o consentimento no diálogo com o agente, combine uma vaga que o agente tenha oferecido e desligue. Abra a sala Jitsi da vaga confirmada. Grave o microfone da demonstração ou anexe um áudio sintético, revise o SOAP, assine e simule o retorno **D+2** no mensageiro.
 - **Sebastiana · P02** · atenda e use a fala de alerta do roteiro fictício. Ao encerrar, a ficha deve mostrar a urgência e bloquear a teleconsulta.
@@ -31,7 +31,7 @@ A [fila territorial](http://127.0.0.1:8000/painel) consulta pacientes, vagas e d
 
 Na rota do ACS, use **Agendar visita** e informe a data e o horário de Goiânia. A visita fica **Agendada** até o ACS usar **Registrar visita realizada**. O SQLite mantém o horário combinado e o momento do registro.
 
-Abra **Discador demo** no rodapé ou em `/chamada-paciente` no celular, entre na mesma UBS e toque em **Ativar toque do celular**. Use a mesma origem HTTPS nos dois dispositivos para permitir o microfone. A aprovação dispara um evento em `/ws/demo`; o discador confirma a chamada pela API e recupera chamadas pendentes ao recarregar. Apenas o celular que atende abre a sessão de voz. A aprovação, as reservas, o SOAP e a auditoria são gravados no servidor. **Reset Demo** limpa o ensaio e mantém as visitas do ACS e os dados importados.
+Abra **Discador demo** no rodapé ou em `/chamada-paciente` no celular, entre na mesma UBS e toque em **Ativar toque do celular**. Use a mesma origem HTTPS nos dois dispositivos para permitir o microfone. A aprovação dispara um evento em `/ws/demo`; o discador confirma a chamada pela API e recupera chamadas pendentes ao recarregar. Apenas o celular que atende abre a sessão de voz. A aprovação, as reservas, o SOAP e a auditoria são gravados no servidor. **Reiniciar demo** limpa o ensaio e mantém as visitas do ACS e os dados importados.
 
 A fila recebe da API os escores, os fatores e a prioridade do contrato v1. O painel de ACS organiza a rota pela microárea. Ao importar mais casos que as vagas disponíveis, só os primeiros na ordem de prioridade ficam elegíveis para aprovação. Para encenar João, Sebastiana e Luzia com a fila maior, a equipe pode reclassificar a prioridade quando necessário.
 
