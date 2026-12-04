@@ -93,10 +93,58 @@ class MessengerTests(unittest.TestCase):
         })
         self.assertEqual(draft.status_code, 200, draft.text)
         self.assertEqual(draft.json()["consulta"]["status"], "RASCUNHO")
+        blocked = self.client.post("/api/vagas/V01/alterar", json={"acao": "cancelar", "chamada_id": reserved["chamada_id"]})
+        self.assertEqual(blocked.status_code, 409)
 
         with TestClient(create_app(db_path=self.path, credentials=None)) as reopened:
             self.login(reopened)
             self.assertEqual(reopened.get("/api/mensageiro/P01").json()["conversa"], reserved)
+
+    def test_team_moves_then_cancels_booking_in_agenda_record_and_messenger(self):
+        patient = "P01"
+        offered = self.reach_booking(patient, self.start(patient))
+        reserved = self.answer(patient, offered, "confirmar_vaga", "V01")
+        call_id = reserved["chamada_id"]
+        route = "/api/vagas/V01/alterar"
+        payload = {"chamada_id": call_id, "acao": "remarcar", "nova_vaga_id": "V04"}
+        inconsistent = self.client.post(route, json={**payload, "nova_vaga_id": "V02"})
+        self.assertEqual(inconsistent.status_code, 409)
+        self.assertEqual(self.get(patient)["vaga_id"], "V01")
+        with self.client.websocket_connect("/ws/demo", headers={"Origin": "http://testserver"}) as socket:
+            self.client.post(route, json=payload).raise_for_status()
+            self.assertEqual(socket.receive_json()["event"], "agenda_atualizada")
+        self.assertEqual(self.client.post(route, json=payload).status_code, 409)
+
+        moved = self.get(patient)
+        self.assertEqual(moved["vaga_id"], "V04")
+        self.assertGreater(moved["versao"], reserved["versao"])
+        self.assertEqual(moved["mensagens"], reserved["mensagens"])
+        self.assertIn("remarcada", moved["motivo"])
+        call = self.client.get(f"/api/pacientes/{patient}/chamada").json()["chamada"]
+        self.assertEqual(call["vaga_id"], "V04")
+        self.assertTrue(call["jitsi_room"])
+        slots = {slot["id"]: slot for slot in self.client.get("/api/vagas").json()["vagas"]}
+        self.assertFalse(slots["V01"]["ocupada"])
+        self.assertEqual(slots["V04"]["chamada_editavel_id"], call_id)
+
+        cancel = {"chamada_id": call_id, "acao": "cancelar"}
+        self.client.post("/api/vagas/V04/alterar", json=cancel).raise_for_status()
+        self.assertEqual(self.client.post("/api/vagas/V04/alterar", json=cancel).status_code, 409)
+        self.assertEqual(self.submit(patient, offered, "confirmar_vaga", "V01").status_code, 409)
+        with TestClient(create_app(db_path=self.path, credentials=None)) as reopened:
+            self.login(reopened)
+            self.assertFalse(any(slot["ocupada"] for slot in reopened.get("/api/vagas").json()["vagas"]))
+            call = reopened.get(f"/api/pacientes/{patient}/chamada").json()["chamada"]
+            self.assertEqual(call["status_fluxo"], "CONSULTA_CANCELADA")
+            self.assertIsNone(call["vaga_id"])
+            self.assertIsNone(call.get("jitsi_room"))
+            self.assertTrue(call["pode_retomar_ligacao"])
+            chat = reopened.get(f"/api/mensageiro/{patient}").json()["conversa"]
+            self.assertEqual(chat["status_fluxo"], call["status_fluxo"])
+            self.assertIsNone(chat["vaga_id"])
+            self.assertIn("cancelada", chat["motivo"])
+            audit = reopened.get(f"/api/pacientes/{patient}/auditoria").json()["audit_logs"]
+            self.assertEqual([log["acao"] for log in audit][-2:], ["CONSULTA_REMARCADA", "CONSULTA_CANCELADA"])
 
     def test_presential_rule_and_competing_reservation(self):
         patient = "P03"

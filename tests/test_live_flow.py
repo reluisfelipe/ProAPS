@@ -179,6 +179,9 @@ class LiveFlowTests(unittest.TestCase):
             self.assertEqual(guest.post("/api/teleconsulta/convite", json=invite).json(), {"estado": "aguardando"})
             self.assertEqual(guest.put(route, json=update).status_code, 401)
             self.assertEqual(self.client.put(route, json=update).status_code, 200)
+            cancellation = {"acao": "cancelar", "chamada_id": code}
+            self.assertEqual(guest.post("/api/vagas/V01/alterar", json=cancellation).status_code, 401)
+            self.assertEqual(self.client.post("/api/vagas/V01/alterar", json=cancellation).status_code, 409)
             self.assertEqual(guest.post("/api/teleconsulta/convite", json=invite).json(),
                              {"estado": "aberta", "sala": f"proaps-demo-{code}"})
             another = {"sessao": "2" * 32, "estado": "abrir"}

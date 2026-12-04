@@ -23,7 +23,8 @@ Referência comum para o servidor, o painel e o celular durante o hackathon. O a
 | --- | --- |
 | `GET /api/health` | `{status, modo}`, com os valores `ok` e `sintetico`. |
 | `GET /api/pacientes` | `{ubs, pacientes[]}`, com `ubs = {nome, municipio, sintetico}`. |
-| `GET /api/vagas` | `{vagas[]}`. A agenda inclui `ocupada` e `paciente_id`, que é nulo para um horário disponível. |
+| `GET /api/vagas` | `{vagas[]}`. A agenda inclui `ocupada` e `paciente_id`, que é nulo para um horário disponível. `chamada_editavel_id` identifica as reservas que a equipe pode alterar. |
+| `POST /api/vagas/{vaga_id}/alterar` | `{chamada_id, acao, nova_vaga_id?}`. Use `acao=remarcar` com uma vaga livre da mesma modalidade ou `acao=cancelar`. Retorna `{paciente_id, chamada_id, status_fluxo, vaga_id}` e publica `agenda_atualizada`. A vaga anterior é liberada na mesma transação. Uma reserva alterada ou consulta já iniciada retorna `409`. |
 | `GET /api/acs/visitas` | `{visitas[]}` com as visitas persistidas. |
 | `POST /api/acs/visitas` | Recebe `{encaminhamento_id, paciente_id, motivo, dia, hora}` e retorna `{visita}`. |
 | `POST /api/acs/visitas/{visit_id}/realizar` | Marca a visita como realizada e retorna `{visita}`. |

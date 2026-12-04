@@ -72,6 +72,7 @@ function Contact({ patient, call, retry }: { patient: Patient; call?: Call | nul
       <Link className="button" to="/acs">Abrir rota do ACS</Link>
     </div>}
     {call?.recusa_explicita && <Notice>O servidor registrou a recusa e encerrou o contato automático.</Notice>}
+    {call?.atualizacao_agenda && <Notice>{call.atualizacao_agenda}</Notice>}
     {call?.opt_in_lgpd && <div className="inner-card">
       <h3>{call.canal === 'mensageiro' ? 'Resumo do mensageiro' : 'Resumo da ligação'}</h3>
       <p>{call.resumo_curto_equipe ?? 'Resumo indisponível para esta ligação.'}</p>

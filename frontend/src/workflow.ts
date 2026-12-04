@@ -14,6 +14,7 @@ export type Call = {
   recusa_explicita: boolean
   resumo_curto_equipe: string | null
   motivo_roteamento?: string
+  atualizacao_agenda?: string
   audio_url: string | null
   vaga_id: string | null
   jitsi_room?: string | null
@@ -87,6 +88,10 @@ export function post<T>(path: string, data: object) {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
   })
 }
+export const changeAppointment = (slot: Slot, action: 'remarcar' | 'cancelar', newSlotId?: string) =>
+  post('/api/vagas/' + encodeURIComponent(slot.id) + '/alterar', {
+    chamada_id: slot.chamada_editavel_id, acao: action, nova_vaga_id: newSlotId,
+  })
 export const approve = (id: string, acao: 'aprovar_ligacao' | 'retomar_ligacao' = 'aprovar_ligacao') =>
   post(patientPath(id) + '/aprovar', { acao, ...DEMO_PROFESSIONAL })
 export const review = (id: string, action: 'pausar' | 'enviar_acs' | 'reclassificar', reason: string, priority?: number) =>

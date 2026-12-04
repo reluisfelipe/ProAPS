@@ -249,13 +249,20 @@ def list_slots(path, *, include_patient=False):
 def load_slots(connection, *, include_patient=False):
     return [
         dict(json.loads(record), ocupada=patient_id is not None,
-             **({"paciente_id": patient_id} if include_patient else {}))
-        for record, patient_id in connection.execute(
-            """SELECT vagas.dados, COALESCE(reservas.paciente_id, consultas.paciente_id)
+             **({"paciente_id": patient_id, "chamada_editavel_id": editable_call} if include_patient else {}))
+        for record, patient_id, editable_call in connection.execute(
+            """SELECT vagas.dados, COALESCE(reservas.paciente_id, consultas.paciente_id),
+                      CASE WHEN ? AND f.status_fluxo IN ('AGENDADO_TELECONSULTA', 'AGENDADO_PRESENCIAL')
+                        AND NOT EXISTS (SELECT 1 FROM consultas WHERE paciente_id = reservas.paciente_id)
+                        AND NOT EXISTS (SELECT 1 FROM teleconsulta_salas WHERE chamada_id = reservas.chamada_id
+                                        AND expira_em > unixepoch() AND encerrada = 0)
+                      THEN reservas.chamada_id END
                FROM vagas LEFT JOIN reservas ON reservas.vaga_id = vagas.id
+               LEFT JOIN fluxo_paciente f ON f.chamada_id = reservas.chamada_id
                LEFT JOIN reservas_renovacao ON reservas_renovacao.vaga_id = vagas.id
                LEFT JOIN consultas ON consultas.id = reservas_renovacao.consulta_id
-               ORDER BY vagas.id"""
+               ORDER BY vagas.id""",
+            (include_patient,),
         )
     ]
 
