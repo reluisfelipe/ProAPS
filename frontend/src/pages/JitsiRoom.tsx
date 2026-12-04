@@ -111,10 +111,10 @@ export default function JitsiRoom({ room, callId, open, joined, admitted, onOpen
   onOpen: () => void; onJoined: () => void; onClose: () => void
 }) {
   return <div className="consultation-step">
-    <h3>Teleconsulta com a equipe</h3>
+    <h3><Video size={18} aria-hidden="true" /> Teleconsulta com a equipe</h3>
     <div className="action-stack">
       {open ? <button type="button" onClick={onClose}>{joined ? 'Encerrar consulta' : 'Fechar sala'}</button> :
-        <button type="button" onClick={onOpen}><Video size={16} /> Abrir sala da equipe</button>}
+        <button type="button" className="primary" onClick={onOpen}>Abrir sala da equipe</button>}
       <a className="button" href={'/teleconsulta/convidado#' + encodeURIComponent(callId)} target="_blank" rel="noopener noreferrer">
         <ExternalLink size={16} /> Link do convidado
       </a>
