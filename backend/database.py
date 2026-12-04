@@ -226,9 +226,17 @@ def load_patients(connection):
                 continue
             reason = URGENT_ACS_REASON
         else:
-            reason = (call.get("motivo_roteamento")
-                      or json.loads(review or "{}").get("justificativa")
-                      or ("Sem resposta na ligação e no mensageiro." if call_id else "Encaminhado pela equipe."))
+            reason = call.get("motivo_roteamento") or json.loads(review or "{}").get("justificativa")
+            if not reason and call.get("canal") != "mensageiro" and "paciente_respondeu" in call:
+                if not call["paciente_respondeu"]:
+                    reason = "Sem resposta na ligação."
+                elif call.get("recusa_explicita"):
+                    reason = "Autorização recusada na ligação."
+                elif not call.get("opt_in_lgpd"):
+                    reason = "Autorização para o acompanhamento não registrada na ligação."
+                else:
+                    reason = "Agendamento não confirmado na ligação."
+            reason = reason or "Encaminhado pela equipe."
         patients[patient_id]["encaminhamento_acs"] = {"id": call_id or f"acs-{patient_id}", "motivo": reason}
     for patient_id, record in connection.execute("SELECT paciente_id, dados FROM consultas"):
         consultation = json.loads(record)

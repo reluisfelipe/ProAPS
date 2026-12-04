@@ -166,6 +166,18 @@ class LiveFlowTests(unittest.TestCase):
         self.assertEqual(call["transcript"], [])
         self.assertIsNone(call["audio_url"])
         self.assertIsNone(call["vaga_id"])
+        patient = next(p for p in self.client.get("/api/pacientes").json()["pacientes"] if p["id"] == "P01")
+        self.assertEqual(patient["encaminhamento_acs"]["motivo"], "Autorização para o acompanhamento não registrada na ligação.")
+
+    def test_a_transcription_with_only_punctuation_is_not_a_response(self):
+        async def silence(conversation_id):
+            return {"status": "done", "transcript": [{"role": "user", "message": "..."}]}
+
+        self.providers.conversation = silence
+        self.assertEqual(self.token().status_code, 200)
+        self.assertEqual(self.close_call().status_code, 202)
+        patient = next(p for p in self.client.get("/api/pacientes").json()["pacientes"] if p["id"] == "P01")
+        self.assertEqual(patient["encaminhamento_acs"]["motivo"], "Sem resposta na ligação.")
 
     def test_guest_only_receives_room_when_team_admits_and_old_heartbeat_cannot_reopen(self):
         token = self.token().json()
