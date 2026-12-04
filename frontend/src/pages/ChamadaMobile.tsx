@@ -53,10 +53,22 @@ export default function ChamadaMobile() {
   const calling = call?.status_fluxo === 'EM_LIGACAO_WIFI'
   const analyzing = call?.status_fluxo === 'POS_CONTATO_ANALISE'
 
-  function activate() {
-    if ('AudioContext' in window && !context.current) context.current = new AudioContext()
-    void context.current?.resume().catch(() => {})
-    setReady(true)
+  async function activate() {
+    setError('')
+    try {
+      if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+        throw new Error('Abra o discador pelo endereço HTTPS da demo em um navegador com acesso ao microfone.')
+      }
+      const audio = context.current ??= new AudioContext()
+      audio.onstatechange = () => {
+        if (mounted.current) setReady(audio.state === 'running')
+      }
+      await audio.resume()
+      if (audio.state !== 'running') throw new Error('Toque novamente para liberar o som da chamada.')
+      if (mounted.current) setReady(true)
+    } catch (failure) {
+      if (mounted.current) setError(errorMessage(failure))
+    }
   }
 
   useEffect(() => {
@@ -66,6 +78,33 @@ export default function ChamadaMobile() {
     const interval = window.setInterval(() => ring(audio), 2250)
     return () => window.clearInterval(interval)
   }, [ready, ringing])
+
+  useEffect(() => {
+    if (!ready || !navigator.wakeLock) return
+    let lock: WakeLockSentinel | undefined
+    let disposed = false
+    let requesting = false
+    async function keepScreenOn() {
+      if (document.visibilityState !== 'visible' || requesting || (lock && !lock.released)) return
+      requesting = true
+      try {
+        const next = await navigator.wakeLock.request('screen')
+        if (disposed) await next.release()
+        else lock = next
+      } catch {
+        // O toque funciona em primeiro plano mesmo onde o navegador não mantém a tela acesa.
+      } finally {
+        requesting = false
+      }
+    }
+    void keepScreenOn()
+    document.addEventListener('visibilitychange', keepScreenOn)
+    return () => {
+      disposed = true
+      document.removeEventListener('visibilitychange', keepScreenOn)
+      void lock?.release().catch(() => {})
+    }
+  }, [ready])
 
   useEffect(() => {
     mounted.current = true
@@ -177,7 +216,7 @@ export default function ChamadaMobile() {
         {ready && !ringing && !calling && <Badge tone="green"><Radio size={14} /> Toque ativado</Badge>}
       </div>
       <div className="call-controls">
-        {!ready && !calling && <button onClick={activate}><Phone size={19} /> Ativar toque do celular</button>}
+        {!ready && !calling && <button onClick={() => void activate()}><Phone size={19} /> Ativar toque do celular</button>}
         {ringing && <div className="call-buttons">
           <button className="call-control" disabled={busy} onClick={() => void missed()}><span className="decline"><PhoneOff size={28} /></span> Recusar</button>
           <button className="call-control" disabled={busy} onClick={() => void answer()}><span className="accept"><Phone size={28} /></span> Atender</button>
