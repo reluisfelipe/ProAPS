@@ -61,6 +61,8 @@ Preencha o nome da equipe e os integrantes oficialmente inscritos antes da submi
 
 ## Contrato inicial entre as frentes
 
+Use o [contrato de dados v1](docs/contrato-api-v1.md) como referência para a integração. Os [exemplos em JSON](docs/contrato-api-v1.exemplos.json) podem alimentar as telas enquanto as próximas rotas são implementadas.
+
 | Rota | Resposta ou efeito |
 | --- | --- |
 | `GET /api/health` | Estado do servidor e modo sintético. |
@@ -69,4 +71,4 @@ Preencha o nome da equipe e os integrantes oficialmente inscritos antes da submi
 | `GET /api/importacoes/pec/exemplo` | Arquivo da demonstração. |
 | `POST /api/importacoes/pec` | Recebe o arquivo em `text/csv` e devolve `linhas`, `pacientes` e `novas_doses`. |
 
-Para os contratos previstos de chamada, ficha, revisão e auditoria, consulte os guias 03 a 08 da pasta de planejamento. O [edital oficial](https://hubgoias.org/wp-content/uploads/2026/11/Edital_Final_IA_Med_Hackathon_2026.pdf) fixa a entrega do MVP às 11h de 5/12/2026, horário de Goiânia.
+O [edital oficial](https://hubgoias.org/wp-content/uploads/2026/11/Edital_Final_IA_Med_Hackathon_2026.pdf) fixa a entrega do MVP às 11h de 5/12/2026, horário de Goiânia.

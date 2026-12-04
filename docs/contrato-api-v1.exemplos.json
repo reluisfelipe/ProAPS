@@ -1,0 +1,483 @@
+{
+  "etapa_0": {
+    "health_resposta": {
+      "status": "ok",
+      "modo": "sintetico"
+    },
+    "pacientes_resposta": {
+      "ubs": {
+        "nome": "UBS Jardim do Pequi",
+        "sintetico": true,
+        "municipio": "Goiânia – GO"
+      },
+      "pacientes": [
+        {
+          "id": "P01",
+          "sintetico": true,
+          "nome": "João",
+          "primeiro_nome": "João",
+          "idade": 58,
+          "sexo": "M",
+          "microarea": "02",
+          "distancia_ubs_km": 3.8,
+          "linha_cuidado": "Condições crônicas",
+          "pendencia_resumo": "Diabetes e hipertensão em acompanhamento",
+          "vulnerabilidade": {
+            "bolsa_familia_ou_bpc": false,
+            "area_vulneravel_svi": "medio",
+            "dificuldade_locomocao": false
+          },
+          "clinico": {
+            "comorbidades_ciap2": [
+              "T90",
+              "K86"
+            ],
+            "hba1c_ultimo": 9.2,
+            "pa_ultima": "154/94",
+            "ccu_meses_atraso": null,
+            "gestante_semanas": null,
+            "vacinas_atrasadas": [],
+            "idas_upa_90d": 1,
+            "internacao_12m": 0,
+            "dias_atraso_farmacia": 20,
+            "receita_vencida": true
+          },
+          "vinculo": {
+            "ultimo_lead_time_dias": 58,
+            "no_shows_12m": 2,
+            "dias_sem_consulta_aps": 210,
+            "status_atual": "fragil"
+          },
+          "vacinas_importadas": []
+        }
+      ]
+    },
+    "vagas_resposta": {
+      "vagas": [
+        {
+          "id": "V01",
+          "dia": "2026-12-04",
+          "hora": "18:00",
+          "modalidade": "teleconsulta",
+          "sintetico": true
+        }
+      ]
+    },
+    "importacao_resposta": {
+      "linhas": 3,
+      "pacientes": 1,
+      "novas_doses": 3
+    },
+    "importacao_repetida_resposta": {
+      "linhas": 3,
+      "pacientes": 1,
+      "novas_doses": 0
+    }
+  },
+  "etapa_1": {
+    "paciente_estratificado": {
+      "id": "P01",
+      "sintetico": true,
+      "nome": "João",
+      "primeiro_nome": "João",
+      "idade": 58,
+      "sexo": "M",
+      "microarea": "02",
+      "distancia_ubs_km": 3.8,
+      "linha_cuidado": "Condições crônicas",
+      "pendencia_resumo": "Diabetes e hipertensão em acompanhamento",
+      "vulnerabilidade": {
+        "bolsa_familia_ou_bpc": false,
+        "area_vulneravel_svi": "medio",
+        "dificuldade_locomocao": false
+      },
+      "clinico": {
+        "comorbidades_ciap2": [
+          "T90",
+          "K86"
+        ],
+        "hba1c_ultimo": 9.2,
+        "pa_ultima": "154/94",
+        "ccu_meses_atraso": null,
+        "gestante_semanas": null,
+        "vacinas_atrasadas": [],
+        "idas_upa_90d": 1,
+        "internacao_12m": 0,
+        "dias_atraso_farmacia": 20,
+        "receita_vencida": true
+      },
+      "vinculo": {
+        "ultimo_lead_time_dias": 58,
+        "no_shows_12m": 2,
+        "dias_sem_consulta_aps": 210,
+        "status_atual": "fragil"
+      },
+      "vacinas_importadas": [],
+      "estratificacao": {
+        "score_clinico": 100,
+        "score_vinculo": 85,
+        "classe_risco": "alto",
+        "classe_vinculo": "fragil",
+        "fatores_risco": [
+          {
+            "fator": "Controle clínico com teto do bloco aplicado",
+            "pontos": 40,
+            "fonte": "Guia da Etapa 1"
+          },
+          {
+            "fator": "Passagem recente pela UPA",
+            "pontos": 25,
+            "fonte": "Guia da Etapa 1"
+          },
+          {
+            "fator": "Atraso na retirada de medicamentos",
+            "pontos": 25,
+            "fonte": "Guia da Etapa 1"
+          },
+          {
+            "fator": "Duas condições crônicas",
+            "pontos": 10,
+            "fonte": "Guia da Etapa 1"
+          }
+        ],
+        "fatores_vinculo": [
+          {
+            "fator": "Duas faltas",
+            "pontos": 35,
+            "fonte": "Guia da Etapa 1"
+          },
+          {
+            "fator": "Mais de 180 dias sem consulta",
+            "pontos": 25,
+            "fonte": "Guia da Etapa 1"
+          },
+          {
+            "fator": "Espera superior a 45 dias",
+            "pontos": 15,
+            "fonte": "Guia da Etapa 1"
+          },
+          {
+            "fator": "Distância superior a 3 km",
+            "pontos": 10,
+            "fonte": "Guia da Etapa 1"
+          }
+        ],
+        "intersecao_critica": true,
+        "prioridade_final": 104
+      }
+    }
+  },
+  "revisao": {
+    "aprovar_entrada": {
+      "acao": "aprovar_ligacao",
+      "profissional_nome": "Profissional de demonstração",
+      "profissional_registro": "REGISTRO-FICTICIO",
+      "observacao_territorial": "Caso selecionado para o ensaio."
+    },
+    "aprovar_resposta": {
+      "paciente_id": "P01",
+      "chamada_id": "C01",
+      "status_fluxo": "APROVADO_DISPARO"
+    },
+    "governanca_entrada": {
+      "acao": "pausar",
+      "justificativa": "A equipe vai conferir o cenário simulado.",
+      "profissional_nome": "Profissional de demonstração"
+    },
+    "governanca_resposta": {
+      "paciente_id": "P01",
+      "status_fluxo": "PAUSADO_EQUIPE"
+    }
+  },
+  "chamada": {
+    "token_entrada": {
+      "paciente_id": "P01",
+      "chamada_id": "C01"
+    },
+    "token_resposta": {
+      "chamada_id": "C01",
+      "token": "TOKEN_FICTICIO_SEM_VALIDADE",
+      "conversation_id": "CONV-DEMO-01",
+      "dynamic_variables": {
+        "primeiro_nome": "João",
+        "nome_ubs": "UBS Jardim do Pequi",
+        "pendencias_pos_consentimento": "retorno simulado de acompanhamento",
+        "vagas_tele": "dia 4 às 18h",
+        "vagas_presencial": "dia 5 às 8h30"
+      }
+    },
+    "encerrar_entrada": {
+      "paciente_id": "P01",
+      "conversation_id": "CONV-DEMO-01"
+    },
+    "encerrar_resposta": {
+      "paciente_id": "P01",
+      "chamada_id": "C01",
+      "status_fluxo": "POS_CONTATO_ANALISE"
+    },
+    "encerrar_repetido_resposta": {
+      "paciente_id": "P01",
+      "chamada_id": "C01",
+      "status_fluxo": "AGENDADO_TELECONSULTA"
+    },
+    "sem_chamada_resposta": {
+      "chamada": null
+    },
+    "chamada_resposta": {
+      "chamada": {
+        "id": "C01",
+        "paciente_id": "P01",
+        "status_fluxo": "AGENDADO_TELECONSULTA",
+        "conversation_id": "CONV-DEMO-01",
+        "opt_in_lgpd": true,
+        "recusa_explicita": false,
+        "resumo_curto_equipe": "O caso de teste relata dificuldade de horário. A vaga simulada das 18h foi reservada.",
+        "audio_url": null,
+        "transcript": [
+          {
+            "role": "user",
+            "message": "Sim, podemos continuar a demonstração.",
+            "time_in_call_secs": 4
+          },
+          {
+            "role": "user",
+            "message": "Só consigo conversar depois do trabalho.",
+            "time_in_call_secs": 8
+          }
+        ],
+        "trechos_destacados": [
+          {
+            "citacao_literal": "Sim, podemos continuar a demonstração.",
+            "categoria": "opt_in"
+          },
+          {
+            "citacao_literal": "Só consigo conversar depois do trabalho.",
+            "categoria": "barreira"
+          }
+        ],
+        "vaga_id": "V01",
+        "teleconsulta_bloqueada": false
+      }
+    },
+    "urgencia_resposta": {
+      "chamada": {
+        "id": "C02",
+        "paciente_id": "P02",
+        "status_fluxo": "URGENCIA_SAMU_UPA",
+        "conversation_id": "CONV-DEMO-02",
+        "opt_in_lgpd": true,
+        "recusa_explicita": false,
+        "resumo_curto_equipe": "O cenário de alerta foi interrompido para revisão pela equipe.",
+        "audio_url": null,
+        "transcript": [],
+        "trechos_destacados": [],
+        "vaga_id": null,
+        "teleconsulta_bloqueada": true
+      }
+    },
+    "recusa_resposta": {
+      "chamada": {
+        "id": "C03",
+        "paciente_id": "P03",
+        "status_fluxo": "ENCAMINHADO_ACS",
+        "conversation_id": "CONV-DEMO-03",
+        "opt_in_lgpd": false,
+        "recusa_explicita": true,
+        "resumo_curto_equipe": null,
+        "audio_url": null,
+        "transcript": [],
+        "trechos_destacados": [],
+        "vaga_id": null,
+        "teleconsulta_bloqueada": false
+      }
+    },
+    "eventos": [
+      {
+        "event": "incoming_call",
+        "paciente_id": "P01",
+        "chamada_id": "C01",
+        "status_fluxo": "APROVADO_DISPARO"
+      },
+      {
+        "event": "call_processing",
+        "paciente_id": "P01",
+        "chamada_id": "C01",
+        "status_fluxo": "POS_CONTATO_ANALISE"
+      },
+      {
+        "event": "call_summary_ready",
+        "paciente_id": "P01",
+        "chamada_id": "C01",
+        "status_fluxo": "AGENDADO_TELECONSULTA"
+      },
+      {
+        "event": "call_status_changed",
+        "paciente_id": "P03",
+        "chamada_id": "C04",
+        "status_fluxo": "FALLBACK_WHATSAPP"
+      }
+    ],
+    "nao_atendeu_entrada": {
+      "acao": "nao_atendeu"
+    },
+    "nao_atendeu_resposta": {
+      "chamada": {
+        "id": "C04",
+        "paciente_id": "P03",
+        "status_fluxo": "FALLBACK_WHATSAPP",
+        "conversation_id": null,
+        "opt_in_lgpd": null,
+        "recusa_explicita": false,
+        "resumo_curto_equipe": null,
+        "audio_url": null,
+        "transcript": [],
+        "trechos_destacados": [],
+        "vaga_id": null,
+        "teleconsulta_bloqueada": false
+      }
+    },
+    "sem_resposta_entrada": {
+      "acao": "sem_resposta"
+    },
+    "sem_resposta_resposta": {
+      "chamada": {
+        "id": "C04",
+        "paciente_id": "P03",
+        "status_fluxo": "ENCAMINHADO_ACS",
+        "conversation_id": null,
+        "opt_in_lgpd": null,
+        "recusa_explicita": false,
+        "resumo_curto_equipe": null,
+        "audio_url": null,
+        "transcript": [],
+        "trechos_destacados": [],
+        "vaga_id": null,
+        "teleconsulta_bloqueada": false
+      }
+    }
+  },
+  "consulta": {
+    "sem_consulta_resposta": {
+      "consulta": null
+    },
+    "revisao_entrada": {
+      "consulta_id": "S01",
+      "plano": "Programar retorno simulado com a equipe."
+    },
+    "rascunho_resposta": {
+      "consulta": {
+        "id": "S01",
+        "paciente_id": "P01",
+        "status": "RASCUNHO",
+        "soap": {
+          "subjetivo": "No cenário fictício, a pessoa relata dificuldade de horário para retornar à UBS.",
+          "objetivo": null,
+          "avaliacao": "Barreira de acesso registrada no ensaio.",
+          "plano": "Programar retorno simulado com a equipe."
+        },
+        "codigos_ciap2": [
+          "T90",
+          "K86"
+        ],
+        "semaforo_clinico": {
+          "cor": "amarelo",
+          "titulo": "Barreira de horário relatada",
+          "justificativa_ms": "A transcrição simulada indica dificuldade de encaixar o retorno no expediente.",
+          "sugestao_apoio": "Confirmar o melhor horário durante o ensaio."
+        },
+        "validacao": null
+      }
+    },
+    "validar_entrada": {
+      "consulta_id": "S01",
+      "soap": {
+        "subjetivo": "No cenário fictício, a pessoa relata dificuldade de horário para retornar à UBS.",
+        "objetivo": null,
+        "avaliacao": "Barreira de acesso registrada no ensaio.",
+        "plano": "Programar retorno simulado com a equipe."
+      },
+      "codigos_ciap2": [
+        "T90",
+        "K86"
+      ],
+      "profissional_nome": "Profissional de demonstração",
+      "profissional_registro": "REGISTRO-FICTICIO"
+    },
+    "validar_resposta": {
+      "consulta": {
+        "id": "S01",
+        "paciente_id": "P01",
+        "status": "VALIDADO",
+        "soap": {
+          "subjetivo": "No cenário fictício, a pessoa relata dificuldade de horário para retornar à UBS.",
+          "objetivo": null,
+          "avaliacao": "Barreira de acesso registrada no ensaio.",
+          "plano": "Programar retorno simulado com a equipe."
+        },
+        "codigos_ciap2": [
+          "T90",
+          "K86"
+        ],
+        "semaforo_clinico": {
+          "cor": "amarelo",
+          "titulo": "Barreira de horário relatada",
+          "justificativa_ms": "A transcrição simulada indica dificuldade de encaixar o retorno no expediente.",
+          "sugestao_apoio": "Confirmar o melhor horário durante o ensaio."
+        },
+        "validacao": {
+          "profissional_nome": "Profissional de demonstração",
+          "profissional_registro": "REGISTRO-FICTICIO",
+          "validado_em": "2026-12-04T21:17:00Z"
+        }
+      }
+    }
+  },
+  "auditoria": {
+    "resposta": {
+      "audit_logs": [
+        {
+          "id": 1,
+          "timestamp_utc": "2026-12-04T20:25:00Z",
+          "paciente_id": "P01",
+          "etapa": "ETAPA_2",
+          "tipo_ator": "PROFISSIONAL_SAUDE",
+          "identificacao_ator": "Profissional de demonstração",
+          "acao": "APROVACAO_BUSCA_ATIVA",
+          "pii_sanitizado_antes_llm": null,
+          "detalhes": {
+            "chamada_id": "C01"
+          }
+        },
+        {
+          "id": 2,
+          "timestamp_utc": "2026-12-04T20:26:00Z",
+          "paciente_id": "P01",
+          "etapa": "ETAPA_4",
+          "tipo_ator": "IA_ASSISTIVA",
+          "identificacao_ator": "Resumo de demonstração",
+          "acao": "RESUMO_GERADO",
+          "pii_sanitizado_antes_llm": true,
+          "detalhes": {
+            "chamada_id": "C01"
+          }
+        },
+        {
+          "id": 3,
+          "timestamp_utc": "2026-12-04T21:17:00Z",
+          "paciente_id": "P01",
+          "etapa": "ETAPA_5",
+          "tipo_ator": "PROFISSIONAL_SAUDE",
+          "identificacao_ator": "Profissional de demonstração",
+          "acao": "CONDUTA_VALIDADA",
+          "pii_sanitizado_antes_llm": null,
+          "detalhes": {
+            "consulta_id": "S01"
+          }
+        }
+      ]
+    }
+  },
+  "erro_exemplo": {
+    "detail": "A chamada precisa de aprovação antes do atendimento."
+  }
+}

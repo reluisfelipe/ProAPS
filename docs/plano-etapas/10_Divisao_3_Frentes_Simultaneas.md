@@ -9,7 +9,7 @@
 Antes de separar as frentes, fechem em 30 minutos:
 1. **Repositório no GitHub Pro** criado com `.env.example` e chaves testadas (**ElevenLabs Starter** e **AMD Token Lab `DeepSeek Flash`** — *ChatGPT Pro* usado na bancada para dados/código).
 2. **HTTPS ativo na VPS Oracle** em **`https://proaps.luisfelipe.me`** via **Caddy** (DNS `A` apontado para o IP da VPS).
-3. **Contrato JSON congelado** (endpoints e campos exatos de `paciente`, `vagas`, `chamada`, `soap` e `audit_logs`), permitindo que o Frontend avance com *mock* pela manhã enquanto o Backend sobe.
+3. **[Contrato JSON v1](../contrato-api-v1.md)** (endpoints e campos de `paciente`, `vagas`, `chamada`, `soap` e `audit_logs`), com [exemplos reutilizáveis](../contrato-api-v1.exemplos.json) para o frontend simular as respostas enquanto o backend sobe.
 
 ---
 
@@ -21,7 +21,7 @@ Antes de separar as frentes, fechem em 30 minutos:
 * **Manhã (09h00 – 12h30):**
   * Subir FastAPI + SQLite (`pacientes`, `vagas`, `audit_logs`) + servidor **WebSocket** na VPS Oracle.
   * Implementar o parser/deduplicador do CSV do PEC (13 colunas), o `risk_engine.py` (Etapa 1) e a aprovação da Enfermagem (`POST /aprovar` → evento WS `incoming_call`).
-  * Implementar `GET /api/convai/signed-url` conectado ao Agente ElevenLabs.
+  * Implementar `POST /api/convai/token` conectado ao Agente ElevenLabs para a sessão WebRTC.
 * **Tarde (13h30 – 17h30):**
   * Implementar `POST /api/chamadas/encerrar`: busca transcrição/áudio na ElevenLabs + `pii_sanitizer.py` + extração JSON no **DeepSeek Flash (AMD Token Lab)** + `safety_router.py` (trava determinística de urgência e reserva de vaga ociosa).
   * Implementar `POST /api/consultas/{id}/sintetizar` (**ElevenLabs Scribe `diarize=true`** → remoção de PII → **DeepSeek Flash** SOAP/CIAP-2 + Semáforo) e `POST /validar` (plano acessível + **ElevenLabs TTS** em `audio_cache/` + régua `D+2 / D+7 / D+30 / D-5`).

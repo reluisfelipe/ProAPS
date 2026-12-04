@@ -1,0 +1,87 @@
+# Contrato de dados do ProAPS · v1
+
+Referência comum para o servidor, o painel e o celular durante o hackathon. O arquivo [exemplos em JSON](contrato-api-v1.exemplos.json) pode ser usado para simular as respostas no frontend. Os exemplos representam casos e atos profissionais fictícios. As listas da Etapa 0 mostram apenas um registro para facilitar a leitura.
+
+| Parte | Situação |
+| --- | --- |
+| Pacientes, vagas e importação | Rotas implementadas na Etapa 0. A estrutura atual permanece como base. |
+| Estratificação | Extensão prevista para a Etapa 1, com base no motor de regras do guia. |
+| Revisão, chamada, SOAP e auditoria | Formatos definidos aqui para as próximas etapas. As respostas de exemplo podem ser usadas enquanto as rotas são implementadas. |
+
+## Convenções
+
+- A interface chama rotas relativas a `/api` na mesma origem. O acesso hospedado usa as credenciais da demonstração.
+- IDs são textos opacos. `P01` identifica um paciente, `V01` uma vaga, `C01` uma chamada do ProAPS e `S01` uma consulta. `conversation_id` é o identificador da ElevenLabs. Identificadores de outros sistemas são tratados como texto.
+- Campos opcionais podem estar ausentes. Campos marcados como anuláveis usam `null` quando o valor é desconhecido ou ainda não existe. Listas sem dados são `[]`. Um número ausente ou nulo representa informação indisponível.
+- Instantes são UTC em ISO 8601 com `Z`. A agenda recebe `dia` em `AAAA-MM-DD` e `hora` em `HH:MM` no fuso `America/Sao_Paulo`.
+- Erros retornam `{"detail":"Mensagem"}`. Use `401` sem acesso, `404` para recurso desconhecido, `409` para ação incompatível com o estado atual, `422` para dados inválidos e `503` quando uma integração necessária estiver indisponível. A importação também usa `413` e `415`.
+
+## Pacientes e vagas · Etapas 0 e 1
+
+| Rota implementada | Resposta |
+| --- | --- |
+| `GET /api/health` | `{status, modo}`, com os valores `ok` e `sintetico`. |
+| `GET /api/pacientes` | `{ubs, pacientes[]}`, com `ubs = {nome, municipio, sintetico}`. |
+| `GET /api/vagas` | `{vagas[]}`. |
+| `GET /api/importacoes/pec/exemplo` | Arquivo `text/csv` de exemplo. |
+| `POST /api/importacoes/pec` | Recebe o arquivo diretamente como `text/csv`, até 16 KiB. Retorna `{linhas, pacientes, novas_doses}`, todos inteiros. Reimportar o mesmo arquivo retorna `novas_doses: 0`. |
+
+### Campos do paciente
+
+| Campo | Tipo ou valores |
+| --- | --- |
+| `id`, `nome`, `primeiro_nome`, `sexo`, `microarea`, `linha_cuidado`, `pendencia_resumo` | Texto. Mantenha `microarea` como texto para preservar o zero inicial. |
+| `sintetico`, `idade`, `distancia_ubs_km` | `true`, inteiro em anos e número em quilômetros. |
+| `vulnerabilidade` | `{bolsa_familia_ou_bpc: booleano, area_vulneravel_svi: texto, dificuldade_locomocao: booleano}`. A base contém `medio` e `alto`. |
+| `clinico` | `comorbidades_ciap2` e `vacinas_atrasadas` são listas de texto. `hba1c_ultimo` é número anulável, `pa_ultima` é texto anulável no formato `sistólica/diastólica`. `ccu_meses_atraso` e `gestante_semanas` são inteiros anuláveis. `idas_upa_90d`, `internacao_12m` e `dias_atraso_farmacia` são inteiros. `receita_vencida` é booleano. `dias_pos_parto` é inteiro opcional. |
+| `vinculo` | `ultimo_lead_time_dias` é inteiro anulável. `no_shows_12m` e `dias_sem_consulta_aps` são inteiros. `status_atual` usa `bom`, `em_estabilizacao` ou `fragil`. |
+| `vacinas_importadas` | Lista de objetos `{imunobiologico, dose}`, ambos textos. As vacinas importadas também aparecem em `clinico.vacinas_atrasadas`. |
+| `estratificacao` | Objeto acrescido pela Etapa 1. Enquanto estiver ausente, a interface pode exibir o caso sem escore. Os campos atuais permanecem. |
+
+A Etapa 1 acrescenta `score_clinico` e `score_vinculo` (inteiros de 0 a 100), `classe_risco` (`baixo`, `moderado` ou `alto`), `classe_vinculo` (`bom`, `estabilizacao` ou `fragil`), `fatores_risco` e `fatores_vinculo` (listas de `{fator: texto, pontos: inteiro, fonte: texto}`), `intersecao_critica` (booleano) e `prioridade_final` (número com uma casa decimal, podendo ultrapassar 100 pelo bônus). Os tetos valem para os escores. A interface usa os escores retornados pelo motor e os fatores para explicá-los.
+
+Cada vaga tem `id`, `dia`, `hora`, `modalidade` (`teleconsulta` ou `presencial`) e `sintetico: true`. A Etapa 4 pode acrescentar `ocupada` (booleano). A Etapa 0 lista a agenda estática. Quando a reserva simulada estiver pronta, o servidor confirma e vincula o ID da vaga em uma mesma operação.
+
+## Revisão e chamada · Etapas 2 a 4
+
+| Rota prevista | Entrada | Resposta de sucesso |
+| --- | --- | --- |
+| `POST /api/pacientes/{paciente_id}/aprovar` | `{acao, profissional_nome, profissional_registro, observacao_territorial}`. `acao = "aprovar_ligacao"`. A observação é texto anulável. | `200 {paciente_id, status_fluxo, chamada_id}`, com `status_fluxo = "APROVADO_DISPARO"`. |
+| `POST /api/pacientes/{paciente_id}/governanca` | `{acao, justificativa, profissional_nome}`. Ações `pausar`, `enviar_acs`, `reclassificar`. Nesta última, inclua `nova_prioridade` numérica. | `200 {paciente_id, status_fluxo}`. `PAUSADO_EQUIPE` ou `ENCAMINHADO_ACS` para as duas primeiras ações. Reclassificar preserva o estado atual. |
+| `POST /api/convai/token` | `{paciente_id, chamada_id}`, depois da aprovação e ao tocar em **Atender**. | `200 {chamada_id, token, conversation_id, dynamic_variables}`. `dynamic_variables` oferece `primeiro_nome`, `nome_ubs`, `pendencias_pos_consentimento`, `vagas_tele` e `vagas_presencial`, todos textos sintéticos. |
+| `POST /api/chamadas/encerrar` | `{paciente_id, conversation_id}`. O servidor verifica o vínculo com a chamada autorizada. | `202 {paciente_id, chamada_id, status_fluxo}`, com `status_fluxo = "POS_CONTATO_ANALISE"` enquanto processa. Se já processada, `200` com o mesmo formato e estado final. |
+| `POST /api/chamadas/{chamada_id}/simular` | `{acao}`. `nao_atendeu` aplica-se após aprovação, antes do início da conversa. `sem_resposta` aplica-se após o início do WhatsApp simulado. | `200 {chamada}` em `FALLBACK_WHATSAPP` ou `ENCAMINHADO_ACS`, respectivamente. |
+| `GET /api/pacientes/{paciente_id}/chamada` | ID do paciente na rota. | `200 {chamada}`, com `null` antes do primeiro contato. |
+| `WS /ws/demo` | Mesma origem e acesso da demonstração. | Eventos no formato `{event, paciente_id, chamada_id, status_fluxo}`. O navegador busca a chamada atual ao reconectar. |
+
+O servidor obtém o [token de conversa da ElevenLabs](https://elevenlabs.io/docs/eleven-agents/api-reference/conversations/get-webrtc-token) e envia o token temporário apenas na resposta de `POST /api/convai/token`. O [SDK JavaScript](https://elevenlabs.io/docs/eleven-agents/libraries/java-script) recebe esse valor em `conversationToken` para WebRTC. A referência antiga a `signed-url` no guia da Etapa 3 usa o fluxo de WebSocket do provedor. Senhas, chaves e tokens ficam fora dos eventos e da auditoria.
+
+- Eventos `incoming_call` (`APROVADO_DISPARO`), `call_processing` (`POS_CONTATO_ANALISE`), `call_status_changed` (`FALLBACK_WHATSAPP` ou `ENCAMINHADO_ACS` por simulação) e `call_summary_ready` (estado final da análise da ligação). Eles sinalizam mudança de estado e carregam somente os identificadores e o estado da chamada.
+- Estados de saída da chamada `AGENDADO_TELECONSULTA`, `AGENDADO_PRESENCIAL`, `URGENCIA_SAMU_UPA` ou `ENCAMINHADO_ACS`. O fluxo pode passar por `EM_LIGACAO_WIFI` e `FALLBACK_WHATSAPP`. Estado da fila antes da revisão `ESTRATIFICADO`.
+- O objeto `chamada` traz `id`, `paciente_id`, `status_fluxo`, `conversation_id` anulável, `opt_in_lgpd` anulável, `recusa_explicita` booleana, `resumo_curto_equipe` e `audio_url` anuláveis, `transcript[]`, `trechos_destacados[]`, `vaga_id` anulável e `teleconsulta_bloqueada` booleana. As listas contêm, respectivamente, `{role, message, time_in_call_secs}` e `{citacao_literal, categoria}`. `role` pode ser `agent` ou `user`. Categorias `urgencia`, `barreira`, `agendamento` e `opt_in`. O áudio, se disponível, usa uma rota protegida da mesma origem.
+- Com `opt_in_lgpd` nulo ou falso, os dados do diálogo ficam vazios no painel. Recusa explícita encerra contatos automáticos e pode deixar uma sinalização para revisão humana. Para urgência simulada, `teleconsulta_bloqueada = true` e `vaga_id = null`. Um agendamento simulado inclui o ID de uma vaga efetivamente reservada no sistema.
+- Repetir o encerramento da mesma conversa mantém um único processamento e uma única reserva. As transições do botão de simulação também preservam o estado já gravado quando a mesma solicitação é repetida imediatamente.
+
+## Resumo da consulta (SOAP) · Etapa 5
+
+| Rota prevista | Entrada | Resposta de sucesso |
+| --- | --- | --- |
+| `GET /api/consultas/{paciente_id}/soap` | ID do paciente na rota. | `200 {consulta}`, com `null` se ainda não houver rascunho. |
+| `POST /api/consultas/{paciente_id}/sintetizar` | Áudio fictício como `multipart/form-data`, campo `audio` (`audio/webm`). Uma revisão sem nova gravação usa JSON `{consulta_id, plano}`. | `200 {consulta}`, em estado `RASCUNHO`. |
+| `POST /api/consultas/{paciente_id}/validar` | `{consulta_id, soap, codigos_ciap2, profissional_nome, profissional_registro}`. | `200 {consulta}`, em estado `VALIDADO`. |
+
+`consulta` contém `id`, `paciente_id`, `status`, `soap`, `codigos_ciap2[]`, `semaforo_clinico` e `validacao`. `soap` contém `subjetivo`, `objetivo`, `avaliacao` e `plano`, como textos anuláveis no rascunho. `codigos_ciap2` contém códigos em texto. `semaforo_clinico` é anulável e, quando presente, contém `cor` (`verde`, `amarelo` ou `vermelho`), `titulo`, `justificativa_ms` e `sugestao_apoio` (texto anulável). `validacao` passa de `null` para `{profissional_nome, profissional_registro, validado_em}` após a validação humana. Essa confirmação libera a próxima etapa da demonstração. Uma segunda validação idêntica devolve a mesma consulta; alterações em uma consulta já validada recebem `409`.
+
+## Auditoria · Etapa 7
+
+`GET /api/pacientes/{paciente_id}/auditoria` retorna `200 {audit_logs[]}` com ordem crescente por `timestamp_utc` e `id`. Para um paciente conhecido sem eventos, retorne a lista vazia.
+
+| Campo | Tipo ou valores |
+| --- | --- |
+| `id`, `timestamp_utc`, `paciente_id`, `etapa` | Inteiro e textos. Exemplos de etapa `ETAPA_1` a `ETAPA_7`. |
+| `tipo_ator` | `REGRA_DETERMINISTICA`, `IA_ASSISTIVA`, `PROFISSIONAL_SAUDE` ou `PACIENTE`. |
+| `identificacao_ator`, `acao` | Textos. A identificação profissional é fictícia. Exemplos de ação `APROVACAO_BUSCA_ATIVA`, `CONSENTIMENTO_REGISTRADO`, `RESUMO_GERADO`, `CONDUTA_VALIDADA`. |
+| `pii_sanitizado_antes_llm` | `true` quando a sanitização é confirmada, `false` quando era aplicável e não foi confirmada, `null` quando a ação não usa um modelo. |
+| `detalhes` | Objeto JSON com dados mínimos da ação ou `null`. Na tabela SQLite, a coluna `detalhes_json` pode guardar esse objeto como texto. |
+
+O servidor gera os eventos. O painel apenas consulta. Use registros sintéticos e mantenha chaves, tokens, áudios e transcrições integrais fora da auditoria.

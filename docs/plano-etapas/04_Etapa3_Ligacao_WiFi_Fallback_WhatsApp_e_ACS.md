@@ -1,5 +1,7 @@
 # Etapa 3 — Agente de Voz ao Vivo via Wi-Fi (ElevenLabs WebRTC), Fallback WhatsApp e Rota ACS
 
+Para integrar a ligação no MVP, use `POST /api/convai/token` e `conversationToken`, conforme o [contrato de dados v1](../contrato-api-v1.md). Os trechos com URL assinada abaixo são referências do transporte WebSocket.
+
 > **Objetivo da Etapa:** Conduzir uma **ligação de voz bidirecional em viva-voz** pelo navegador do celular via Wi-Fi com o Agente da **ElevenLabs**, respeitando sigilo LGPD na abertura, checando sinais de alarme agudos, mapeando a barreira real de vínculo e oferecendo a escada de fallback (**2ª opção WhatsApp** → **3ª opção ACS presencial**).
 
 ---
