@@ -1,0 +1,13 @@
+{
+	auto_https off
+}
+
+:8080 {
+	@publicHttp {
+		host proaps.luisfelipe.me
+		header X-Forwarded-Proto http
+	}
+	redir @publicHttp https://proaps.luisfelipe.me{uri} 308
+
+	reverse_proxy proaps-etapa0:8000
+}

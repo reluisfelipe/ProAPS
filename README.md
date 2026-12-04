@@ -41,7 +41,9 @@ Os guias registram o planejamento. Para conferir o que já roda, use a descriç�
 
 ## Publicação e serviços
 
-O `Dockerfile` empacota o painel e o servidor. Na VPS, defina `DEMO_USER` e `DEMO_PASSWORD` de 16 caracteres ou mais. O contêiner usa `/state` para o SQLite, que pode ser preservado em um volume Docker. Para o ensaio, o painel está na VPS Oracle com um endereço HTTPS temporário do Cloudflare e acesso por senha. O endereço pode mudar se o túnel for recriado. O arquivo local `demo-access.txt` guarda o endereço testado e o acesso. Compartilhe as credenciais com quem precisa testar a demonstração.
+A demonstração da Etapa 0 abre em [proaps.luisfelipe.me/painel](https://proaps.luisfelipe.me/painel). O endereço exige autenticação. O arquivo local `demo-access.txt` guarda os dados de acesso para a equipe.
+
+O `Dockerfile` empacota o painel e o servidor. Na VPS, defina `DEMO_USER` e `DEMO_PASSWORD` de 16 caracteres ou mais. O contêiner usa `/state` para o SQLite, que pode ser preservado em um volume Docker. O Caddy usa o [Caddyfile](Caddyfile) na rede Docker do ProAPS e publica o serviço apenas em `127.0.0.1:18740` na VPS. A rota do Cloudflare Tunnel encaminha `proaps.luisfelipe.me` para esse serviço e oferece HTTPS no endereço público.
 
 Para conferir os serviços antes das próximas etapas, copie `.env.example` para `.env` e preencha apenas as credenciais necessárias no próprio computador. Execute `python scripts/checar_servicos.py` com as dependências de teste. O comando tenta obter um token WebRTC, gerar e transcrever uma frase de teste, receber um objeto do AMD Token Lab e abrir o script do Jitsi. O resultado informa os serviços pendentes e omite chaves, tokens, áudios e respostas. No ElevenLabs, o transporte WebRTC usa um token de conversa. URLs assinadas são para o transporte por WebSocket.
 
