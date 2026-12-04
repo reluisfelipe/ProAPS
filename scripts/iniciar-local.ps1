@@ -19,7 +19,7 @@ try {
     if (-not $proapsPython -or -not (Test-Path -LiteralPath 'frontend/dist/index.html')) {
         throw 'Prepare as dependências e gere a interface seguindo o README.md.'
     }
-    Write-Host 'Abra http://127.0.0.1:8000/painel. Use Ctrl+C para encerrar.'
+    Write-Host 'Abra http://127.0.0.1:8000/. Use Ctrl+C para encerrar.'
     & $proapsPython -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
 } finally {
     Pop-Location

@@ -3,7 +3,7 @@ export const clinician = 'Profissional responsável · demonstração'
 export const MAX_PRIORITY = 110
 
 export type Metric = [label: string, value: string]
-export type BondStatus = 'Frágil' | 'Em estabilização' | 'Bom vínculo'
+export type BondStatus = 'Frágil' | 'Em estabilização' | 'Bom vínculo' | 'Não informado'
 export type Slot = { id: string; dia: string; hora: string; modalidade: 'teleconsulta' | 'presencial'; ocupada?: boolean }
 export type VaccineDose = { imunobiologico: string; dose: string }
 type ScoredFactor = { fator: string; pontos: number; fonte: string }
@@ -20,9 +20,9 @@ export type Stratification = {
 export type Patient = {
   id: string
   name: string
-  age: number
+  age: number | null
   area: string
-  distance: string
+  distance: string | null
   line: string
   gap: string
   bondStatus: BondStatus
@@ -82,6 +82,7 @@ export const steps: { id: Step; label: string; question: string; options: string
 
 export const orientation = 'Siga as orientações combinadas com a equipe no atendimento. Se tiver dificuldade para retirar o remédio ou se sentir mal, entre em contato com a unidade.'
 export const teachBack = 'Em suas palavras, o que você vai fazer se tiver dificuldade para seguir o plano?'
+export const areaLabel = (area: string) => area ? 'Microárea ' + area : 'Microárea não informada'
 export const bondLabel = (p: Patient, j: Journey) => j.bond ?? p.bondStatus
 export const scoredFactors = (factors: ScoredFactor[]): Metric[] => factors.map(({ fator, pontos, fonte }) => [
   fator + (fonte ? ' · ' + fonte : ''), '+' + pontos,

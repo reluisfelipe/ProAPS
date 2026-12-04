@@ -1,6 +1,8 @@
 import os
+import sqlite3
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -20,31 +22,33 @@ class DemoTests(unittest.TestCase):
         self.db = Path(self.temp_dir.name) / "test.sqlite3"
         self.client = self.enterContext(TestClient(create_app(db_path=self.db, credentials=None)))
         self.csv = SAMPLE.read_bytes()
+        response = self.login(self.client)
+        self.assertEqual(response.status_code, 200, response.text)
+
+    @staticmethod
+    def login(client, senha="pequi123"):
+        return client.post("/api/login", json={"usuario": "jardimdopequi", "senha": senha})
 
     def patients(self):
         return self.client.get("/api/pacientes").json()["pacientes"]
 
     def doses(self):
-        return next(p["vacinas_importadas"] for p in self.patients() if p["id"] == "P05")
+        return next((p["vacinas_importadas"] for p in self.patients() if p["id"] == "P05"), [])
 
     def import_csv(self, payload):
         return self.client.post("/api/importacoes/pec", content=payload, headers={"Content-Type": "text/csv"})
 
-    def test_initial_counts_and_no_personal_contact_fields(self):
+    def test_initial_queue_is_empty(self):
         self.assertEqual(self.client.get("/api/health").json(), {"status": "ok", "modo": "sintetico"})
-        self.assertEqual(len(self.patients()), 15)
+        self.assertEqual(self.patients(), [])
         self.assertEqual(len(self.client.get("/api/vagas").json()["vagas"]), 14)
-        self.assertEqual(self.doses(), [])
-        for patient in self.patients():
-            self.assertTrue(patient["sintetico"])
-            self.assertFalse({"cpf", "cns", "telefone", "endereco"} & patient.keys())
 
     def test_import_groups_doses_by_patient_and_is_idempotent(self):
         first = self.import_csv(self.csv)
         self.assertEqual(first.status_code, 200, first.text)
         self.assertEqual(first.json(), {"linhas": 3, "pacientes": 1, "novas_doses": 3})
         self.assertEqual(self.import_csv(self.csv).json()["novas_doses"], 0)
-        self.assertEqual(len(self.patients()), 15)
+        self.assertEqual(len(self.patients()), 1)
         self.assertEqual(len(self.doses()), 3)
         child = next(p for p in self.patients() if p["id"] == "P05")
         self.assertCountEqual(child["clinico"]["vacinas_atrasadas"], ["DTP", "VIP", "SCR"])
@@ -52,6 +56,7 @@ class DemoTests(unittest.TestCase):
     def test_import_survives_restart(self):
         self.assertEqual(self.import_csv(self.csv).status_code, 200)
         with TestClient(create_app(db_path=self.db, credentials=None)) as reopened:
+            self.assertEqual(self.login(reopened).status_code, 200)
             patients = reopened.get("/api/pacientes").json()["pacientes"]
         self.assertEqual(len(next(p["vacinas_importadas"] for p in patients if p["id"] == "P05")), 3)
 
@@ -95,7 +100,9 @@ class DemoTests(unittest.TestCase):
         self.assertEqual(self.client.post("/api/acs/visitas", json={**schedule, "hora": "15:00"}).status_code, 409)
 
         with TestClient(create_app(db_path=self.db, credentials=None)) as reopened:
+            self.assertEqual(self.login(reopened).status_code, 200)
             self.assertEqual(reopened.get("/api/acs/visitas").json(), {"visitas": [expected]})
+            self.assertIn("P03", {patient["id"] for patient in reopened.get("/api/pacientes").json()["pacientes"]})
             completion = reopened.post("/api/acs/visitas/visita-luzia-1/realizar")
             self.assertEqual(completion.status_code, 200, completion.text)
             completed = completion.json()["visita"]
@@ -104,6 +111,7 @@ class DemoTests(unittest.TestCase):
             self.assertEqual(reopened.post("/api/acs/visitas/visita-luzia-1/realizar").json(), {"visita": completed})
 
         with TestClient(create_app(db_path=self.db, credentials=None)) as reopened:
+            self.assertEqual(self.login(reopened).status_code, 200)
             self.assertEqual(reopened.get("/api/acs/visitas").json(), {"visitas": [completed]})
             new_schedule = {**schedule, "encaminhamento_id": "visita-luzia-2"}
             self.assertIsNone(reopened.post("/api/acs/visitas", json=new_schedule).json()["visita"]["realizada_em"])
@@ -119,6 +127,15 @@ class DemoTests(unittest.TestCase):
         self.assertEqual(self.client.post("/api/acs/visitas/visita-inexistente/realizar").status_code, 404)
         self.assertEqual(self.client.get("/api/acs/visitas").json(), {"visitas": []})
 
+    def test_upgrading_the_previous_database_preserves_the_queue(self):
+        legacy = Path(self.temp_dir.name) / "legacy.sqlite3"
+        with closing(sqlite3.connect(legacy)) as connection, connection:
+            connection.execute("CREATE TABLE pacientes (id TEXT PRIMARY KEY, dados TEXT NOT NULL)")
+        for _ in range(2):
+            with TestClient(create_app(db_path=legacy, credentials=None)) as reopened:
+                self.assertEqual(self.login(reopened).status_code, 200)
+                self.assertEqual(len(reopened.get("/api/pacientes").json()["pacientes"]), 15)
+
     def test_accepts_utf8_bom_and_download_returns_packaged_example(self):
         sample = self.client.get("/api/importacoes/pec/exemplo")
         self.assertEqual(sample.status_code, 200)
@@ -132,13 +149,13 @@ class DemoTests(unittest.TestCase):
         self.assertTrue(all(result.status_code == 200 for result in results))
         self.assertEqual(sum(result.json()["novas_doses"] for result in results), 3)
 
-    def test_authentication_protects_panel_and_data_when_configured(self):
+    def test_configured_basic_auth_preserves_api_access(self):
         with TestClient(create_app(db_path=self.db, credentials=("equipe", "senha-de-teste-segura"))) as guarded:
             self.assertEqual(guarded.get("/api/pacientes").status_code, 401)
-            self.assertEqual(guarded.get("/painel", auth=("equipe", "incorreta")).status_code, 401)
+            self.assertEqual(guarded.get("/api/pacientes", auth=("equipe", "incorreta")).status_code, 401)
             self.assertEqual(guarded.get("/api/pacientes", auth=("equipe", "senha-de-teste-segura")).status_code, 200)
 
-    def test_frontend_routes_serve_the_build_and_require_demo_access(self):
+    def test_frontend_routes_serve_the_login_shell_without_api_access(self):
         build = Path(self.temp_dir.name) / "build"
         build.mkdir()
         entry = "<!doctype html><title>ProAPS</title>"
@@ -146,13 +163,95 @@ class DemoTests(unittest.TestCase):
         auth = ("equipe", "senha-de-teste-segura")
         with patch("backend.main.FRONTEND_DIR", build):
             with TestClient(create_app(db_path=self.db, credentials=auth)) as guarded:
-                for route in ("/", "/painel", "/paciente/P01", "/acs", "/chamada-paciente", "/whatsapp-paciente"):
+                for route in ("/", "/login", "/inicio", "/painel", "/paciente/P01", "/acs", "/chamada-paciente", "/whatsapp-paciente"):
                     with self.subTest(route=route):
-                        self.assertEqual(guarded.get(route).status_code, 401)
-                        response = guarded.get(route, auth=auth)
+                        response = guarded.get(route)
                         self.assertEqual(response.status_code, 200)
                         self.assertEqual(response.text, entry)
+                self.assertEqual(guarded.get("/api/pacientes").status_code, 401)
                 self.assertEqual(guarded.get("/api/rota-inexistente", auth=auth).status_code, 404)
+
+    def territorial_import(self, value):
+        payload = value.encode("utf-8") if isinstance(value, str) else value
+        return self.client.post(
+            "/api/importacoes/territorial", content=payload, headers={"Content-Type": "text/csv"},
+        )
+
+    def test_session_is_required_and_logout_revokes_cookie(self):
+        with TestClient(create_app(db_path=self.db, credentials=None), base_url="https://testserver") as client:
+            self.assertEqual(client.get("/api/pacientes").status_code, 401)
+            self.assertEqual(client.post("/api/importacoes/territorial").status_code, 401)
+            self.assertEqual(self.login(client, "incorreta").status_code, 401)
+            self.assertFalse(client.get("/api/sessao").json()["autenticada"])
+            login = self.login(client)
+            self.assertEqual(login.status_code, 200)
+            self.assertIn("HttpOnly", login.headers["set-cookie"])
+            self.assertIn("Secure", login.headers["set-cookie"])
+            self.assertIn("SameSite=lax", login.headers["set-cookie"])
+            saved = client.cookies.get("proaps_ubs_session")
+            self.assertTrue(client.get("/api/sessao").json()["autenticada"])
+            self.assertEqual(client.get("/api/pacientes").status_code, 200)
+            self.assertEqual(client.post("/api/logout").status_code, 204)
+            client.cookies.set("proaps_ubs_session", saved)
+            self.assertEqual(client.get("/api/pacientes").status_code, 401)
+
+    def test_territorial_csv_populates_existing_queue_and_updates_by_id(self):
+        first = self.territorial_import(
+            "Código;Paciente;Micro área;Grupo;Motivo;Idade;Distância km\n"
+            "DEMO-FAM01;Lia Fictícia;04;Vacinação;Revisar cartão;8;2,1\n"
+            "DEMO-FAM02;Caio Fictício;;;;;\n"
+        )
+        self.assertEqual(first.status_code, 200, first.text)
+        self.assertEqual(first.json(), {"pacientes": 2, "novos": 2, "atualizados": 0, "mapeamento": "regras"})
+        lia, caio = self.patients()
+        self.assertEqual((lia["id"], lia["microarea"], lia["distancia_ubs_km"]), ("DEMO-FAM01", "04", 2.1))
+        self.assertEqual(lia["pendencia_resumo"], "Revisar cartão")
+        self.assertTrue(all(patient["sintetico"] for patient in (lia, caio)))
+        self.assertIsNone(caio["idade"])
+        self.assertIsNone(caio["clinico"]["hba1c_ultimo"])
+        update = self.territorial_import("id,nome,microárea\nDEMO-FAM01,Lia Fictícia,01\n")
+        self.assertEqual(update.json()["atualizados"], 1)
+        with TestClient(create_app(db_path=self.db, credentials=None)) as reopened:
+            self.login(reopened)
+            patients = reopened.get("/api/pacientes").json()["pacientes"]
+        self.assertEqual([(patient["id"], patient["microarea"]) for patient in patients],
+                         [("DEMO-FAM01", "01"), ("DEMO-FAM02", "")])
+        self.assertEqual(patients[0]["idade"], 8)
+        self.assertEqual(patients[0]["linha_cuidado"], "Vacinação")
+
+    def test_territorial_upload_rejects_invalid_rows_without_partial_writes(self):
+        sample = "id;nome;cpf\nDEMO-FAM01;Lu Fictícia;\n"
+        for row in ("DEMO-FAM02;Gil Fictício;123456", "X02;Gil Fictício;", "DEMO-FAM01;Lu Fictícia;"):
+            with self.subTest(row=row):
+                response = self.territorial_import(sample + row)
+                self.assertEqual(response.status_code, 422)
+                self.assertEqual(self.patients(), [])
+
+    def test_territorial_upload_uses_ai_only_for_unmapped_headers(self):
+        with patch("backend.territorial_csv.infer_headers", return_value={
+            "0": "id", "1": "nome", "2": "microarea", "3": "nome",
+        }) as mapper:
+            result = self.territorial_import(
+                "chave alternativa;designação fictícia;setor assistido;outra coluna\nDEMO-FAM01;Lia Fictícia;03;ignorar\n"
+            )
+        self.assertEqual(result.status_code, 200, result.text)
+        self.assertEqual(result.json()["mapeamento"], "ia")
+        self.assertEqual(self.patients()[0]["nome"], "Lia Fictícia")
+        self.assertEqual(self.patients()[0]["microarea"], "03")
+        self.assertEqual(mapper.call_args.args[0], {
+            "0": "chave alternativa", "1": "designação fictícia",
+            "2": "setor assistido", "3": "outra coluna",
+        })
+
+    def test_territorial_upload_accepts_the_download_and_legacy_pec_fixture(self):
+        sample = self.client.get("/api/importacoes/territorial/exemplo")
+        self.assertIn("attachment", sample.headers["content-disposition"])
+        first = self.territorial_import(sample.content)
+        self.assertEqual(first.status_code, 200, first.text)
+        self.assertEqual(first.json()["pacientes"], 15)
+        self.assertEqual(len(self.patients()), 15)
+        self.assertEqual(self.territorial_import(self.csv).json()["doses"], 3)
+        self.assertEqual(len(self.doses()), 3)
 
     def test_hosted_demo_requires_complete_authentication_configuration(self):
         with patch.dict(os.environ, {"PROAPS_HOSTED": "true", "DEMO_USER": "equipe", "DEMO_PASSWORD": ""}, clear=False):
@@ -165,6 +264,34 @@ class DemoTests(unittest.TestCase):
                 self.assertEqual(hosted.get("/api/health").status_code, 401)
                 self.assertEqual(hosted.get("/api/health", auth=("equipe", "0000")).status_code, 401)
                 self.assertEqual(hosted.get("/api/health", auth=("equipe", "1234")).status_code, 200)
+
+    def test_hosted_portal_uses_the_configured_credentials_and_accepts_only_bundled_cases(self):
+        with patch.dict(os.environ, {
+            "PROAPS_HOSTED": "true", "DEMO_USER": "equipe", "DEMO_PASSWORD": "1234",
+            "PROAPS_UBS_USER": "", "PROAPS_UBS_PASSWORD": "",
+        }):
+            app = create_app(db_path=self.db)
+        with TestClient(app, base_url="https://testserver") as hosted:
+            self.assertEqual(self.login(hosted).status_code, 401)
+            login = hosted.post("/api/login", json={"usuario": "equipe", "senha": "1234"})
+            self.assertEqual(login.status_code, 200, login.text)
+            example = hosted.get("/api/importacoes/territorial/exemplo").content
+            headers = {"Content-Type": "text/csv"}
+            with patch("backend.territorial_csv.infer_headers") as mapper:
+                upload = "/api/importacoes/territorial"
+                self.assertEqual(hosted.post(upload, content=example, headers=headers).status_code, 200)
+                new_case = "ID sintético;Nome sintético\nDEMO-EXTRA;Caso Fictício\n".encode()
+                self.assertEqual(hosted.post(upload, content=new_case, headers=headers).status_code, 422)
+                changed = "ID sintético;Nome sintético;Pendência\nDEMO-P01;João;Texto fora do cadastro\n".encode()
+                self.assertEqual(hosted.post(upload, content=changed, headers=headers).status_code, 422)
+                mapper.assert_not_called()
+            self.assertEqual(len(hosted.get("/api/pacientes").json()["pacientes"]), 15)
+
+    def test_invalid_rows_are_rejected_before_contacting_the_mapping_service(self):
+        with patch("backend.territorial_csv.infer_headers") as mapper:
+            malformed = "coluna desconhecida;nome\nSEM-PREFIXO;Nome Fictício\n"
+            self.assertEqual(self.territorial_import(malformed).status_code, 422)
+            mapper.assert_not_called()
 
 
 if __name__ == "__main__":

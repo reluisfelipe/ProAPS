@@ -5,7 +5,7 @@ import { Badge, Empty, Modal, Notice, PageHeading } from '../components'
 import { completeAcsVisit, listAcsVisits, scheduleAcsVisit, useDashboard } from '../data'
 import type { AcsVisit } from '../data'
 import { acsReferralId, demo, journeyFor, useDemo } from '../demo-store'
-import { canonical, dateLabel } from '../model'
+import { areaLabel, canonical, dateLabel } from '../model'
 import type { Patient } from '../model'
 
 type Entry = { id: string; patient: Patient; reason: string; visit?: AcsVisit; legacyVisitedAt?: number }
@@ -64,6 +64,10 @@ export default function PainelACS() {
       recorded.push({ id, patient, reason: referral.reason, legacyVisitedAt: referral.visitedAt })
     }
     return recorded
+  }).sort((first, second) => {
+    const firstTime = first.visit ? first.visit.dia + first.visit.hora : '9999'
+    const secondTime = second.visit ? second.visit.dia + second.visit.hora : '9999'
+    return firstTime.localeCompare(secondTime)
   })
   const visible = entries.filter(({ patient }) => (!area || patient.area === area) &&
     canonical(patient.name + ' ' + patient.id).includes(canonical(query.trim())))
@@ -107,7 +111,7 @@ export default function PainelACS() {
       <div className="section-head"><div><h2>Rota territorial</h2><p>Agenda de demonstração por microárea.</p></div></div>
       <div className="filters acs-filters">
         <label>Microárea<select value={area} onChange={e => setArea(e.target.value)}>
-          <option value="">Todas</option>{areas.map(value => <option key={value} value={value}>{value}</option>)}
+          <option value="">Todas</option>{areas.filter(Boolean).map(value => <option key={value} value={value}>{value}</option>)}
         </select></label>
         <label>Buscar paciente<input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Nome ou ID sintético" /></label>
       </div>
@@ -120,7 +124,7 @@ export default function PainelACS() {
       </Empty>}
       {visits && visible.length > 0 && <div className="acs-groups">
         {areas.filter(value => visible.some(({ patient }) => patient.area === value)).map(value => <section className="acs-group" key={value}>
-          <h3><MapPin size={18} /> Microárea {value}</h3>
+          <h3><MapPin size={18} /> {areaLabel(value)}</h3>
           <div className="street-group">{visible.filter(({ patient }) => patient.area === value).map(entry => {
             const { id, patient, visit, legacyVisitedAt } = entry
             return <article className="visit" key={id}>
@@ -152,7 +156,7 @@ export default function PainelACS() {
         const data = new FormData(event.currentTarget)
         void schedule(selected, String(data.get('dia')), String(data.get('hora')))
       }}>
-        <p>{selected.patient.name} · {selected.patient.id} · Microárea {selected.patient.area}</p>
+        <p>{selected.patient.name} · {selected.patient.id} · {areaLabel(selected.patient.area)}</p>
         <div className="visit-fields">
           <label>Data da visita<input name="dia" type="date" required disabled={saving} /></label>
           <label>Horário da visita<input name="hora" type="time" required disabled={saving} /></label>

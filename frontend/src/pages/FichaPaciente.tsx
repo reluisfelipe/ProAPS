@@ -4,7 +4,7 @@ import { Activity, ArrowRight, CalendarClock, Check, FileText, LockKeyhole, MapP
 import { Badge, Bond, Breadcrumb, Empty, FactorList, ImportedDoses, Loading, Modal, Notice, ReviewActions, Risk, SampleAudio } from '../components'
 import { useDashboard } from '../data'
 import { demo, journeyFor, useDemo } from '../demo-store'
-import { canReview, canonical, clinician, dateLabel, isTele, nurse, orientation, sampleSoap, scenario, scoredFactors, slotLabel, statusLabels, steps, teachBack } from '../model'
+import { areaLabel, canReview, canonical, clinician, dateLabel, isTele, nurse, orientation, sampleSoap, scenario, scoredFactors, slotLabel, statusLabels, steps, teachBack } from '../model'
 import type { Journey, Patient, Soap } from '../model'
 
 const tabs = [
@@ -202,13 +202,13 @@ function Case({ patient }: { patient: Patient }) {
     <Breadcrumb current={patient.name} />
     <div className="page-heading case-heading"><div>
       <div className="title-line"><h1>{patient.name}</h1><Badge tone="blue">Paciente sintético</Badge></div>
-      <p>Ficha online · {patient.id} · {patient.age} anos · Microárea {patient.area}</p>
+      <p>Ficha online · {patient.id} · {patient.age !== null && patient.age + " anos · "}{areaLabel(patient.area)}</p>
     </div><Link className="button" to="/painel">Voltar à fila</Link></div>
     <div className="case-grid">
       <aside className="case-aside">
         <section className="surface inner-card">
           <h2>Contexto do prontuário</h2>
-          <p className="aside-address"><MapPin size={16} /> Microárea {patient.area} · {patient.distance} km da UBS</p>
+          <p className="aside-address"><MapPin size={16} /> {areaLabel(patient.area)}{patient.distance !== null && " · " + patient.distance + " km da UBS"}</p>
           <p><strong>{patient.line}</strong><br />{patient.gap}</p>
           <dl className="recent">{patient.recent.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
           <ImportedDoses doses={patient.vaccines} />

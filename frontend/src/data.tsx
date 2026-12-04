@@ -2,14 +2,15 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import type { ReactNode } from 'react'
 import type { BondStatus, Metric, Patient, Slot, Stratification, VaccineDose } from './model'
 
-type Unit = { nome: string; municipio: string }
+export type Unit = { nome: string; municipio: string }
+type Session = { autenticada: boolean; ubs: Unit | null }
 type SourceBond = 'bom' | 'fragil' | 'em_estabilizacao'
 type ReportedPatient = {
   id: string
   nome: string
-  idade: number
+  idade: number | null
   microarea: string
-  distancia_ubs_km: number
+  distancia_ubs_km: number | null
   linha_cuidado: string
   pendencia_resumo: string
   vacinas_importadas: VaccineDose[]
@@ -22,19 +23,19 @@ type ReportedPatient = {
     gestante_semanas: number | null
     dias_pos_parto?: number
     vacinas_atrasadas: string[]
-    idas_upa_90d: number
-    internacao_12m: number
-    dias_atraso_farmacia: number
-    receita_vencida: boolean
+    idas_upa_90d: number | null
+    internacao_12m: number | null
+    dias_atraso_farmacia: number | null
+    receita_vencida: boolean | null
   }
   vinculo: {
-    status_atual: SourceBond
-    no_shows_12m: number
-    dias_sem_consulta_aps: number
+    status_atual: SourceBond | null
+    no_shows_12m: number | null
+    dias_sem_consulta_aps: number | null
     ultimo_lead_time_dias: number | null
   }
   vulnerabilidade: {
-    dificuldade_locomocao: boolean
+    dificuldade_locomocao: boolean | null
   }
 }
 
@@ -65,19 +66,21 @@ function mapPatient(source: ReportedPatient): Patient {
   if (c.ccu_meses_atraso !== null) recent.push(['Rastreamento de colo do útero', c.ccu_meses_atraso ? c.ccu_meses_atraso + ' meses de atraso' : 'Em dia'])
   if (c.gestante_semanas !== null) recent.push(['Gestação', c.gestante_semanas + ' semanas'])
   if (c.dias_pos_parto !== undefined) recent.push(['Pós-parto', c.dias_pos_parto + ' dias'])
-  if (c.dias_atraso_farmacia > 0) recent.push(['Farmácia', c.dias_atraso_farmacia + ' dias de atraso'])
+  if (c.dias_atraso_farmacia && c.dias_atraso_farmacia > 0) recent.push(['Farmácia', c.dias_atraso_farmacia + ' dias de atraso'])
   if (c.receita_vencida) recent.push(['Receita', 'Vencida'])
-  if (c.idas_upa_90d > 0) recent.push(['Passagens em UPA (90 dias)', String(c.idas_upa_90d)])
-  if (c.internacao_12m > 0) recent.push(['Internações (12 meses)', String(c.internacao_12m)])
+  if (c.idas_upa_90d && c.idas_upa_90d > 0) recent.push(['Passagens em UPA (90 dias)', String(c.idas_upa_90d)])
+  if (c.internacao_12m && c.internacao_12m > 0) recent.push(['Internações (12 meses)', String(c.internacao_12m)])
   if (c.vacinas_atrasadas.length > 0) recent.push(['Vacinas em atraso', c.vacinas_atrasadas.join(', ')])
-  const bondFactors: Metric[] = [['Faltas (12 meses)', String(v.no_shows_12m)], ['Dias sem consulta APS', String(v.dias_sem_consulta_aps)]]
+  const bondFactors: Metric[] = []
+  if (v.no_shows_12m !== null) bondFactors.push(['Faltas (12 meses)', String(v.no_shows_12m)])
+  if (v.dias_sem_consulta_aps !== null) bondFactors.push(['Dias sem consulta APS', String(v.dias_sem_consulta_aps)])
   if (v.ultimo_lead_time_dias !== null) bondFactors.push(['Espera pelo último atendimento', v.ultimo_lead_time_dias + ' dias'])
   if (source.vulnerabilidade.dificuldade_locomocao) bondFactors.push(['Dificuldade de locomoção', 'Registrada no cenário'])
   const score = source.estratificacao ?? undefined
-  const bondStatus = score ? bondStatuses[score.classe_vinculo === 'estabilizacao' ? 'em_estabilizacao' : score.classe_vinculo] : bondStatuses[v.status_atual]
+  const bondStatus = score ? bondStatuses[score.classe_vinculo === 'estabilizacao' ? 'em_estabilizacao' : score.classe_vinculo] : v.status_atual ? bondStatuses[v.status_atual] : 'Não informado'
   return {
     id: source.id, name: source.nome, age: source.idade, area: source.microarea,
-    distance: numberFormat.format(source.distancia_ubs_km),
+    distance: source.distancia_ubs_km === null ? null : numberFormat.format(source.distancia_ubs_km),
     line: source.linha_cuidado, gap: source.pendencia_resumo,
     bondStatus, bondFactors, recent, vaccines: source.vacinas_importadas,
     ciap: c.comorbidades_ciap2, stratification: score,
@@ -86,6 +89,9 @@ function mapPatient(source: ReportedPatient): Patient {
 
 async function requestJson<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch(path, options)
+  if (response.status === 401 && path !== '/api/login') {
+    window.dispatchEvent(new Event('proaps:session-expired'))
+  }
   let result: unknown
   try {
     result = await response.json()
@@ -97,6 +103,31 @@ async function requestJson<T>(path: string, options?: RequestInit): Promise<T> {
     throw new Error(typeof detail === 'string' ? detail : 'O serviço não respondeu. Tente novamente.')
   }
   return result as T
+}
+
+export function getSession(signal?: AbortSignal) {
+  return requestJson<Session>('/api/sessao', { signal })
+}
+
+export function loginUbs(usuario: string, senha: string) {
+  return requestJson<Session>('/api/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ usuario, senha }),
+  })
+}
+
+export async function logoutUbs() {
+  const response = await fetch('/api/logout', { method: 'POST' })
+  if (!response.ok) throw new Error('Não foi possível sair. Tente novamente.')
+}
+
+export function importTerritorialCsv(file: File) {
+  return requestJson<{ pacientes: number; mapeamento: 'ia' | 'regras' }>('/api/importacoes/territorial', {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/csv' },
+    body: file,
+  })
 }
 
 export async function importSample() {

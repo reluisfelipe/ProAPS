@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link, NavLink, Outlet, useMatch } from 'react-router-dom'
-import { Activity, CalendarDays, Check, ChevronRight, ClipboardList, Download, FileUp, HeartPulse, Info, MapPinned, MessageCircle, Phone, Play, RotateCcw, ShieldAlert, Square, Users, X } from 'lucide-react'
+import { Activity, CalendarDays, Check, ChevronRight, ClipboardList, Download, FileUp, HeartPulse, House, Info, LogOut, MapPinned, MessageCircle, Phone, Play, RotateCcw, ShieldAlert, Square, Users, X } from 'lucide-react'
 import { importSample, useDashboard } from './data'
 import { demo, useDemo } from './demo-store'
 import { bondLabel, MAX_PRIORITY, openSlots } from './model'
@@ -14,7 +14,7 @@ export function LegalBanner({ compact = false }: { compact?: boolean }) {
 }
 
 export function Brand() {
-  return <Link className="brand" to="/painel" aria-label="ProAPS, Fila Territorial"><span className="brand-mark"><Activity size={23} strokeWidth={2.25} /></span><span>Pro<span className="brand-accent">APS</span><small>Atenção Primária à Saúde</small></span></Link>
+  return <Link className="brand" to="/" aria-label="ProAPS, página inicial"><span className="brand-mark"><Activity size={23} strokeWidth={2.25} /></span><span>Pro<span className="brand-accent">APS</span><small>Atenção Primária à Saúde</small></span></Link>
 }
 
 export function Modal({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
@@ -26,12 +26,13 @@ export function Modal({ title, close, children }: { title: string; close: () => 
   </dialog>
 }
 
-export function Shell() {
+export function Shell({ onLogout }: { onLogout: () => Promise<void> }) {
   const { journeys } = useDemo()
   const { unit, patients, slots, refresh } = useDashboard()
   const isPanel = useMatch('/painel')
   const [resetOpen, setResetOpen] = useState(false)
   const [importing, setImporting] = useState(false)
+  const [signingOut, setSigningOut] = useState(false)
   const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null)
   const all = Object.values(journeys)
   const available = openSlots(slots, all)
@@ -59,6 +60,16 @@ export function Shell() {
       setImporting(false)
     }
   }
+  async function signOut() {
+    setSigningOut(true)
+    try {
+      await onLogout()
+    } catch (error) {
+      setNotice({ text: error instanceof Error ? error.message : 'Não foi possível sair. Tente novamente.', error: true })
+    } finally {
+      setSigningOut(false)
+    }
+  }
   return <>
     <a href="#conteudo" className="skip">Ir para o conteúdo</a>
     <div className="shell-top">
@@ -68,6 +79,7 @@ export function Shell() {
           <Brand />
           <div className="unit"><strong>{unit.nome}</strong><small>{unit.municipio}</small></div>
           <nav aria-label="Navegação principal" className="main-nav">
+            <NavLink to="/inicio"><House size={17} /> Início</NavLink>
             <NavLink to="/painel"><ClipboardList size={17} /> Fila Territorial</NavLink>
             <NavLink to="/acs"><MapPinned size={17} /> Busca Ativa ACS</NavLink>
           </nav>
@@ -75,6 +87,7 @@ export function Shell() {
             <a className="button icon-button" href="/api/importacoes/pec/exemplo" download aria-label="Baixar CSV de exemplo" title="Baixar CSV de exemplo"><Download size={17} /></a>
             <button onClick={() => void runImport()} disabled={importing}><FileUp size={16} /> {importing ? 'Importando…' : 'Importar CSV de exemplo'}</button>
             <button className="icon-button reset-button" onClick={() => setResetOpen(true)} aria-label="Reset Demo" title="Reset Demo"><RotateCcw size={17} /></button>
+            <button className="icon-button" onClick={() => void signOut()} disabled={signingOut || importing} aria-label="Sair" title="Sair"><LogOut size={17} /></button>
           </div>
         </div>
         {!isPanel && <div className="header-metrics"><div className="header-inner compact-metrics">
@@ -118,7 +131,7 @@ export function Risk({ patient }: { patient: Patient }) {
 
 export function Bond({ patient, journey }: { patient: Patient; journey: Journey }) {
   const label = bondLabel(patient, journey)
-  return <span className="score">{!journey.bond && patient.stratification && <strong>{patient.stratification.score_vinculo}</strong>}<Badge tone={label === 'Frágil' ? 'red' : label === 'Em estabilização' ? 'amber' : 'green'}>{label}</Badge></span>
+  return <span className="score">{!journey.bond && patient.stratification && <strong>{patient.stratification.score_vinculo}</strong>}<Badge tone={label === 'Frágil' ? 'red' : label === 'Em estabilização' ? 'amber' : label === 'Bom vínculo' ? 'green' : 'neutral'}>{label}</Badge></span>
 }
 
 export function FactorList({ label, factors }: { label: string; factors: Metric[] }) {
