@@ -82,6 +82,19 @@ O servidor obtém o [token de conversa da ElevenLabs](https://elevenlabs.io/docs
 - Com `opt_in_lgpd` nulo ou falso, os dados do diálogo ficam vazios no painel. Recusa explícita encerra contatos automáticos e pode deixar uma sinalização para revisão humana. Para urgência simulada, `teleconsulta_bloqueada = true` e `vaga_id = null`. Um agendamento simulado inclui o ID de uma vaga efetivamente reservada no sistema.
 - Repetir o encerramento da mesma conversa mantém um único processamento e uma única reserva. As transições do botão de simulação também preservam o estado já gravado quando a mesma solicitação é repetida imediatamente.
 
+## Mensageiro demo · Etapas 3 e 4
+
+| Rota | Entrada | Resposta de sucesso |
+| --- | --- | --- |
+| `GET /api/mensageiro/{paciente_id}` | ID do paciente na rota e sessão da UBS. | `200 {conversa}`, com `null` antes do acionamento do mensageiro. |
+| `POST /api/mensageiro/{paciente_id}/responder` | `{chamada_id, versao, acao, vaga_id?}`. Use a versão da última conversa recebida. Inclua `vaga_id` ao confirmar um horário oferecido. | `200 {conversa}`. O mesmo pedido pode ser repetido sem duplicar a resposta. Uma versão desatualizada ou uma vaga que ficou indisponível retorna `409`. |
+
+A conversa traz `paciente_id`, `chamada_id`, `status_fluxo`, `versao`, `etapa`, `mensagem_inicial`, `mensagens`, `vagas`, `vaga_id` e `motivo`. As etapas são `consentimento`, `sinais`, `barreira`, `agendamento` e `encerrado`. O mensageiro usa respostas guiadas com dados sintéticos.
+
+O consentimento precede as perguntas clínicas. A resposta incompleta recebe um pedido de esclarecimento. Se continuar incompleta, a equipe territorial é acionada. Recusa explícita registra `OPT_OUT` e encerra o contato digital. Sinal de alarme leva a `URGENCIA_SAMU_UPA`, sem reserva. O caso estável usa a mesma agenda da ligação, com confirmação explícita de um horário. A confirmação presencial, a sala Jitsi quando aplicável e a régua após assinatura seguem as etapas já descritas neste contrato.
+
+O evento `mensageiro_atualizado` entrega somente `paciente_id`, `chamada_id` e `status_fluxo` para sincronizar a ficha e o celular. Depois de um atendimento pelo mensageiro, `chamada.canal` é `mensageiro` e `conversation_id` é nulo.
+
 ## Resumo da consulta (SOAP) · Etapa 5
 
 | Rota implementada | Entrada | Resposta de sucesso |

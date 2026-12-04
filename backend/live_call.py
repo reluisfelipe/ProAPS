@@ -186,18 +186,12 @@ def finish_processing(path, patient_id, call_id, status, summary=None, requested
             return None
         if summary is not None:
             if requested_slot is not None:
-                available = any(
-                    slot["id"] == requested_slot and slot["modalidade"] == modality and not slot["ocupada"]
-                    for slot in database.load_slots(connection)
-                )
+                available = next((
+                    slot for slot in database.load_slots(connection)
+                    if slot["id"] == requested_slot and slot["modalidade"] == modality and not slot["ocupada"]
+                ), None)
                 if available:
-                    connection.execute(
-                        "INSERT INTO reservas (vaga_id, paciente_id, chamada_id) VALUES (?, ?, ?)",
-                        (requested_slot, patient_id, call_id),
-                    )
-                    summary["vaga_id"] = requested_slot
-                    if modality == "teleconsulta":
-                        summary["jitsi_room"] = "proaps-demo-" + call_id
+                    database.reserve_slot(connection, patient_id, call_id, available, summary)
                 else:
                     status = contact.ACS
                     summary["motivo_roteamento"] = "A vaga combinada não está mais disponível. Revisão da equipe."

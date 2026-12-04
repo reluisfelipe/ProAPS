@@ -1,28 +1,33 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, MessageCircle } from 'lucide-react'
-import { ClinicIcon, LegalBanner } from '../components'
+import { ClinicIcon, LegalBanner, Loading, Notice } from '../components'
 import { useDashboard } from '../data'
-import { answerMarker, answers, errorMessage, getAftercare, getCall, markerTitles, simulateCall, useWorkflowResource } from '../workflow'
+import { slotLabel } from '../model'
 import type { Step } from '../model'
+import { answerMarker, answerMessenger, answers, errorMessage, getAftercare, getMessenger, markerTitles, useWorkflowResource } from '../workflow'
+import type { MessengerAction } from '../workflow'
 import { RecordedAudio } from './FichaPaciente'
+import MessengerOptions from './MessengerOptions'
 
 export default function WhatsAppMobile() {
   const [params, setParams] = useSearchParams()
-  const { unit, patients, refresh } = useDashboard()
-  const eligible = patients.filter(p => ['FALLBACK_WHATSAPP', 'CONDUTA_VALIDADA', 'REGUA_LONGITUDINAL'].includes(p.status))
-  const id = params.get('paciente')?.toUpperCase() ?? eligible[0]?.id
+  const { unit, patients, slots, refresh } = useDashboard()
+  const requested = params.get('paciente')?.toUpperCase()
+  const eligible = patients.filter(p => p.id === requested ||
+    ['FALLBACK_WHATSAPP', 'CONDUTA_VALIDADA', 'REGUA_LONGITUDINAL'].includes(p.status))
+  const id = requested ?? eligible[0]?.id
   const patient = patients.find(p => p.id === id)
-  const callResource = useWorkflowResource(patient?.id, getCall)
+  const messenger = useWorkflowResource(patient?.id, getMessenger)
   const aftercare = useWorkflowResource(patient?.id, getAftercare)
-  const call = callResource.data?.chamada
-  const fallback = call?.mensagem_whatsapp
+  const conversation = messenger.data?.conversa
+  const booking = slots.find(slot => slot.id === conversation?.vaga_id)
   const plan = aftercare.data?.plano_pos_consulta
   const markers = (aftercare.data?.regua ?? []).filter(marker => marker.status !== 'AGENDADO')
   const bottom = useRef<HTMLDivElement>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  useEffect(() => { bottom.current?.scrollIntoView({ block: 'nearest' }) }, [id, markers.length])
+  useEffect(() => { bottom.current?.scrollIntoView({ block: 'nearest' }) }, [id, conversation?.versao, markers.length])
 
   async function reply(marker: Step, value: string) {
     if (!patient) return
@@ -37,16 +42,18 @@ export default function WhatsAppMobile() {
       setBusy(false)
     }
   }
-  async function noReply() {
-    if (!call) return
+
+  async function respond(action: MessengerAction, slot?: string) {
+    if (!patient || !conversation || busy) return
+    if (!requested) setParams({ paciente: patient.id }, { replace: true })
     setBusy(true)
     setError('')
     try {
-      await simulateCall(call, 'sem_resposta')
-      await Promise.all([callResource.retry(), refresh()])
+      await answerMessenger(patient.id, conversation, action, slot)
     } catch (failure) {
       setError(errorMessage(failure))
     } finally {
+      await Promise.all([messenger.retry(), refresh()])
       setBusy(false)
     }
   }
@@ -59,31 +66,47 @@ export default function WhatsAppMobile() {
     </header>
     <main className="chat-messages">
       {eligible.length > 1 && <label>Caso da demonstração
-        <select value={eligible.some(p => p.id === id) ? id : ''} onChange={event => { setError(''); setParams({ paciente: event.target.value }) }}>
+        <select disabled={busy} value={eligible.some(p => p.id === id) ? id : ''}
+          onChange={event => { setError(''); setParams({ paciente: event.target.value }) }}>
           {!eligible.some(p => p.id === id) && <option value="">Escolha um caso</option>}
           {eligible.map(p => <option key={p.id} value={p.id}>{p.name} · {p.id}</option>)}
         </select>
       </label>}
-      <div className="chat-date">{patient ? 'Demonstração · ' + patient.id : 'Ambiente de demonstração'}</div>
-      {(error || callResource.error || aftercare.error) && <p role="alert">{error || callResource.error || aftercare.error}</p>}
-      {!fallback && !plan && !markers.length ? <div className="chat-empty">
-        <MessageCircle size={32} /><h1>Aguardando mensagem da UBS</h1><p>As mensagens são enviadas pelo painel da demonstração.</p>
-      </div> : <div className="bubbles" aria-label="Conversa da demonstração" role="log">
-        {fallback && <div className="bubble in"><p>{fallback.texto}</p><RecordedAudio src={fallback.audio_url} label="Mensagem da UBS" />
-          <button disabled={busy} onClick={() => void noReply()}>Simular sem resposta</button>
+      <div className="chat-date">{patient ? patient.name + ' · ' + patient.id : 'Ambiente de demonstração'}</div>
+      {(error || messenger.error || aftercare.error) && <Notice tone="red">
+        <p role="alert">{error || messenger.error || aftercare.error}</p>
+        {(messenger.error || aftercare.error) && <button disabled={busy}
+          onClick={() => void Promise.all([messenger.retry(), aftercare.retry()])}>Atualizar conversa</button>}
+      </Notice>}
+      {patient && !messenger.data && !messenger.error ? <Loading label="Carregando conversa" /> :
+        !conversation && !plan && !markers.length ? <div className="chat-empty">
+          <MessageCircle size={32} /><h1>Aguardando mensagem da UBS</h1><p>As mensagens são enviadas pelo painel da demonstração.</p>
+        </div> : <div className="bubbles" aria-label="Conversa da demonstração" role="log">
+          {conversation && <>
+            <div className="bubble in"><p>{conversation.mensagem_inicial.texto}</p>
+              <RecordedAudio src={conversation.mensagem_inicial.audio_url} label="Mensagem da UBS" />
+            </div>
+            {conversation.mensagens.map((message, index) =>
+              <div className={'bubble ' + (message.autor === 'paciente' ? 'out' : 'in')} key={index}>
+                <p>{message.texto}</p>
+              </div>)}
+            {conversation.motivo && <Notice tone={conversation.status_fluxo === 'URGENCIA_SAMU_UPA' ? 'red' : booking ? 'green' : undefined}>
+              <div><p>{conversation.motivo}</p>{booking && <p><strong>{slotLabel(booking)} · {booking.id}</strong></p>}</div>
+            </Notice>}
+          </>}
+          {plan && <div className="bubble in"><p>{plan.orientacao_simples}</p><p>{plan.pergunta_teach_back}</p><RecordedAudio src={plan.audio_url} label="Orientação em áudio" /></div>}
+          {markers.map(marker => <div className="bubble in" key={marker.marco}>
+            <strong>{marker.marco} · {markerTitles[marker.marco]}</strong><p>{marker.mensagem}</p><RecordedAudio src={marker.audio_url} label="Lembrete em áudio" />
+            {marker.status === 'ENVIADO' && <div className="quick-options">
+              {answers[marker.marco].map(([value, label]) => <button disabled={busy} key={value} onClick={() => void reply(marker.marco, value)}>{label}</button>)}
+              <button disabled={busy} onClick={() => void reply(marker.marco, 'sem_resposta')}>Simular sem resposta</button>
+            </div>}
+            {marker.resposta && <small>Resposta registrada · {answers[marker.marco].find(([value]) => value === marker.resposta)?.[1] ?? 'Sem resposta'}</small>}
+          </div>)}
         </div>}
-        {plan && <div className="bubble in"><p>{plan.orientacao_simples}</p><p>{plan.pergunta_teach_back}</p><RecordedAudio src={plan.audio_url} label="Orientação em áudio" /></div>}
-        {markers.map(marker => <div className="bubble in" key={marker.marco}>
-          <strong>{marker.marco} · {markerTitles[marker.marco]}</strong><p>{marker.mensagem}</p><RecordedAudio src={marker.audio_url} label="Lembrete em áudio" />
-          {marker.status === 'ENVIADO' && <div className="quick-options">
-            {answers[marker.marco].map(([value, label]) => <button disabled={busy} key={value} onClick={() => void reply(marker.marco, value)}>{label}</button>)}
-            <button disabled={busy} onClick={() => void reply(marker.marco, 'sem_resposta')}>Simular sem resposta</button>
-          </div>}
-          {marker.resposta && <small>Resposta registrada · {answers[marker.marco].find(([value]) => value === marker.resposta)?.[1] ?? 'Sem resposta'}</small>}
-        </div>)}
-      </div>}
-      {patient?.status === 'ENCAMINHADO_ACS' && <p className="chat-date">Caso encaminhado à equipe territorial</p>}
       <div ref={bottom} />
+      {conversation && <MessengerOptions key={conversation.chamada_id} conversation={conversation} busy={busy}
+        answer={(action, slot) => void respond(action, slot)} />}
     </main>
     <footer className="chat-footer"><MessageCircle size={16} /> Canal de mensagens simulado</footer>
   </div>
