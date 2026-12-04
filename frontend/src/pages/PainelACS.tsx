@@ -146,7 +146,9 @@ export default function PainelACS() {
         {groups.map(group => <section className="acs-group" key={group.area}>
           <h3><MapPin size={18} /> {areaLabel(group.area)}</h3>
           {group.streets.map(([key, street]) => <section className="street-group" key={key}>
-            <h4>{street.label ?? 'Logradouro não informado'}</h4>
+            <header className="street-heading">
+              <h4><span className="acs-print-only street-area">{areaLabel(group.area)} · </span>{street.label ?? 'Logradouro não informado'}</h4>
+            </header>
             {street.entries.map(entry => {
               const { id, patient, visit } = entry
               return <article className="visit" key={id}>
