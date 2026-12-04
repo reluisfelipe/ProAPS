@@ -18,6 +18,7 @@ type ReportedPatient = {
   status_fluxo: FlowStatus
   prioridade_equipe: number | null
   encaminhamento_acs?: Patient['referral']
+  alerta_revisao_clinica?: Patient['clinicalReview']
   vinculo_pos_consulta?: SourceBond | null
   clinico: {
     comorbidades_ciap2: string[]
@@ -94,6 +95,7 @@ function mapPatient(source: ReportedPatient): Patient {
     bondFactors, recent, vaccines: source.vacinas_importadas,
     status: source.status_fluxo, teamPriority: source.prioridade_equipe, referral: source.encaminhamento_acs,
     ciap: c.problemas_ciap2 ?? c.comorbidades_ciap2, stratification: score,
+    clinicalReview: source.alerta_revisao_clinica,
   }
 }
 

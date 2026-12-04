@@ -129,6 +129,52 @@ fieldset { min-width: 0; }
 .metric-card > strong { display: block; margin-top: 7px; font-size: 1.85rem; line-height: 1.15; letter-spacing: -.045em; }
 .metric-card > span { color: var(--muted); font-size: .75rem; display: block; margin-top: 3px; }
 .section-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 16px 18px; }
+.clinical-review {
+  margin-bottom: 22px;
+  border-color: #fde68a;
+}
+.clinical-review h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.clinical-review h2 svg { flex: none; color: var(--amber); }
+.clinical-review-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: 8px 18px;
+  margin: 0;
+  padding: 0 18px 14px;
+  list-style: none;
+}
+.clinical-review-list li {
+  min-width: 0;
+  padding-block: 8px;
+  border-top: 1px solid var(--border);
+}
+.clinical-review-list a {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  min-height: 24px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.clinical-review-list a svg { flex: none; }
+.clinical-review-list small { color: var(--muted); font-weight: 500; }
+.clinical-review-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  color: var(--muted);
+  font-size: .8125rem;
+}
+.clinical-review-notice { margin-bottom: 16px; }
+.clinical-review-notice h2 { font-size: 1rem; }
+
 .section-head p, .card-heading p { margin-top: 3px; font-size: .875rem; color: var(--muted); }
 .filters { display: grid; grid-template-columns: minmax(170px, 1.5fr) minmax(84px, .65fr) minmax(130px, 1fr) minmax(110px, .85fr) auto; gap: 12px; align-items: end; padding: 0 18px 16px; }
 .search-field { display: flex; align-items: center; position: relative; width: 100%; }

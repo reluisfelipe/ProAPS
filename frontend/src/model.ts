@@ -32,7 +32,10 @@ export const flowLabels: Record<FlowStatus, string> = {
   REGUA_LONGITUDINAL: 'Acompanhamento liberado',
 }
 
+export type ClinicalReview = { codigo: 'PA_ELEVADA_REGISTRADA'; pressao: string }
+
 export type Patient = {
+  clinicalReview?: ClinicalReview | null
   status: FlowStatus
   teamPriority: number | null
   referral?: { id: string; motivo: string }

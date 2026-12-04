@@ -44,6 +44,7 @@ Referência comum para o servidor, o painel e o celular durante o hackathon. O a
 | `estratificacao` | Objeto calculado pela Etapa 1 com os dados disponíveis, incluindo as vacinas importadas. |
 | `status_fluxo`, `prioridade_equipe` | Estado atual do caso, inicialmente `ESTRATIFICADO`, e prioridade manual numérica ou `null`. |
 | `encaminhamento_acs` | Quando encaminhado, objeto `{id, motivo}`. Use o ID como `encaminhamento_id` na agenda do ACS. |
+| `alerta_revisao_clinica` | `null` ou `{codigo: "PA_ELEVADA_REGISTRADA", pressao}`. Sinaliza a última PA registrada em adulto com sistólica ≥ 160 ou diastólica ≥ 100 mmHg. A equipe da UBS confere a aferição e decide a conduta. O alerta é independente do escore, da ordem da fila e das vagas. |
 
 A Etapa 1 acrescenta `score_clinico` e `score_vinculo` (inteiros de 0 a 100), `classe_risco` (`baixo`, `moderado` ou `alto`), `classe_vinculo` (`bom`, `estabilizacao` ou `fragil`), `fatores_risco` e `fatores_vinculo` (listas de `{fator: texto, pontos: inteiro, fonte: texto}`), `intersecao_critica` (booleano) e `prioridade_final` (número com uma casa decimal, podendo ultrapassar 100 pelo bônus). Os tetos valem para os escores. A interface usa os escores retornados pelo motor e os fatores para explicá-los.
 

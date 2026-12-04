@@ -1,14 +1,43 @@
 import { Fragment, useState } from 'react'
 import { Link, useLocation, useNavigate, useOutletContext } from 'react-router-dom'
-import { ArrowDown, ArrowRight, ChevronDown, CircleHelp, ListFilter, MapPin, Search, Stethoscope } from 'lucide-react'
+import { ArrowDown, ArrowRight, ChevronDown, CircleHelp, ListFilter, MapPin, Search, Stethoscope, TriangleAlert } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { Badge, Bond, Empty, FactorList, ImportedDoses, Modal, PageHeading, ReviewActions, Risk } from '../components'
 import { useDashboard } from '../data'
 import { areaLabel, canonical, flowLabels, scoredFactors, slotDate } from '../model'
-import type { Slot } from '../model'
+import type { Patient, Slot } from '../model'
 
 const bounds = ['Frágil', 'Em estabilização', 'Bom vínculo']
 type Dashboard = { vacancies: number; available: Slot[]; metrics: { title: string; value: number; note: string; icon: LucideIcon; tone: string }[] }
+
+function ClinicalReviewPanel({ patients }: { patients: Patient[] }) {
+  const flagged = patients.flatMap(patient =>
+    patient.clinicalReview ? [{ patient, alert: patient.clinicalReview }] : [],
+  )
+  if (!flagged.length) return null
+
+  return <section className="surface clinical-review" aria-labelledby="clinical-review-title">
+    <div className="section-head">
+      <div>
+        <h2 id="clinical-review-title"><TriangleAlert size={19} aria-hidden="true" /> Revisão clínica prioritária</h2>
+        <p>Confira a pressão registrada e o contexto. A equipe da UBS decide a conduta.</p>
+      </div>
+    </div>
+    <ul className="clinical-review-list">
+      {flagged.map(({ patient, alert }) => <li key={patient.id}>
+        <Link to={'/paciente/' + patient.id}>
+          <span>{patient.name} <small>· {patient.id}</small></span>
+          <ArrowRight size={15} aria-hidden="true" />
+        </Link>
+        <div className="clinical-review-meta">
+          <span>PA registrada <strong>{alert.pressao} mmHg</strong></span>
+          {patient.status === 'ESTRATIFICADO' && patient.stratification?.elegivel_semana_atual === false &&
+            <Badge tone="amber">Fora das vagas</Badge>}
+        </div>
+      </li>)}
+    </ul>
+  </section>
+}
 
 export default function PainelFila() {
   const { metrics, vacancies, available } = useOutletContext<Dashboard>()
@@ -47,6 +76,7 @@ export default function PainelFila() {
         <strong>{value}</strong><span>{note}</span>
       </div>)}
     </section>
+    <ClinicalReviewPanel patients={patients} />
     <section className="surface queue" aria-labelledby="queue-title">
       <div className="section-head"><div><h2 id="queue-title">Pacientes sintéticos</h2><p>{hasScore ? 'Ordenados pela prioridade registrada para a equipe.' : 'Os escores aparecem quando a API fornece a estratificação.'}</p></div><Badge tone="blue"><ListFilter size={14} /> {filtered.length} de {patients.length} pacientes</Badge></div>
       <div className="filters">

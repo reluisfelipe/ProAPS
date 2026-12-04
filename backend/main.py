@@ -153,6 +153,8 @@ def create_app(*, db_path=None, credentials=READ_CREDENTIALS, providers=None):
     @app.get("/api/pacientes")
     def patients():
         patients = risk_engine.ordenar_fila(database.list_patients(path), database.list_slots(path))
+        for patient in patients:
+            patient["alerta_revisao_clinica"] = risk_engine.alerta_revisao_clinica(patient)
         return {"ubs": app.state.ubs, "pacientes": patients}
 
     @app.get("/api/vagas")

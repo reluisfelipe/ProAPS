@@ -22,6 +22,24 @@ def limitar_bloco(fatores, teto):
     return resultado
 
 
+def pressao_valores(pressao):
+    partes = [parte.strip() for parte in (pressao or "").split("/")]
+    if len(partes) == 2 and all(parte.isdecimal() for parte in partes):
+        return tuple(map(int, partes))
+    return None
+
+
+def alerta_revisao_clinica(paciente):
+    idade = paciente.get("idade")
+    valores = pressao_valores(paciente["clinico"].get("pa_ultima"))
+    if idade is None or idade < 18 or valores is None:
+        return None
+    sistolica, diastolica = valores
+    if sistolica >= 160 or diastolica >= 100:
+        return {"codigo": "PA_ELEVADA_REGISTRADA", "pressao": f"{sistolica}/{diastolica}"}
+    return None
+
+
 def fatores_controle(paciente):
     clinico = paciente["clinico"]
     idade = paciente.get("idade")
@@ -32,9 +50,9 @@ def fatores_controle(paciente):
         fatores.append(fator(f"HbA1c {hba1c:g}%".replace(".", ","), 35 if hba1c >= 9 else 20, "MS CAB 36"))
 
     pressao = clinico.get("pa_ultima") or ""
-    partes = [parte.strip() for parte in pressao.split("/")]
-    if len(partes) == 2 and all(parte.isdecimal() for parte in partes):
-        sistolica, diastolica = map(int, partes)
+    valores = pressao_valores(pressao)
+    if valores is not None:
+        sistolica, diastolica = valores
         if sistolica >= 160 or diastolica >= 100:
             fatores.append(fator(f"PA {pressao} mmHg", 30, "MS CAB 37"))
         elif sistolica >= 140 or diastolica >= 90:
