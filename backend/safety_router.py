@@ -35,10 +35,15 @@ def canonical(text):
     return normalize("NFKD", text.lower()).encode("ascii", "ignore").decode("ascii")
 
 
-def without_opening_interjection(text):
+def spoken_reply(text):
     first, separator, rest = text.partition(" ")
     if separator and first.rstrip(",.! ") in {"uai", "ue", "ah", "oh", "oi", "ola"}:
-        return rest.lstrip()
+        text = rest.lstrip()
+    fragment, separator, rest = text.partition("-")
+    if separator and fragment.isalpha() and len(fragment) <= 3:
+        word = re.match(r"[a-z]+", rest)
+        if word and word[0].startswith(fragment) and len(word[0]) > len(fragment):
+            return rest
     return text
 
 
@@ -53,7 +58,7 @@ def consent(turns):
             continue
         asks_permission = bool(PERMISSION.search(asked_about))
         asks_identity = bool(IDENTITY.search(asked_about))
-        reply = without_opening_interjection(text)
+        reply = spoken_reply(text)
         if REFUSAL.search(reply) or (asks_permission and re.match(r"^(?:nao|agora nao|prefiro nao)\b", reply)):
             return False, True
         if "?" in text:
