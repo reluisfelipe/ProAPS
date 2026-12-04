@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field, ValidationError
 from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
 
-from . import contact, database
+from . import aftercare_message, contact, database
 from .pii_sanitizer import sanitize
 from .providers import MAX_MEDIA, ProviderError
 
@@ -27,8 +27,12 @@ briefing (até 3 itens curtos);
 semaforo_clinico (objeto com cor verde, amarelo ou vermelho, titulo, justificativa_ms e sugestao_apoio,
 ou null se não houver base para avaliar). Use amarelo para conflito com barreira registrada.
 Sem sinais suficientes, use null. Não invente posologia, conduta, dados, fontes ou citações.
+No plano da consulta concluída, registre próximos passos. O agendamento que deu origem à consulta atual pertence ao histórico.
 Quando houver plano_proposto, avalie apenas a coerência desse plano e preserve a intenção registrada."""
-ACCESSIBLE = """Reformule exclusivamente o plano fictício já assinado. Retorne JSON sem Markdown com
+ACCESSIBLE = """Reformule exclusivamente os próximos passos do plano fictício já assinado.
+Os dados em consulta_realizada descrevem a consulta que já acabou. Não lembre o paciente de comparecer
+àquela consulta e não pergunte data ou horário dela. Mantenha retornos futuros que constem do plano.
+Mantenha a responsabilidade de cada ação: se consta que a equipe deve agendar algo, não peça ao paciente que agende. Retorne JSON sem Markdown com
 orientacao_simples (até 45 palavras), pergunta_teach_back (pergunta curta que confirme a orientação)
 e script_audio_tts (até 55 palavras). Preserve integralmente a intenção e mantenha nomes, doses e frequências
 idênticos aos do plano. Não inclua instrução, exame, remédio, alerta ou prazo que não conste no texto assinado."""
@@ -255,6 +259,29 @@ def schedule(renewal):
     ]
 
 
+def completed_visit(connection, patient_id, data):
+    if "consulta_realizada" in data:
+        return data["consulta_realizada"]
+    row = connection.execute(
+        """SELECT v.dados FROM reservas r JOIN vagas v ON v.id = r.vaga_id WHERE r.paciente_id = ?""",
+        (patient_id,),
+    ).fetchone()
+    if row is None:
+        return None
+    slot = json.loads(row[0])
+    return {key: slot[key] for key in ("dia", "hora", "modalidade")}
+
+
+def patient_message(path, patient_id, data):
+    if not data or not data.get("plano_pos_consulta"):
+        return None
+    with database.connect(path) as connection:
+        visit = completed_visit(connection, patient_id, data)
+    plan = data["plano_pos_consulta"]
+    source = aftercare_message.pending_plan(data["soap"]["plano"], visit)
+    return plan if aftercare_message.safe_message(plan, source, visit) else None
+
+
 def sign(path, patient_id, signature):
     with database.connect(path) as connection:
         connection.execute("BEGIN IMMEDIATE")
@@ -276,6 +303,7 @@ def sign(path, patient_id, signature):
         current.update(
             status="VALIDADO", soap=submitted["soap"], codigos_ciap2=submitted["codigos_ciap2"],
             receita_vence_em=submitted["receita_vence_em"], plano_pos_consulta=None, regua=schedule(signature.receita_vence_em),
+            consulta_realizada=completed_visit(connection, patient_id, current),
             validacao={"profissional_nome": signature.profissional_nome, "profissional_registro": signature.profissional_registro,
                        "validado_em": timestamp()},
         )
@@ -298,37 +326,54 @@ async def prepare_speech(path, providers, text):
 
 
 async def followup_plan(path, providers, patient_id, data):
-    if data["plano_pos_consulta"] and data["plano_pos_consulta"].get("audio_url"):
-        return data
+    with database.connect(path) as connection:
+        visit = completed_visit(connection, patient_id, data)
     patient = next(patient for patient in database.list_patients(path) if patient["id"] == patient_id)
     names = (patient["nome"], patient["primeiro_nome"])
-    safe_plan = sanitize(data["soap"]["plano"], names)
+    source = aftercare_message.pending_plan(sanitize(data["soap"]["plano"], names), visit)
     existing_plan = data["plano_pos_consulta"]
-    try:
-        if existing_plan:
-            plan = existing_plan
-        else:
-            response = await providers.complete(ACCESSIBLE, {"plano_assinado": safe_plan})
-            plan = {
+    plan = existing_plan if aftercare_message.safe_message(existing_plan, source, visit) else None
+    if plan and plan.get("audio_url"):
+        return data
+    used_model = False
+    if not plan and source.strip():
+        try:
+            response = await providers.complete(ACCESSIBLE, {"plano_assinado": source, "consulta_realizada": visit})
+            suggested = {
                 key: sanitize(value, names) for key, value in AccessiblePlan.model_validate(response).model_dump().items()
             }
-    except (ProviderError, ValidationError):
+            if aftercare_message.safe_message(suggested, source, visit):
+                used_model = True
+                plan = suggested
+        except (ProviderError, ValidationError):
+            pass
+        if not plan and len(source) <= 480:
+            fallback = {"orientacao_simples": source, "pergunta_teach_back": "Qual é o próximo passo combinado com a equipe?",
+                        "script_audio_tts": source}
+            if aftercare_message.safe_message(fallback, source, visit):
+                plan = fallback
+    if not plan and not existing_plan:
         return data
-    media_id, audio = await prepare_speech(path, providers, plan["script_audio_tts"])
+
+    media_id, audio = await prepare_speech(path, providers, plan["script_audio_tts"]) if plan else (None, None)
+    updated = dict(plan, audio_url=f"/api/audio/{media_id}" if media_id else None) if plan else None
     with database.connect(path) as connection:
         connection.execute("BEGIN IMMEDIATE")
         current = load_consultation(connection, patient_id)
         if not current or current["id"] != data["id"]:
             raise HTTPException(409, "O ensaio foi reiniciado durante a geração do plano.")
+        if current["plano_pos_consulta"] != existing_plan:
+            return current
         if audio:
             database.store_audio(connection, media_id, audio)
-        current["plano_pos_consulta"] = dict(plan, audio_url=f"/api/audio/{media_id}" if media_id else None)
+        current["plano_pos_consulta"] = updated
         save(connection, current)
-        if not existing_plan:
-            contact.record_action(
-                connection, patient_id, "ETAPA_6", "IA_ASSISTIVA", "AMD Token Lab e ElevenLabs",
-                "PLANO_ACESSIVEL_GERADO", {"consulta_id": data["id"]}, sanitized=True,
-            )
+        if existing_plan != updated:
+            action = "PLANO_ACESSIVEL_ATUALIZADO" if existing_plan else "PLANO_ACESSIVEL_GERADO"
+            actor = "IA_ASSISTIVA" if used_model else "REGRA_DETERMINISTICA"
+            source_actor = "AMD Token Lab" if used_model else "ProAPS"
+            contact.record_action(connection, patient_id, "ETAPA_6", actor, source_actor,
+                                  action, {"consulta_id": data["id"]}, sanitized=True)
         return current
 
 
