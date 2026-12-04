@@ -8,11 +8,18 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 from backend.main import create_app
 
 
 SAMPLE = Path(__file__).resolve().parents[1] / "data" / "busca_ativa_pec_exemplo.csv"
+APPROVAL = {
+    "acao": "aprovar_ligacao",
+    "profissional_nome": "Profissional de demonstração",
+    "profissional_registro": "REGISTRO-FICTICIO",
+    "observacao_territorial": "Ensaio com dados sintéticos.",
+}
 
 
 class DemoTests(unittest.TestCase):
@@ -42,6 +49,142 @@ class DemoTests(unittest.TestCase):
         self.assertEqual(self.client.get("/api/health").json(), {"status": "ok", "modo": "sintetico"})
         self.assertEqual(self.patients(), [])
         self.assertEqual(len(self.client.get("/api/vagas").json()["vagas"]), 14)
+
+    def load_demo_queue(self):
+        sample = self.client.get("/api/importacoes/territorial/exemplo")
+        response = self.territorial_import(sample.content)
+        self.assertEqual(response.status_code, 200, response.text)
+
+    def test_territorial_queue_explains_scores_and_tracks_available_capacity(self):
+        self.load_demo_queue()
+        patients = self.patients()
+        self.assertEqual(patients[0]["id"], "P01")
+        scores = [patient["estratificacao"] for patient in patients]
+        self.assertEqual([s["prioridade_final"] for s in scores], sorted(
+            (s["prioridade_final"] for s in scores), reverse=True,
+        ))
+        first = scores[0]
+        self.assertEqual((first["score_clinico"], first["score_vinculo"], first["prioridade_final"]), (100, 85, 104.0))
+        self.assertTrue(first["intersecao_critica"])
+        self.assertEqual([f["pontos"] for f in first["fatores_risco"]], [35, 5, 25, 25, 10])
+        self.assertEqual(sum(s["elegivel_semana_atual"] for s in scores), 14)
+        self.assertFalse(scores[-1]["elegivel_semana_atual"])
+        for score in scores:
+            self.assertEqual(sum(f["pontos"] for f in score["fatores_risco"]), score["score_clinico"])
+            self.assertEqual(sum(f["pontos"] for f in score["fatores_vinculo"]), score["score_vinculo"])
+
+    def test_imported_doses_update_risk_once_per_patient(self):
+        self.load_demo_queue()
+        def child_score():
+            return next(p["estratificacao"]["score_clinico"] for p in self.patients() if p["id"] == "P05")
+
+        self.assertEqual(child_score(), 0)
+        self.assertEqual(self.import_csv(self.csv).status_code, 200)
+        self.assertEqual(child_score(), 20)
+        self.assertEqual(self.import_csv(self.csv).json()["novas_doses"], 0)
+        self.assertEqual(child_score(), 20)
+
+    def test_approval_signals_mobile_and_persists_call_and_audit(self):
+        self.load_demo_queue()
+        self.assertEqual(self.client.get("/api/pacientes/P01/chamada").json(), {"chamada": None})
+        with self.client.websocket_connect("/ws/demo", headers={"Origin": "http://testserver"}) as mobile:
+            response = self.client.post("/api/pacientes/P01/aprovar", json=APPROVAL)
+            self.assertEqual(response.status_code, 200, response.text)
+            approval = response.json()
+            self.assertEqual(approval["status_fluxo"], "APROVADO_DISPARO")
+            self.assertEqual(mobile.receive_json(), {"event": "incoming_call", **approval})
+            self.assertEqual(self.client.post("/api/pacientes/P01/aprovar", json=APPROVAL).json(), approval)
+        with TestClient(create_app(db_path=self.db, credentials=None)) as reopened:
+            self.assertEqual(self.login(reopened).status_code, 200)
+            call = reopened.get("/api/pacientes/P01/chamada").json()["chamada"]
+            self.assertEqual(call["id"], approval["chamada_id"])
+            self.assertEqual(call["status_fluxo"], "APROVADO_DISPARO")
+            self.assertIsNone(call["opt_in_lgpd"])
+            self.assertEqual(call["transcript"], [])
+            audit = reopened.get("/api/pacientes/P01/auditoria").json()["audit_logs"]
+            self.assertEqual([entry["acao"] for entry in audit], ["APROVACAO_BUSCA_ATIVA"])
+            self.assertEqual(audit[0]["identificacao_ator"], APPROVAL["profissional_nome"])
+            self.assertIsNone(audit[0]["pii_sanitizado_antes_llm"])
+
+    def test_concurrent_approvals_create_one_call(self):
+        self.load_demo_queue()
+        def approve(_):
+            return self.client.post("/api/pacientes/P01/aprovar", json=APPROVAL)
+
+        with ThreadPoolExecutor(max_workers=4) as executor:
+            responses = list(executor.map(approve, range(4)))
+        self.assertTrue(all(response.status_code == 200 for response in responses))
+        self.assertEqual(len({response.json()["chamada_id"] for response in responses}), 1)
+        self.assertEqual(len(self.client.get("/api/pacientes/P01/auditoria").json()["audit_logs"]), 1)
+
+    def test_review_can_reclassify_and_route_to_acs_without_call(self):
+        self.load_demo_queue()
+        base = {"justificativa": "Revisão territorial fictícia.", "profissional_nome": APPROVAL["profissional_nome"]}
+        route = "/api/pacientes/P03/governanca"
+        self.assertEqual(self.client.post(route, json={**base, "acao": "reclassificar"}).status_code, 422)
+        result = self.client.post(route, json={**base, "acao": "reclassificar", "nova_prioridade": 110})
+        self.assertEqual(result.json()["status_fluxo"], "ESTRATIFICADO")
+        patient = self.patients()[0]
+        self.assertEqual(patient["id"], "P03")
+        self.assertEqual(patient["prioridade_equipe"], 110)
+        self.assertNotEqual(patient["estratificacao"]["prioridade_final"], patient["prioridade_equipe"])
+        result = self.client.post(route, json={**base, "acao": "enviar_acs"})
+        self.assertEqual(result.json()["status_fluxo"], "ENCAMINHADO_ACS")
+        self.assertEqual(self.patients()[0]["encaminhamento_acs"]["motivo"], base["justificativa"])
+        self.assertEqual(self.client.get("/api/pacientes/P03/chamada").json(), {"chamada": None})
+        self.assertEqual(self.client.post("/api/pacientes/P03/aprovar", json=APPROVAL).status_code, 409)
+        self.assertEqual(self.client.post("/api/pacientes/P99/aprovar", json=APPROVAL).status_code, 404)
+
+    def test_fallback_simulation_requires_approval_and_ordered_transitions(self):
+        self.load_demo_queue()
+        self.assertEqual(self.client.post("/api/chamadas/desconhecida/simular", json={"acao": "nao_atendeu"}).status_code, 404)
+        approval = self.client.post("/api/pacientes/P03/aprovar", json=APPROVAL).json()
+        path = f'/api/chamadas/{approval["chamada_id"]}/simular'
+        self.assertEqual(self.client.post(path, json={"acao": "sem_resposta"}).status_code, 409)
+        with self.client.websocket_connect("/ws/demo", headers={"Origin": "http://testserver"}) as mobile:
+            whatsapp = self.client.post(path, json={"acao": "nao_atendeu"}).json()
+            self.assertEqual(whatsapp["chamada"]["status_fluxo"], "FALLBACK_WHATSAPP")
+            self.assertEqual(mobile.receive_json(), {
+                "event": "call_status_changed", "paciente_id": "P03",
+                "chamada_id": approval["chamada_id"], "status_fluxo": "FALLBACK_WHATSAPP",
+            })
+            acs = self.client.post(path, json={"acao": "sem_resposta"}).json()
+            self.assertEqual(acs["chamada"]["status_fluxo"], "ENCAMINHADO_ACS")
+            self.assertEqual(mobile.receive_json()["status_fluxo"], "ENCAMINHADO_ACS")
+        self.assertEqual(self.client.post(path, json={"acao": "sem_resposta"}).json(), acs)
+        self.assertEqual(self.client.get("/api/pacientes/P03/chamada").json(), acs)
+
+    def test_websocket_uses_demo_credentials_and_rejects_cross_origin(self):
+        with TestClient(create_app(db_path=self.db, credentials=("equipe", "1234"))) as guarded:
+            for headers, auth in (
+                ({"Origin": "http://testserver"}, None),
+                ({"Origin": "https://outro.example"}, ("equipe", "1234")),
+                ({"Origin": "https://testserver"}, ("equipe", "1234")),
+                ({}, ("equipe", "1234")),
+            ):
+                with self.assertRaises(WebSocketDisconnect), guarded.websocket_connect("/ws/demo", headers=headers, auth=auth):
+                    pass
+            with guarded.websocket_connect("/ws/demo", headers={"Origin": "http://testserver"}, auth=("equipe", "1234")):
+                pass
+
+    def test_websocket_requires_a_portal_session_without_basic_credentials(self):
+        with TestClient(create_app(db_path=self.db, credentials=None)) as mobile:
+            headers = {"Origin": "http://testserver"}
+            with self.assertRaises(WebSocketDisconnect), mobile.websocket_connect("/ws/demo", headers=headers):
+                pass
+            self.assertEqual(self.login(mobile).status_code, 200)
+            with mobile.websocket_connect("/ws/demo", headers=headers):
+                pass
+            self.assertEqual(mobile.post("/api/logout").status_code, 204)
+            with self.assertRaises(WebSocketDisconnect), mobile.websocket_connect("/ws/demo", headers=headers):
+                pass
+
+    def test_websocket_accepts_the_configured_https_origin_behind_the_proxy(self):
+        with patch.dict(os.environ, {"PROAPS_PUBLIC_ORIGIN": "https://demo.example"}):
+            proxied_app = create_app(db_path=self.db, credentials=("equipe", "1234"))
+        with TestClient(proxied_app) as proxied:
+            with proxied.websocket_connect("/ws/demo", headers={"Origin": "https://demo.example"}, auth=("equipe", "1234")):
+                pass
 
     def test_import_groups_doses_by_patient_and_is_idempotent(self):
         first = self.import_csv(self.csv)

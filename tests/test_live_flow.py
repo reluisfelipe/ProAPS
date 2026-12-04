@@ -1,0 +1,211 @@
+import tempfile
+import unittest
+from datetime import date
+from pathlib import Path
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+from backend.main import create_app
+
+
+class FakeProviders:
+    async def voice_token(self):
+        return {"token": "token-ficticio", "conversation_id": "conv_ficticia"}
+
+    async def conversation(self, conversation_id):
+        return {
+            "status": "done",
+            "transcript": [
+                {"role": "agent", "message": "Você é João e autoriza falar do acompanhamento?", "time_in_call_secs": 0},
+                {"role": "user", "message": "Sim, pode conversar.", "time_in_call_secs": 3},
+                {"role": "user", "message": "Só posso depois do trabalho. Confirmo a vaga V01.", "time_in_call_secs": 7},
+            ],
+        }
+
+    async def complete(self, prompt, payload):
+        if "briefing" in prompt:
+            return {
+                "soap": {"subjetivo": "Relato fictício", "objetivo": None, "avaliacao": "Para revisão", "plano": "Retorno à equipe"},
+                "codigos_ciap2": ["T90"], "briefing": ["Revisar barreiras."],
+                "semaforo_clinico": {"cor": "amarelo", "titulo": "Revisar histórico", "justificativa_ms": "Teste", "sugestao_apoio": None},
+            }
+        if "pergunta_teach_back" in prompt:
+            return {"orientacao_simples": "Combine o retorno com a unidade.", "pergunta_teach_back": "Qual será o próximo passo?",
+                    "script_audio_tts": "Combine o retorno com a unidade."}
+        return {
+            "opt_in_lgpd": True, "recusa_explicita": False, "urgencia_detectada": False,
+            "exige_procedimento_presencial": False, "modalidade_combinada": "teleconsulta",
+            "vaga_id": "V01", "resumo_curto_equipe": "Barreira de horário.", "trechos_destacados": [],
+        }
+
+    async def scribe(self, audio, mime):
+        return "speaker_1: Relato fictício."
+
+    async def speech(self, text):
+        return b"ID3-ficticio", "audio/mpeg"
+
+
+class LiveFlowTests(unittest.TestCase):
+    def setUp(self):
+        work = self.enterContext(tempfile.TemporaryDirectory())
+        self.providers = FakeProviders()
+        self.client = self.enterContext(TestClient(create_app(
+            db_path=Path(work) / "demo.db", credentials=None, providers=self.providers,
+        )))
+        response = self.client.post("/api/login", json={"usuario": "jardimdopequi", "senha": "pequi123"})
+        self.assertEqual(response.status_code, 200)
+        sample = self.client.get("/api/importacoes/territorial/exemplo")
+        result = self.client.post("/api/importacoes/territorial", content=sample.content, headers={"Content-Type": "text/csv"})
+        self.assertEqual(result.status_code, 200, result.text)
+
+    def approve(self, patient="P01"):
+        response = self.client.post(f"/api/pacientes/{patient}/aprovar", json={
+            "acao": "aprovar_ligacao", "profissional_nome": "Enfermeira demo", "profissional_registro": "DEMO-01",
+        })
+        self.assertEqual(response.status_code, 200, response.text)
+        return response.json()["chamada_id"]
+
+    def token(self, patient="P01"):
+        return self.client.post("/api/convai/token", json={"paciente_id": patient, "chamada_id": self.approve(patient)})
+
+    def close_call(self, patient="P01", conversation="conv_ficticia"):
+        return self.client.post("/api/chamadas/encerrar", json={"paciente_id": patient, "conversation_id": conversation})
+
+    def call(self, patient="P01"):
+        return self.client.get(f"/api/pacientes/{patient}/chamada").json()["chamada"]
+
+    def test_token_is_bound_to_the_approved_patient_and_reservation_is_idempotent(self):
+        call_id = self.approve()
+        denied = self.client.post("/api/convai/token", json={"paciente_id": "P02", "chamada_id": call_id})
+        self.assertEqual(denied.status_code, 409)
+        token = self.client.post("/api/convai/token", json={"paciente_id": "P01", "chamada_id": call_id})
+        self.assertEqual(token.status_code, 200, token.text)
+        self.assertEqual(token.json()["conversation_id"], "conv_ficticia")
+        self.assertEqual(self.close_call(conversation="irrelevante").status_code, 409)
+        self.assertEqual(self.close_call().status_code, 202)
+        self.assertEqual(self.call()["status_fluxo"], "AGENDADO_TELECONSULTA")
+        self.assertEqual(self.call()["vaga_id"], "V01")
+        self.assertEqual(self.close_call().status_code, 200)
+        self.assertEqual(sum(vaga.get("ocupada", False) for vaga in self.client.get("/api/vagas").json()["vagas"]), 1)
+
+    def test_alarm_in_patient_speech_blocks_booking_even_if_model_misses_it(self):
+        original = self.providers.conversation
+
+        async def emergency(conversation_id):
+            details = await original(conversation_id)
+            details["transcript"].append({"role": "user", "message": "Não tenho tosse e sinto aperto no peito agora.", "time_in_call_secs": 10})
+            return details
+
+        self.providers.conversation = emergency
+        self.assertEqual(self.token("P02").status_code, 200)
+        self.assertEqual(self.close_call("P02").status_code, 202)
+        call = self.call("P02")
+        self.assertTrue(call["teleconsulta_bloqueada"])
+        self.assertIsNone(call["vaga_id"])
+
+    def test_without_explicit_consent_does_not_publish_the_dialogue(self):
+        async def ambiguous(conversation_id):
+            return {"status": "done", "transcript": [
+                {"role": "agent", "message": "Você é João e podemos falar do acompanhamento?", "time_in_call_secs": 0},
+                {"role": "user", "message": "Sou eu.", "time_in_call_secs": 2},
+            ]}
+
+        self.providers.conversation = ambiguous
+        async def must_not_use_model(*args):
+            self.fail("Uma confirmação de identidade não autoriza o processamento.")
+        self.providers.complete = must_not_use_model
+        self.assertEqual(self.token().status_code, 200)
+        self.assertEqual(self.close_call().status_code, 202)
+        call = self.call()
+        self.assertFalse(call["opt_in_lgpd"])
+        self.assertEqual(call["transcript"], [])
+        self.assertIsNone(call["audio_url"])
+        self.assertIsNone(call["vaga_id"])
+
+    def test_soap_signing_followup_and_reset(self):
+        synthesize = "/api/consultas/P01/sintetizar"
+        sample = {"audio": ("consulta.webm", b"\x1a\x45\xdf\xa3audio-ficticio", "audio/webm")}
+        self.assertEqual(self.client.post(synthesize, files=sample).status_code, 409)
+        self.assertEqual(self.token().status_code, 200)
+        self.assertEqual(self.close_call().status_code, 202)
+        draft = self.client.post(synthesize, files=sample)
+        self.assertEqual(draft.status_code, 200, draft.text)
+        draft = draft.json()["consulta"]
+        self.assertEqual(draft["status"], "RASCUNHO")
+        self.assertEqual(self.client.post("/api/longitudinal/P01/disparar", json={"marco": "D+2"}).status_code, 409)
+        data = {"consulta_id": draft["id"], "soap": draft["soap"], "codigos_ciap2": ["T90"],
+                "profissional_nome": "Médico demo", "profissional_registro": "DEMO-01", "receita_vence_em": "2026-12-10"}
+        signed = self.client.post("/api/consultas/P01/validar", json=data)
+        self.assertEqual(signed.status_code, 200, signed.text)
+        self.assertEqual(signed.json()["consulta"]["status"], "VALIDADO")
+        self.assertEqual(self.client.post("/api/consultas/P01/validar", json=data).json(), signed.json())
+        self.assertEqual(self.client.post(synthesize, files=sample).status_code, 409)
+        dispatched = self.client.post("/api/longitudinal/P01/disparar", json={"marco": "D+2"})
+        self.assertEqual(dispatched.status_code, 200, dispatched.text)
+        reply = self.client.post("/api/longitudinal/P01/resposta", json={"marco": "D+2", "resposta": "retirei"})
+        self.assertEqual(reply.status_code, 200, reply.text)
+        self.assertEqual(reply.json()["vinculo"], "em_estabilizacao")
+        self.assertEqual(self.client.get("/api/indicadores").json()["retornos_d2_confirmados"], 1)
+        self.assertEqual(self.client.post("/api/longitudinal/P01/disparar", json={"marco": "D-5"}).status_code, 200)
+        with patch("backend.consultation.local_date", return_value=date(2026, 12, 4)):
+            renewal = self.client.post("/api/longitudinal/P01/resposta", json={"marco": "D-5", "resposta": "quero_renovar"})
+        self.assertEqual(renewal.json()["marco"]["vaga_id"], "V06")
+        self.assertEqual(self.client.post("/api/demo/reset", json={"confirmar": True}).status_code, 200)
+        self.assertIsNone(self.call())
+        self.assertIsNone(self.client.get("/api/consultas/P01/soap").json()["consulta"])
+        self.assertFalse(any(vaga["ocupada"] for vaga in self.client.get("/api/vagas").json()["vagas"]))
+
+    def test_model_cannot_book_without_a_confirmed_slot(self):
+        original = self.providers.conversation
+
+        async def no_agreement(conversation_id):
+            result = await original(conversation_id)
+            result["transcript"][-1]["message"] = "Só posso depois do trabalho."
+            return result
+
+        self.providers.conversation = no_agreement
+        self.assertEqual(self.token().status_code, 200)
+        self.assertEqual(self.close_call().status_code, 202)
+        self.assertEqual(self.call()["status_fluxo"], "ENCAMINHADO_ACS")
+        self.assertIsNone(self.call()["vaga_id"])
+
+    def test_accepts_explicit_permission_after_identity_and_clear_single_offer(self):
+        async def natural_conversation(conversation_id):
+            lines = [
+                ("agent", "Falo com João, do nosso caso fictício?"),
+                ("user", "Sim, sou o João."),
+                ("user", "Sim, autorizo você a falar sobre meu acompanhamento."),
+                ("agent", "Pode ser dia 4 às 18h, vaga V01?"),
+                ("user", "Sim, pode marcar."),
+            ]
+            return {"status": "done", "transcript": [
+                {"role": role, "message": text, "time_in_call_secs": i}
+                for i, (role, text) in enumerate(lines)
+            ]}
+
+        self.providers.conversation = natural_conversation
+        self.assertEqual(self.token().status_code, 200)
+        self.assertEqual(self.close_call().status_code, 202)
+        self.assertEqual(self.call()["vaga_id"], "V01")
+
+    def test_connection_can_be_reopened_and_sent_to_fallback(self):
+        token = self.token().json()
+        reopen = self.client.post(f'/api/chamadas/{token["chamada_id"]}/reabrir', json={
+            "paciente_id": "P01", "conversation_id": token["conversation_id"],
+        })
+        self.assertEqual(reopen.status_code, 200, reopen.text)
+        self.assertEqual(reopen.json()["status_fluxo"], "APROVADO_DISPARO")
+        self.assertEqual(self.close_call().status_code, 409)
+        fallback = self.client.post(f'/api/chamadas/{token["chamada_id"]}/simular', json={"acao": "nao_atendeu"})
+        self.assertEqual(fallback.status_code, 200)
+        self.assertTrue(self.call()["mensagem_whatsapp"]["audio_url"])
+
+    def test_outside_capacity_needs_reclassification_before_approval(self):
+        approval = {"acao": "aprovar_ligacao", "profissional_nome": "Enfermeira demo", "profissional_registro": "DEMO-01"}
+        self.assertEqual(self.client.post("/api/pacientes/P15/aprovar", json=approval).status_code, 409)
+        self.assertEqual(self.client.post("/api/pacientes/P15/governanca", json={
+            "acao": "reclassificar", "profissional_nome": "Enfermeira demo", "justificativa": "Cenário sintético.",
+            "nova_prioridade": 110,
+        }).status_code, 200)
+        self.assertEqual(self.client.post("/api/pacientes/P15/aprovar", json=approval).status_code, 200)

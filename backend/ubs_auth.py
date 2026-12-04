@@ -5,6 +5,7 @@ import time
 
 from fastapi import FastAPI, HTTPException, Request, Response
 from pydantic import BaseModel, Field
+from starlette.requests import HTTPConnection
 
 from . import database
 
@@ -24,14 +25,14 @@ def password_digest(password: str):
     return hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), SALT, 120_000)
 
 
-def session_hash(request: Request):
+def session_hash(request: HTTPConnection):
     token = request.cookies.get(COOKIE, "")
     if len(token) != 43 or not token.isascii():
         return None
     return hashlib.sha256(token.encode("ascii")).hexdigest()
 
 
-def authenticated(path, request: Request):
+def authenticated(path, request: HTTPConnection):
     digest = session_hash(request)
     return digest is not None and database.active_ubs_session(path, digest, int(time.time()))
 

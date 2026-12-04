@@ -4,34 +4,14 @@ import { BrowserRouter, Link, Navigate, Route, Routes, useLocation, useNavigate 
 import '@fontsource-variable/inter'
 import './styles.css'
 import { Empty, LegalBanner, Shell } from './components'
-import { DashboardProvider, getSession, logoutUbs, useDashboard } from './data'
+import { DashboardProvider, getSession, logoutUbs } from './data'
 import type { Unit } from './data'
-import { demo, journeyFor, useDemo } from './demo-store'
 import ChamadaMobile from './pages/ChamadaMobile'
 import FichaPaciente from './pages/FichaPaciente'
 import PainelACS from './pages/PainelACS'
 import PainelFila from './pages/PainelFila'
 import { LoginPage, UnitHome } from './pages/PortalUBS'
 import WhatsAppMobile from './pages/WhatsAppMobile'
-
-function DemoTransitions() {
-  const { journeys } = useDemo()
-  const { patients, slots } = useDashboard()
-  useEffect(() => {
-    const timers = patients.flatMap(p => {
-      const journey = journeyFor(journeys, p.id)
-      if (journey.status === 'processing') {
-        return [window.setTimeout(() => demo.completeContact(p, slots), Math.max(0, journey.updatedAt + 1350 - Date.now()))]
-      }
-      if (journey.consultation === 'processing') {
-        return [window.setTimeout(() => demo.completeSoap(p), Math.max(0, (journey.consultationAt ?? 0) + 1350 - Date.now()))]
-      }
-      return []
-    })
-    return () => timers.forEach(timer => window.clearTimeout(timer))
-  }, [journeys, patients, slots])
-  return null
-}
 
 function ScrollToTop() {
   const { pathname } = useLocation()
@@ -41,7 +21,6 @@ function ScrollToTop() {
 
 function DashboardRoutes({ onLogout }: { onLogout: () => Promise<void> }) {
   return <DashboardProvider>
-    <DemoTransitions />
     <Routes>
       <Route element={<Shell onLogout={onLogout} />}>
         <Route path="/painel" element={<PainelFila />} />
@@ -60,6 +39,7 @@ function Portal() {
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
   const navigate = useNavigate()
+  const location = useLocation()
   useEffect(() => {
     const controller = new AbortController()
     getSession(controller.signal)
@@ -90,14 +70,15 @@ function Portal() {
   }
   function login(authenticatedUnit: Unit) {
     setUnit(authenticatedUnit)
-    navigate('/inicio', { replace: true })
+    const returnTo = location.state?.returnTo
+    navigate(typeof returnTo === 'string' && /^\/(chamada-paciente|whatsapp-paciente)(\?|$)/.test(returnTo) ? returnTo : '/inicio', { replace: true })
   }
 
   return <Routes>
     <Route path="/" element={<Navigate to={unit ? '/inicio' : '/login'} replace />} />
     <Route path="/login" element={unit ? <Navigate to="/inicio" replace /> : <LoginPage onLogin={login} />} />
     <Route path="/inicio" element={unit ? <UnitHome unit={unit} onLogout={logout} /> : <Navigate to="/login" replace />} />
-    <Route path="*" element={unit ? <DashboardRoutes onLogout={logout} /> : <Navigate to="/login" replace />} />
+    <Route path="*" element={unit ? <DashboardRoutes onLogout={logout} /> : <Navigate to="/login" replace state={{ returnTo: location.pathname + location.search }} />} />
   </Routes>
 }
 
