@@ -330,7 +330,7 @@ def create_app(*, db_path=None, credentials=READ_CREDENTIALS, providers=None):
             if not current or current["status"] != "VALIDADO" or (consultation_id and current["id"] != consultation_id):
                 raise HTTPException(409, "Assine o prontuário antes de preparar orientações.")
             outcome = await consultation.followup_plan(path, app.state.providers, paciente_id, current)
-            if outcome["plano_pos_consulta"] and outcome["plano_pos_consulta"] != current["plano_pos_consulta"]:
+            if outcome["plano_pos_consulta"] != current["plano_pos_consulta"]:
                 await publish_event({"event": "plano_pos_consulta_pronto", "paciente_id": paciente_id, "consulta_id": outcome["id"]})
         return {"consulta": outcome}
 
@@ -342,7 +342,7 @@ def create_app(*, db_path=None, credentials=READ_CREDENTIALS, providers=None):
     def patient_followup(paciente_id: str):
         result = consultation.get(path, paciente_id)
         return {
-            "plano_pos_consulta": result.get("plano_pos_consulta") if result else None,
+            "plano_pos_consulta": consultation.patient_message(path, paciente_id, result),
             "regua": result.get("regua", []) if result else [],
             "vinculo": result.get("vinculo_pos_consulta") if result else None,
         }
