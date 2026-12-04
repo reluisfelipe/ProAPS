@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, MessageCircle } from 'lucide-react'
 import { ClinicIcon, LegalBanner, Loading, Notice } from '../components'
@@ -9,7 +9,7 @@ import type { Step } from '../model'
 import { answerMarker, answerMessenger, answers, errorMessage, getAftercare, getMessenger, markerTitles, useWorkflowResource } from '../workflow'
 import type { MessengerAction } from '../workflow'
 import { RecordedAudio } from './FichaPaciente'
-import MessengerOptions from './MessengerOptions'
+import MessengerOptions, { MessengerComposer } from './MessengerOptions'
 
 export default function WhatsAppMobile() {
   const [params, setParams] = useSearchParams()
@@ -28,8 +28,9 @@ export default function WhatsAppMobile() {
   const markers = (aftercare.data?.regua ?? []).filter(marker => marker.status !== 'AGENDADO')
   const bottom = useRef<HTMLDivElement>(null)
   const [busy, setBusy] = useState(false)
+  const [sendingText, setSendingText] = useState(false)
   const [error, setError] = useState('')
-  useEffect(() => { bottom.current?.scrollIntoView({ block: 'nearest' }) }, [id, conversation?.versao, markers.length])
+  useEffect(() => { bottom.current?.scrollIntoView({ block: 'center' }) }, [id, conversation?.versao, markers.length, sendingText])
 
   async function reply(marker: Step, value: string) {
     if (!patient) return
@@ -49,6 +50,7 @@ export default function WhatsAppMobile() {
     if (!patient || !conversation || busy) return false
     if (!requested) setParams({ paciente: patient.id }, { replace: true })
     setBusy(true)
+    setSendingText(action === 'mensagem')
     setError('')
     try {
       await answerMessenger(patient.id, conversation, action, options)
@@ -58,6 +60,7 @@ export default function WhatsAppMobile() {
       return false
     } finally {
       await Promise.all([messenger.retry(), refresh()])
+      setSendingText(false)
       setBusy(false)
     }
   }
@@ -99,6 +102,7 @@ export default function WhatsAppMobile() {
             </div>
             {conversation.mensagens.map((message, index) =>
               <div className={'bubble ' + (message.autor === 'paciente' ? 'out' : 'in')} key={index}>
+                {message.origem === 'ia' && <small className="chat-ai-label">Assistente de IA da UBS</small>}
                 <p>{message.texto}</p>
               </div>)}
             {conversation.motivo && <Notice tone={conversation.status_fluxo === 'URGENCIA_SAMU_UPA' ? 'red' : booking ? 'green' : undefined}>
@@ -115,20 +119,30 @@ export default function WhatsAppMobile() {
             </Notice>}
           </>}
           {plan && <div className="bubble in"><p>{plan.orientacao_simples}</p><p>{plan.pergunta_teach_back}</p><RecordedAudio src={plan.audio_url} label="Orientação em áudio" /></div>}
-          {markers.map(marker => <div className="bubble in" key={marker.marco}>
-            <strong>{marker.marco} · {markerTitles[marker.marco]}</strong><p>{marker.mensagem}</p><RecordedAudio src={marker.audio_url} label="Lembrete em áudio" />
-            {marker.status === 'ENVIADO' && <div className="quick-options">
-              {answers[marker.marco].map(([value, label]) => <button disabled={busy} key={value} onClick={() => void reply(marker.marco, value)}>{label}</button>)}
-              <button disabled={busy} onClick={() => void reply(marker.marco, 'sem_resposta')}>Simular sem resposta</button>
+          {markers.map(marker => <Fragment key={marker.marco}>
+            <div className="bubble in">
+              <strong>{marker.marco} · {markerTitles[marker.marco]}</strong><p>{marker.mensagem}</p>
+              <RecordedAudio src={marker.audio_url} label="Lembrete em áudio" />
+              {marker.resposta === 'sem_resposta' && <small>Sem resposta</small>}
+            </div>
+            {marker.status === 'ENVIADO' && <div className="chat-replies" role="group" aria-label={'Respostas rápidas · ' + markerTitles[marker.marco]}>
+              <p className="chat-reply-label">Respostas rápidas</p>
+              {answers[marker.marco].map(([value, label]) => <button className="bubble out chat-option" disabled={busy} key={value}
+                onClick={() => void reply(marker.marco, value)}>{label}</button>)}
+              <button className="chat-simulation" disabled={busy} onClick={() => void reply(marker.marco, 'sem_resposta')}>Simular sem resposta</button>
             </div>}
-            {marker.resposta && <small>Resposta registrada · {answers[marker.marco].find(([value]) => value === marker.resposta)?.[1] ?? 'Sem resposta'}</small>}
-          </div>)}
+            {marker.resposta && marker.resposta !== 'sem_resposta' && <div className="bubble out">
+              <p>{answers[marker.marco].find(([value]) => value === marker.resposta)?.[1] ?? 'Resposta registrada'}</p>
+            </div>}
+          </Fragment>)}
+          {sendingText && <div className="bubble in" role="status"><p>Preparando resposta…</p></div>}
+          <div ref={bottom} className="chat-anchor" aria-hidden="true" />
+          {conversation && <MessengerOptions key={conversation.chamada_id} conversation={conversation} busy={busy}
+            answer={(action, slot) => void respond(action, { vaga_id: slot })} />}
         </div>}
-      <div ref={bottom} />
-      {conversation && <MessengerOptions key={conversation.chamada_id} conversation={conversation} busy={busy}
-        answer={(action, slot) => void respond(action, { vaga_id: slot })}
-        sendMessage={texto => respond('mensagem', { texto })} />}
     </main>
+    {conversation && <MessengerComposer key={conversation.chamada_id} conversation={conversation} busy={busy}
+      sendMessage={texto => respond('mensagem', { texto })} />}
     <footer className="chat-footer"><MessageCircle size={16} /> Canal de mensagens simulado</footer>
   </div>
 }
