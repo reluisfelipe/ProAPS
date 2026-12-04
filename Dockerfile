@@ -8,7 +8,8 @@ RUN npm run build
 
 FROM python:3.12-slim
 WORKDIR /app
-ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PROAPS_HOSTED=true PROAPS_DB_PATH=/state/proaps.db
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PROAPS_HOSTED=true PROAPS_DB_PATH=/state/proaps.db \
+    PROAPS_PUBLIC_ORIGIN=https://proaps.luisfelipe.me
 COPY backend/requirements.txt ./requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt && mkdir /state && chown 10001:10001 /state
 COPY --chown=10001:10001 backend ./backend

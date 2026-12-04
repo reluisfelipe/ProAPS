@@ -180,14 +180,17 @@ def build_patient(values, seed, *, hosted):
         if not bond:
             raise ValueError("use Bom, Frágil ou Em estabilização para o vínculo.")
         patient["vinculo"]["status_atual"] = bond
-    supplied = {field for field, value in values.items() if value}
+    supplied = {field for field, value in values.items() if value and field not in REQUIRED}
     if hosted:
         fields = supplied & {"microarea", "linha_cuidado", "pendencia_resumo", "idade", "distancia_ubs_km"}
         changed = any(patient[field] != seed_patient.get(field) for field in fields)
         changed |= "status_atual" in supplied and patient["vinculo"]["status_atual"] != seed_patient["vinculo"]["status_atual"]
         if changed:
             raise ValueError("os campos dos casos hospedados devem corresponder ao CSV de exemplo.")
-        return seed_patient, supplied
+        patient = seed_patient
+    if "status_atual" in supplied:
+        supplied.remove("status_atual")
+        supplied.add("vinculo.status_atual")
     return patient, supplied
 
 

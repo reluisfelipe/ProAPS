@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import type { BondStatus, Metric, Patient, Slot, Stratification, VaccineDose } from './model'
+import type { BondStatus, FlowStatus, Metric, Patient, Slot, Stratification, VaccineDose } from './model'
 
 export type Unit = { nome: string; municipio: string }
 type Session = { autenticada: boolean; ubs: Unit | null }
@@ -15,13 +15,19 @@ type ReportedPatient = {
   pendencia_resumo: string
   vacinas_importadas: VaccineDose[]
   estratificacao?: Stratification | null
+  status_fluxo: FlowStatus
+  prioridade_equipe: number | null
+  encaminhamento_acs?: Patient['referral']
+  vinculo_pos_consulta?: SourceBond | null
   clinico: {
     comorbidades_ciap2: string[]
+    problemas_ciap2?: string[]
     hba1c_ultimo: number | null
     pa_ultima: string | null
     ccu_meses_atraso: number | null
+    ccu_meses_desde_ultimo?: number | null
     gestante_semanas: number | null
-    dias_pos_parto?: number
+    dias_pos_parto?: number | null
     vacinas_atrasadas: string[]
     idas_upa_90d: number | null
     internacao_12m: number | null
@@ -56,16 +62,18 @@ const bondStatuses: Record<SourceBond, BondStatus> = {
   em_estabilizacao: 'Em estabilização',
 }
 const numberFormat = new Intl.NumberFormat('pt-BR')
-const dashContext = createContext<(Dashboard & { refresh: () => Promise<void> }) | null>(null)
+type DemoEvent = { event: string; paciente_id?: string }
+const dashContext = createContext<(Dashboard & { refresh: () => Promise<void>; revision: number; signal: DemoEvent | null }) | null>(null)
 
 function mapPatient(source: ReportedPatient): Patient {
   const { clinico: c, vinculo: v } = source
   const recent: Metric[] = []
   if (c.hba1c_ultimo !== null) recent.push(['HbA1c', numberFormat.format(c.hba1c_ultimo) + '%'])
   if (c.pa_ultima) recent.push(['Pressão arterial', c.pa_ultima + ' mmHg'])
-  if (c.ccu_meses_atraso !== null) recent.push(['Rastreamento de colo do útero', c.ccu_meses_atraso ? c.ccu_meses_atraso + ' meses de atraso' : 'Em dia'])
+  if (c.ccu_meses_desde_ultimo != null) recent.push(['Último rastreamento de colo do útero', c.ccu_meses_desde_ultimo + ' meses atrás'])
+  else if (c.ccu_meses_atraso !== null) recent.push(['Rastreamento de colo do útero', c.ccu_meses_atraso ? c.ccu_meses_atraso + ' meses de atraso' : 'Em dia'])
   if (c.gestante_semanas !== null) recent.push(['Gestação', c.gestante_semanas + ' semanas'])
-  if (c.dias_pos_parto !== undefined) recent.push(['Pós-parto', c.dias_pos_parto + ' dias'])
+  if (c.dias_pos_parto != null) recent.push(['Pós-parto', c.dias_pos_parto + ' dias'])
   if (c.dias_atraso_farmacia && c.dias_atraso_farmacia > 0) recent.push(['Farmácia', c.dias_atraso_farmacia + ' dias de atraso'])
   if (c.receita_vencida) recent.push(['Receita', 'Vencida'])
   if (c.idas_upa_90d && c.idas_upa_90d > 0) recent.push(['Passagens em UPA (90 dias)', String(c.idas_upa_90d)])
@@ -82,12 +90,14 @@ function mapPatient(source: ReportedPatient): Patient {
     id: source.id, name: source.nome, age: source.idade, area: source.microarea,
     distance: source.distancia_ubs_km === null ? null : numberFormat.format(source.distancia_ubs_km),
     line: source.linha_cuidado, gap: source.pendencia_resumo,
-    bondStatus, bondFactors, recent, vaccines: source.vacinas_importadas,
-    ciap: c.comorbidades_ciap2, stratification: score,
+    bondStatus: source.vinculo_pos_consulta ? bondStatuses[source.vinculo_pos_consulta] : bondStatus,
+    bondFactors, recent, vaccines: source.vacinas_importadas,
+    status: source.status_fluxo, teamPriority: source.prioridade_equipe, referral: source.encaminhamento_acs,
+    ciap: c.problemas_ciap2 ?? c.comorbidades_ciap2, stratification: score,
   }
 }
 
-async function requestJson<T>(path: string, options?: RequestInit): Promise<T> {
+export async function requestJson<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch(path, options)
   if (response.status === 401 && path !== '/api/login') {
     window.dispatchEvent(new Event('proaps:session-expired'))
@@ -163,6 +173,8 @@ export async function completeAcsVisit(id: string) {
 
 export function DashboardProvider({ children }: { children: ReactNode }) {
   const [snapshot, setSnapshot] = useState<Dashboard | null>(null)
+  const [revision, setRevision] = useState(0)
+  const [signal, setSignal] = useState<DemoEvent | null>(null)
   const [error, setError] = useState('')
   const pending = useRef<AbortController | null>(null)
   const refresh = useCallback(async () => {
@@ -182,8 +194,45 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   }, [])
 
   useEffect(() => {
+    let socket: WebSocket | undefined
+    let retry = 0
+    let disposed = false
+    let delay = 500
+    const refreshFromServer = (event: DemoEvent | null) => {
+      setSignal(event)
+      setRevision(previous => previous + 1)
+      void refresh()
+    }
+    const connect = () => {
+      const url = new URL('/ws/demo', window.location.href)
+      url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
+      socket = new WebSocket(url)
+      socket.onopen = () => {
+        delay = 500
+        refreshFromServer(null)
+      }
+      socket.onmessage = message => {
+        try {
+          const event = JSON.parse(message.data) as DemoEvent
+          if (typeof event?.event === 'string') refreshFromServer(event)
+        } catch {
+          // O socket apenas sinaliza mudanças. A API confirma os dados.
+        }
+      }
+      socket.onclose = () => {
+        if (disposed) return
+        retry = window.setTimeout(connect, delay)
+        delay = Math.min(10000, delay * 2)
+      }
+    }
     void refresh()
-    return () => pending.current?.abort()
+    connect()
+    return () => {
+      disposed = true
+      window.clearTimeout(retry)
+      socket?.close()
+      pending.current?.abort()
+    }
   }, [refresh])
 
   if (!snapshot) return <>
@@ -193,7 +242,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
         <p role="status">Carregando dados de demonstração…</p>}
     </main>
   </>
-  return <dashContext.Provider value={{ ...snapshot, refresh }}>
+  return <dashContext.Provider value={{ ...snapshot, refresh, revision, signal }}>
     {error && <div className="notice red" role="alert"><div><p>{error}</p><button onClick={() => void refresh()}>Tentar novamente</button></div></div>}
     {children}
   </dashContext.Provider>

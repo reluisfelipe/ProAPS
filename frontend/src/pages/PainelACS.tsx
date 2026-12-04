@@ -4,11 +4,10 @@ import { Link } from 'react-router-dom'
 import { Badge, Empty, Modal, Notice, PageHeading } from '../components'
 import { completeAcsVisit, listAcsVisits, scheduleAcsVisit, useDashboard } from '../data'
 import type { AcsVisit } from '../data'
-import { acsReferralId, demo, journeyFor, useDemo } from '../demo-store'
 import { areaLabel, canonical, dateLabel } from '../model'
 import type { Patient } from '../model'
 
-type Entry = { id: string; patient: Patient; reason: string; visit?: AcsVisit; legacyVisitedAt?: number }
+type Entry = { id: string; patient: Patient; reason: string; visit?: AcsVisit }
 
 function scheduledLabel(visit: AcsVisit) {
   const [year, month, day] = visit.dia.split('-')
@@ -16,8 +15,7 @@ function scheduledLabel(visit: AcsVisit) {
 }
 
 export default function PainelACS() {
-  const { patients } = useDashboard()
-  const { journeys } = useDemo()
+  const { patients, revision } = useDashboard()
   const [area, setArea] = useState('')
   const [query, setQuery] = useState('')
   const [visits, setVisits] = useState<AcsVisit[] | null>(null)
@@ -43,25 +41,15 @@ export default function PainelACS() {
   useEffect(() => {
     void loadVisits()
     return () => pendingRequest.current?.abort()
-  }, [loadVisits])
-
-  useEffect(() => {
-    for (const visit of visits ?? []) {
-      if (!visit.realizada_em) continue
-      const patient = patients.find(item => item.id === visit.paciente_id)
-      if (patient) demo.visit(patient, visit.id, Date.parse(visit.realizada_em))
-    }
-  }, [visits, patients])
+  }, [loadVisits, revision])
 
   const areas = [...new Set(patients.map(patient => patient.area))].sort()
   const entries = patients.flatMap<Entry>(patient => {
     const recorded: Entry[] = (visits ?? []).filter(visit => visit.paciente_id === patient.id)
       .map(visit => ({ id: visit.id, patient, reason: visit.motivo, visit }))
-    const journey = journeyFor(journeys, patient.id)
-    const referral = journey.acs
-    const id = acsReferralId(patient.id, journey)
-    if (referral && !recorded.some(entry => entry.id === id)) {
-      recorded.push({ id, patient, reason: referral.reason, legacyVisitedAt: referral.visitedAt })
+    const referral = patient.referral
+    if (referral && !recorded.some(entry => entry.id === referral.id)) {
+      recorded.push({ id: referral.id, patient, reason: referral.motivo })
     }
     return recorded
   }).sort((first, second) => {
@@ -71,7 +59,7 @@ export default function PainelACS() {
   })
   const visible = entries.filter(({ patient }) => (!area || patient.area === area) &&
     canonical(patient.name + ' ' + patient.id).includes(canonical(query.trim())))
-  const pending = entries.filter(entry => !entry.visit?.realizada_em && !entry.legacyVisitedAt).length
+  const pending = entries.filter(entry => !entry.visit?.realizada_em).length
 
   function saveVisit(visit: AcsVisit) {
     setVisits(current => [...(current ?? []).filter(item => item.id !== visit.id), visit]
@@ -126,7 +114,7 @@ export default function PainelACS() {
         {areas.filter(value => visible.some(({ patient }) => patient.area === value)).map(value => <section className="acs-group" key={value}>
           <h3><MapPin size={18} /> {areaLabel(value)}</h3>
           <div className="street-group">{visible.filter(({ patient }) => patient.area === value).map(entry => {
-            const { id, patient, visit, legacyVisitedAt } = entry
+            const { id, patient, visit } = entry
             return <article className="visit" key={id}>
               <div>
                 <Link to={'/paciente/' + patient.id}><strong>{patient.name}</strong> · {patient.id} <ChevronRight size={15} /></Link>
@@ -142,7 +130,7 @@ export default function PainelACS() {
                   <p><strong>Horário agendado:</strong> {scheduledLabel(visit)}</p>
                   {visit.realizada_em ? <p><strong>Realização registrada:</strong> {dateLabel(Date.parse(visit.realizada_em))}</p> :
                     <button disabled={saving} onClick={() => void complete(id)}><Check size={16} /> Registrar visita realizada</button>}
-                </> : legacyVisitedAt ? <Badge tone="green"><Check size={15} /> Realizada · {dateLabel(legacyVisitedAt)}</Badge> :
+                </> :
                   <button className="primary" disabled={saving} onClick={() => { setActionError(''); setSelected(entry) }}><CalendarDays size={16} /> Agendar visita</button>}
               </div>
             </article>

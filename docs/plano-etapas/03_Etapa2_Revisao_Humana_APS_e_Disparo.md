@@ -68,13 +68,12 @@ stateDiagram-v2
 {
   "event": "incoming_call",
   "paciente_id": "P01",
-  "primeiro_nome": "João",
-  "nome_ubs": "USF Parque Amazônia",
-  "motivo_busca": "acompanhamento de diabetes, pressão e retirada de medicação na farmácia",
-  "vagas_tele": "hoje às 18h00 ou sexta às 17h30",
-  "vagas_presencial": "amanhã às 08h30 ou às 14h00"
+  "chamada_id": "C01",
+  "status_fluxo": "APROVADO_DISPARO"
 }
 ```
+
+O [contrato v1](../contrato-api-v1.md) usa o evento como sinal para consultar a chamada. As variáveis da conversa ficam reservadas à etapa do token WebRTC.
 
 ### 3.3 Endpoint Alternativo: Pausa ou Reclassificação
 * **Rota:** `POST /api/pacientes/{paciente_id}/governanca`

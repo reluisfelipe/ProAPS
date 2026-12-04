@@ -230,6 +230,7 @@ summary { cursor: pointer; font-size: .875rem; font-weight: 650; color: var(--bl
 .notice { display: flex; align-items: start; gap: 8px; padding: 12px; background: var(--blue-bg); color: var(--blue); border: 1px solid #bfdbfe; border-radius: 8px; font-size: .9rem; }
 .notice p { margin-top: 3px; }
 .notice.red { color: var(--red); background: var(--red-bg); border-color: #fecaca; }
+.notice.green { color: var(--green); background: var(--green-bg); border-color: #bbf7d0; }
 .notice.amber { color: var(--amber); background: var(--amber-bg); border-color: #fde68a; }
 .summary-grid { display: grid; gap: 8px; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 12px; }
 .summary-grid > div { border: 1px solid var(--border); border-radius: 7px; padding: 8px; }
@@ -266,6 +267,9 @@ mark.alarm-mark { color: #991b1b; background: var(--red-bg); }
 .teach-back p { color: var(--muted); margin-block: 3px 6px; }
 .steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-block: 12px; }
 .step { border: 1px solid var(--border); border-radius: 7px; padding: 9px; display: grid; align-content: start; gap: 6px; }
+.inner-card audio, .bubble audio { display: block; width: min(100%, 340px); margin-block: 8px; }
+.soap-editor { display: grid; gap: 12px; margin-top: 14px; }
+.soap-editor ul { padding-inline-start: 20px; }
 .step-id { color: var(--blue); font-weight: 720; }
 .step button { font-size: .75rem; padding: 6px; min-height: 34px; }
 .table-scroll { overflow-x: auto; }

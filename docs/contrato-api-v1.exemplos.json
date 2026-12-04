@@ -120,9 +120,14 @@
         "classe_vinculo": "fragil",
         "fatores_risco": [
           {
-            "fator": "Controle clínico com teto do bloco aplicado",
-            "pontos": 40,
-            "fonte": "Guia da Etapa 1"
+            "fator": "HbA1c 9,2%",
+            "pontos": 35,
+            "fonte": "MS CAB 36"
+          },
+          {
+            "fator": "PA 154/94 mmHg (teto do bloco aplicado)",
+            "pontos": 5,
+            "fonte": "MS CAB 37"
           },
           {
             "fator": "Passagem recente pela UPA",
@@ -163,7 +168,8 @@
           }
         ],
         "intersecao_critica": true,
-        "prioridade_final": 104
+        "prioridade_final": 104,
+        "elegivel_semana_atual": true
       }
     }
   },

@@ -1,0 +1,143 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { requestJson, useDashboard } from './data'
+import type { FlowStatus, Step } from './model'
+
+export type AudioMessage = { texto: string; audio_url: string | null }
+export type Call = {
+  id: string
+  paciente_id: string
+  status_fluxo: FlowStatus
+  conversation_id: string | null
+  opt_in_lgpd: boolean | null
+  recusa_explicita: boolean
+  resumo_curto_equipe: string | null
+  motivo_roteamento?: string
+  audio_url: string | null
+  vaga_id: string | null
+  jitsi_room?: string | null
+  teleconsulta_bloqueada: boolean
+  trechos_destacados: { citacao_literal: string; categoria: string }[]
+  mensagem_whatsapp?: AudioMessage | null
+}
+export type CallToken = {
+  chamada_id: string
+  conversation_id: string
+  token: string
+  dynamic_variables: Record<string, string>
+}
+export type SoapFields = { subjetivo: string | null; objetivo: string | null; avaliacao: string | null; plano: string | null }
+export type Consultation = {
+  id: string
+  status: 'RASCUNHO' | 'VALIDADO'
+  soap: SoapFields
+  codigos_ciap2: string[]
+  briefing: string[]
+  semaforo_clinico: { cor: string; titulo: string; justificativa_ms: string; sugestao_apoio: string | null } | null
+  validacao: { profissional_nome: string; profissional_registro: string; validado_em: string } | null
+}
+export type Marker = {
+  marco: Step
+  previsto_em: string | null
+  status: 'AGENDADO' | 'ENVIADO' | 'RESPONDIDO'
+  mensagem: string | null
+  audio_url: string | null
+  resposta: string | null
+  requer_revisao?: boolean
+  vaga_id?: string | null
+}
+export type Aftercare = {
+  plano_pos_consulta: { orientacao_simples: string; pergunta_teach_back: string; audio_url: string | null } | null
+  regua: Marker[]
+}
+export type AuditLog = {
+  id: number
+  timestamp_utc: string
+  tipo_ator: string
+  identificacao_ator: string
+  acao: string
+  pii_sanitizado_antes_llm: boolean | null
+}
+
+export const DEMO_PROFESSIONAL = { profissional_nome: 'Equipe da UBS · demonstração', profissional_registro: 'DEMO-01' }
+const patientPath = (id: string) => '/api/pacientes/' + encodeURIComponent(id)
+const consultationPath = (id: string) => '/api/consultas/' + encodeURIComponent(id)
+const aftercarePath = (id: string) => '/api/longitudinal/' + encodeURIComponent(id)
+
+export function post<T>(path: string, data: object) {
+  return requestJson<T>(path, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
+  })
+}
+export const approve = (id: string) => post(patientPath(id) + '/aprovar', { acao: 'aprovar_ligacao', ...DEMO_PROFESSIONAL })
+export const review = (id: string, action: 'pausar' | 'enviar_acs' | 'reclassificar', reason: string, priority?: number) =>
+  post(patientPath(id) + '/governanca', {
+    acao: action, justificativa: reason, profissional_nome: DEMO_PROFESSIONAL.profissional_nome, nova_prioridade: priority,
+  })
+export const getCall = (id: string, signal?: AbortSignal) => requestJson<{ chamada: Call | null }>(patientPath(id) + '/chamada', { signal })
+export const requestVoiceToken = (call: Call) =>
+  post<CallToken>('/api/convai/token', { paciente_id: call.paciente_id, chamada_id: call.id })
+export const closeCall = (patient: string, conversation: string) =>
+  post('/api/chamadas/encerrar', { paciente_id: patient, conversation_id: conversation })
+export const reopenCall = (call: Call, conversation: string) =>
+  post('/api/chamadas/' + encodeURIComponent(call.id) + '/reabrir', { paciente_id: call.paciente_id, conversation_id: conversation })
+export const simulateCall = (call: Call, acao: 'nao_atendeu' | 'sem_resposta') =>
+  post<{ chamada: Call }>('/api/chamadas/' + encodeURIComponent(call.id) + '/simular', { acao })
+export const getConsultation = (id: string, signal?: AbortSignal) =>
+  requestJson<{ consulta: Consultation | null }>(consultationPath(id) + '/soap', { signal })
+export const getAftercare = (id: string, signal?: AbortSignal) => requestJson<Aftercare>(aftercarePath(id), { signal })
+export const getAudit = (id: string, signal?: AbortSignal) =>
+  requestJson<{ audit_logs: AuditLog[] }>(patientPath(id) + '/auditoria', { signal })
+export const sendMarker = (id: string, marco: Step) => post(aftercarePath(id) + '/disparar', { marco })
+export const answerMarker = (id: string, marco: Step, resposta: string) => post(aftercarePath(id) + '/resposta', { marco, resposta })
+export const resetWorkflow = () => post('/api/demo/reset', { confirmar: true })
+
+export function synthesize(id: string, audio: Blob) {
+  const form = new FormData()
+  form.append('audio', audio, 'consulta.' + (audio.type.split('/')[1]?.split(';')[0] || 'webm'))
+  return requestJson<{ consulta: Consultation }>(consultationPath(id) + '/sintetizar', { method: 'POST', body: form })
+}
+export const revisePlan = (id: string, consultation: string, plano: string) =>
+  post<{ consulta: Consultation }>(consultationPath(id) + '/sintetizar', { consulta_id: consultation, plano })
+export const signConsultation = (id: string, consultation: string, soap: SoapFields, codes: string[], name: string, registration: string, renewal: string) =>
+  post<{ consulta: Consultation }>(consultationPath(id) + '/validar', {
+    consulta_id: consultation, soap, codigos_ciap2: codes, profissional_nome: name,
+    profissional_registro: registration, receita_vence_em: renewal || null,
+  })
+
+export const errorMessage = (error: unknown) => error instanceof Error ? error.message : 'O serviço não respondeu. Tente novamente.'
+export const scheduled = (call?: Call | null) =>
+  Boolean(call?.vaga_id && !call.teleconsulta_bloqueada &&
+    (call.status_fluxo === 'AGENDADO_TELECONSULTA' || call.status_fluxo === 'AGENDADO_PRESENCIAL'))
+
+export const markerTitles: Record<Step, string> = { 'D+2': 'Farmácia', 'D+7': 'Tolerância', 'D+30': 'Controle', 'D-5': 'Renovação' }
+export const answers: Record<Step, [string, string][]> = {
+  'D+2': [['retirei', 'Retirei o remédio'], ['faltou_farmacia', 'Faltou na farmácia'], ['efeito_colateral', 'Tive efeito colateral'], ['duvida', 'Tenho uma dúvida']],
+  'D+7': [['bem_tolerado', 'Estou me sentindo bem'], ['efeito_colateral', 'Tive efeito colateral']],
+  'D+30': [['tudo_certo', 'Consegui acompanhar'], ['dificuldade', 'Preciso de ajuda'], ['efeito_colateral', 'Tive efeito colateral']],
+  'D-5': [['quero_renovar', 'Quero renovar'], ['ja_renovei', 'Já renovei'], ['duvida', 'Tenho uma dúvida']],
+}
+
+export function useWorkflowResource<T>(id: string | undefined, load: (id: string, signal: AbortSignal) => Promise<T>) {
+  const { revision } = useDashboard()
+  const [snapshot, setSnapshot] = useState<{ id: string; data: T }>()
+  const [error, setError] = useState('')
+  const pending = useRef<AbortController | undefined>(undefined)
+  const retry = useCallback(async () => {
+    if (!id) return
+    pending.current?.abort()
+    const request = new AbortController()
+    pending.current = request
+    setError('')
+    try {
+      const data = await load(id, request.signal)
+      if (!request.signal.aborted) setSnapshot({ id, data })
+    } catch (failure) {
+      if (!request.signal.aborted) setError(errorMessage(failure))
+    }
+  }, [id, load])
+  useEffect(() => {
+    void retry()
+    return () => pending.current?.abort()
+  }, [retry, revision])
+  return { data: snapshot?.id === id ? snapshot?.data : undefined, error, retry }
+}

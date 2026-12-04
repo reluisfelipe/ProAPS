@@ -6,27 +6,36 @@ Protótipo de busca ativa em Atenção Primária à Saúde para apresentação. 
 
 Acesse a [página inicial](http://127.0.0.1:8000/) e entre com as credenciais da demonstração. No uso local sem configuração, o usuário padrão é `jardimdopequi`. O portal oferece **Importar planilha CSV** e **Fila Territorial**. Em um banco novo, a fila começa vazia. A atualização de um banco existente preserva os pacientes e as visitas do ACS. Após a importação, o painel abre com os pacientes gravados no SQLite.
 
-O CSV territorial aceita UTF-8, vírgula ou ponto e vírgula, até 256 KB e 500 pacientes. Use uma linha por pessoa, com as colunas `ID sintético` e `Nome sintético`. Os IDs devem começar com `DEMO-`. As colunas opcionais incluem microárea, linha de cuidado, pendência, idade, distância à UBS e vínculo. No portal hospedado, baixe o exemplo e selecione entre os 15 casos já cadastrados. No ambiente local, a equipe pode criar casos fictícios e reimportar o mesmo ID para atualizar campos preenchidos. Mantenha vazios os campos de identificação pessoal e contato.
+O portal aceita arquivos CSV UTF-8, separados por vírgula ou ponto e vírgula, com até 256 KB e 500 pacientes. Use uma linha por pessoa. Os dois formatos disponíveis são:
 
-Para reconhecer cabeçalhos fora dos formatos conhecidos, configure `AMD_API_KEY` e `AMD_MODEL` no ambiente do servidor. O AMD Token Lab recebe somente os nomes de colunas candidatas a mapeamento. O servidor valida e importa as linhas. Com os cabeçalhos do modelo, a importação funciona pelas regras locais, mesmo sem integração externa.
+- **Extração bruta sintética do SUS.** Mantenha o preâmbulo que identifica a extração como 100% sintética e os cabeçalhos do modelo, em qualquer ordem. Use ID de registro como `P01`, CNS fictício correspondente como `DEMO-P01` e CPF em branco. Os telefones podem ficar vazios ou trazer o marcador `[SINTÉTICO]`. O importador descarta o CNS, os telefones, o endereço, a data de nascimento e o nome social. Os campos clínicos, territoriais e de vínculo alimentam os algoritmos pelas regras locais. Esse formato funciona no ambiente local e no portal hospedado.
+- **CSV territorial simples.** Use as colunas `ID sintético` e `Nome sintético` com IDs iniciados por `DEMO-`. Pode incluir microárea, linha de cuidado, pendência, idade, distância à UBS e vínculo. No portal hospedado, esse formato continua limitado aos casos do CSV de exemplo. No ambiente local, pode carregar casos fictícios adicionais.
+
+Reimporte um ID para atualizar seu registro. Na extração SUS, uma célula vazia em um campo clínico representa informação ausente. Uma linha inválida impede a gravação do arquivo inteiro e a interface indica o problema. O sistema mantém os vínculos dos casos já importados, inclusive encaminhamentos, vagas e visitas do ACS.
+
+Na extração SUS, a indicação de atraso vacinal usa as doses discriminadas como atrasadas. A contagem geral de passagens na UPA fica visível na ficha. Para pontuar passagens sensíveis à APS, informe separadamente a coluna opcional `Passagens UPA por CSAP (90d)`. O sistema conserva todos os CIAP-2 registrados. Para o fator de comorbidade, usa `Comorbidades crônicas (CIAP-2)` quando disponível ou o conjunto de códigos crônicos reconhecidos no cenário (K86, R95, R96, T89 e T90). Idade gestacional e dias pós-parto não informam por si só se há consulta em atraso.
+
+Para reconhecer cabeçalhos alternativos do CSV simples no ambiente local, configure `AMD_API_KEY` e `AMD_MODEL` no ambiente do servidor. O AMD Token Lab recebe somente os nomes de colunas candidatas a mapeamento. O servidor valida e importa as linhas. Com os cabeçalhos do modelo, a importação funciona pelas regras locais, mesmo sem integração externa.
 
 ## O que a Etapa 0 entrega
 
 A demonstração mantém 14 horários fictícios. Abra **Opções da demonstração** no rodapé e use **Importar CSV de vacinação** para vincular as três pendências vacinais ao caso P05, Pedro. O CSV reproduz nomes de coluna e metadados inspirados na Figura 11.8 do manual do PEC. Usa identificadores de teste e campos pessoais vazios. A segunda importação preserva uma cópia de cada dose. A compatibilidade com exportações reais do PEC depende de validação posterior.
 
-## Frontend integrado à Etapa 0
+## Ensaio integrado das Frentes 1 e 2
 
 A [fila territorial](http://127.0.0.1:8000/painel) consulta pacientes, vagas e doses importadas pela API da mesma origem. O rodapé oferece o download e a importação do CSV de vacinação em **Opções da demonstração**. A agenda da demonstração fica abaixo da fila. A ficha do paciente também exibe as doses registradas.
 
-- **João · P01** · abra a ficha, aprove e simule o contato. Confirme o consentimento no roteiro de chamada e encerre a ligação. O fluxo seleciona uma vaga de teleconsulta da agenda sintética. Revise o SOAP, confirme a assinatura e simule o retorno **D+2** no mensageiro.
-- **Sebastiana · P02** · simule o contato e confira o bloqueio de teleconsulta no cenário de alerta.
-- **Luzia · P03** · simule falta de resposta à ligação e à mensagem. Confira a rota da microárea 04 no painel do ACS.
+- **João · P01** · aprove o contato no computador. No discador, atenda e confirme o consentimento no diálogo com o agente, combine uma vaga que o agente tenha oferecido e desligue. Abra a sala Jitsi da vaga confirmada. Grave o microfone da demonstração ou anexe um áudio sintético, revise o SOAP, assine e simule o retorno **D+2** no mensageiro.
+- **Sebastiana · P02** · atenda e use a fala de alerta do roteiro fictício. Ao encerrar, a ficha deve mostrar a urgência e bloquear a teleconsulta.
+- **Luzia · P03** · simule falta de resposta à ligação e à mensagem. Abra a rota da microárea 04, escolha uma data e um horário e registre a realização da visita.
 
 Na rota do ACS, use **Agendar visita** e informe a data e o horário de Goiânia. A visita fica **Agendada** até o ACS usar **Registrar visita realizada**. O SQLite mantém o horário combinado e o momento do registro.
 
-Discador e mensageiro trocam eventos simulados entre abas da mesma origem e do mesmo perfil de navegador. A revisão, a reserva de consultas, o SOAP e a auditoria da jornada ficam no navegador. **Reiniciar demo** limpa essa jornada local. O servidor preserva as visitas agendadas e realizadas e as doses do CSV no SQLite. O discador simulado usa apenas o toque do navegador e espera uma confirmação de consentimento explícita antes de preparar o resumo.
+Abra **Discador demo** no rodapé ou em `/chamada-paciente` no celular, entre na mesma UBS e toque em **Ativar toque do celular**. Use a mesma origem HTTPS nos dois dispositivos para permitir o microfone. A aprovação dispara um evento em `/ws/demo`; o discador confirma a chamada pela API e recupera chamadas pendentes ao recarregar. Apenas o celular que atende abre a sessão de voz. A aprovação, as reservas, o SOAP e a auditoria são gravados no servidor. **Reiniciar demo** limpa o ensaio e mantém as visitas do ACS e os dados importados.
 
-Quando a API fornecer `estratificacao`, a fila exibe os escores, os fatores e a prioridade do contrato v1. Os casos retornados somente com os campos da Etapa 0 mostram o vínculo da base e aparecem com **Sem escore**. O painel de ACS organiza a rota pela microárea disponível na base sintética.
+A fila recebe da API os escores, os fatores e a prioridade do contrato v1. O painel de ACS organiza a rota pela microárea. Ao importar mais casos que as vagas disponíveis, só os primeiros na ordem de prioridade ficam elegíveis para aprovação. Para encenar João, Sebastiana e Luzia com a fila maior, a equipe pode reclassificar a prioridade quando necessário.
+
+O fluxo usa voz WebRTC da ElevenLabs e sínteses da AMD. Para exercitar esses serviços, configure o agente e as chaves no ambiente do servidor. O gravador da consulta captura o microfone deste dispositivo. Para usar uma gravação do ensaio completo, anexe o áudio sintético. O [contrato v1](docs/contrato-api-v1.md) descreve as rotas e os eventos.
 
 ## Abrir no computador
 
@@ -46,7 +55,7 @@ npm.cmd --prefix frontend run build
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\iniciar-local.ps1
 ```
 
-O SQLite é criado em `data/proaps.db`. Para um ensaio limpo em outro arquivo, defina `PROAPS_DB_PATH` antes de iniciar. Para rodar os testes, execute `python -m unittest discover -s tests -v` com as dependências do projeto ativas.
+O SQLite é criado em `data/proaps.db`. Para ensaiar as rotas do servidor com os casos de revisão limpos, defina `PROAPS_DB_PATH` com o caminho de um banco novo antes de iniciar. Para rodar os testes, execute `python -m unittest discover -s tests -v` com as dependências do projeto ativas.
 
 ## Colaboração na Etapa 1
 
@@ -65,14 +74,20 @@ Na hospedagem, o login da UBS usa `DEMO_USER` e `DEMO_PASSWORD`. Para configurar
 
 O `Dockerfile` empacota o painel e o servidor. Na VPS, defina `DEMO_USER` e `DEMO_PASSWORD` de pelo menos quatro caracteres para manter o acesso HTTP Basic à API que a Etapa 0 já oferece. O contêiner usa `/state` para o SQLite, que pode ser preservado em um volume Docker. O Caddy usa o [Caddyfile](Caddyfile) na rede Docker do ProAPS e publica o serviço apenas em `127.0.0.1:18740` na VPS. A rota do Cloudflare Tunnel encaminha `proaps.luisfelipe.me` para esse serviço e oferece HTTPS no endereço público.
 
+O contêiner valida `Origin` de `/ws/demo` pelo endereço externo da demonstração em `PROAPS_PUBLIC_ORIGIN`. Para hospedar em outro endereço, configure sua origem HTTPS sem barra final. O servidor atual distribui eventos em um único processo Uvicorn, como no Dockerfile.
+
 Para conferir os serviços antes das próximas etapas, copie `.env.example` para `.env` e preencha apenas as credenciais necessárias no próprio computador. Execute `python scripts/checar_servicos.py` com as dependências de teste. O comando tenta obter um token WebRTC, gerar e transcrever uma frase de teste, receber um objeto do AMD Token Lab e abrir o script do Jitsi. O resultado informa os serviços pendentes e omite chaves, tokens, áudios e respostas. No ElevenLabs, o transporte WebRTC usa um token de conversa. URLs assinadas são para o transporte por WebSocket.
+
+Passe as variáveis de serviço ao processo da API. Na VPS, o arquivo de ambiente fica fora da cópia do código e é entregue ao contêiner com `--env-file`. Para um teste de voz local, `scripts/iniciar-local.ps1` carrega somente as variáveis de serviço do `.env` do projeto e inicia a API em loopback.
+
+No ensaio de João, confirme primeiro a identidade e diga que autoriza conversar quando o agente perguntar. Depois de ouvir o dia e o horário, confirme expressamente a vaga oferecida, por exemplo **“Confirmo a vaga V01, dia 4 às 18h”**. O servidor só reserva a vaga após verificar a fala e a disponibilidade no SQLite. A aplicação limita o ensaio a dados sintéticos e supervisão profissional.
 
 ## Declaração para o edital, item 12
 
 | Papel | Componentes |
 | --- | --- |
-| Em uso nesta etapa | React, React Router, TypeScript, Vite, CSS, Inter, Lucide, FastAPI, Uvicorn e SQLite. O Docker prepara a execução na VPS Oracle. |
-| Configuração externa | O agente privado ProAPS Demo da ElevenLabs está configurado em português com o modelo gerenciado `deepseek-v41-flash`. A configuração do agente é separada do painel da Etapa 0. Scribe, síntese de voz, AMD Token Lab e a sala Jitsi são integrações dos planos seguintes. Informe os modelos efetivamente utilizados e os resultados dos testes na versão final. |
+| Em uso | React, React Router, TypeScript, Vite, CSS, Inter, Lucide, FastAPI, Uvicorn, SQLite e Docker. |
+| Serviços da API | ElevenLabs Agents com WebRTC e agente privado ProAPS Demo em português, ElevenLabs Scribe para transcrição, ElevenLabs Flash v2.5 para texto em voz e AMD Token Lab para extração, rascunho e orientação. O modelo do agente é `deepseek-v41-flash`. A confirmação do modelo de extração depende de `AMD_MODEL` na configuração do servidor. |
 | Apoio ao desenvolvimento | Codex e ChatGPT auxiliaram a revisão dos documentos, a geração da base sintética, o código e os testes. A equipe inscrita deve revisar a implementação e informar as contribuições efetivas na entrega. |
 | Desenvolvimento desta etapa | Base sintética, painel navegável, importação de vacinação, persistência e testes. Bibliotecas e serviços externos são componentes preexistentes. |
 | Fonte dos dados | Cenários artificiais criados para o ProAPS. [Manual do Ministério da Saúde, capítulo 11](https://sisaps.saude.gov.br/sistemas/esusaps/docs/manual/PEC/PEC_11_busca_ativa/) utilizado como referência de formato. |

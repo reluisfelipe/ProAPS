@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
-import { ArrowLeft, Phone, PhoneOff, Radio, Volume2, Wifi } from 'lucide-react'
+import type { Conversation } from '@elevenlabs/client'
+import { Link, useSearchParams } from 'react-router-dom'
+import { ArrowLeft, Phone, PhoneOff, Radio, Wifi } from 'lucide-react'
 import { Badge, ClinicIcon, LegalBanner } from '../components'
 import { useDashboard } from '../data'
-import { demo, journeyFor, useDemo } from '../demo-store'
-import { Elapsed } from './FichaPaciente'
+import { closeCall, errorMessage, getCall, reopenCall, requestVoiceToken, simulateCall, useWorkflowResource } from '../workflow'
 
 function ring(context: AudioContext) {
   if (context.state !== 'running') return
@@ -26,45 +26,146 @@ function ring(context: AudioContext) {
   tone.onended = () => { tone.disconnect(); gain.disconnect() }
 }
 
+type VoiceSession = {
+  patient: string
+  conversation: string
+  sdk?: Conversation
+  disconnected?: boolean
+  closing?: boolean
+}
+
 export default function ChamadaMobile() {
-  const { journeys } = useDemo()
-  const { unit, patients } = useDashboard()
+  const [params] = useSearchParams()
+  const { unit, patients, signal, refresh } = useDashboard()
   const [ready, setReady] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [activePatient, setActivePatient] = useState<string>()
   const context = useRef<AudioContext | null>(null)
-  const patient = patients.find(p => ['ringing', 'calling'].includes(journeyFor(journeys, p.id).status))
-  const journey = patient && journeyFor(journeys, patient.id)
-  const ringing = ready && journey?.status === 'ringing'
-  const calling = ready && journey?.status === 'calling'
-  const activate = () => {
-    if ('AudioContext' in window && !context.current) {
-      context.current = new AudioContext()
-      void context.current.resume().catch(() => {})
-    }
+  const voice = useRef<VoiceSession | null>(null)
+  const mounted = useRef(true)
+  const incoming = signal?.event === 'incoming_call' ? signal.paciente_id : undefined
+  const candidate = params.get('paciente') ?? activePatient ?? incoming ?? patients.find(patient =>
+    patient.status === 'APROVADO_DISPARO' || patient.status === 'EM_LIGACAO_WIFI')?.id
+  const resource = useWorkflowResource(candidate, getCall)
+  const call = resource.data?.chamada
+  const ringing = call?.status_fluxo === 'APROVADO_DISPARO'
+  const calling = call?.status_fluxo === 'EM_LIGACAO_WIFI'
+  const analyzing = call?.status_fluxo === 'POS_CONTATO_ANALISE'
+
+  function activate() {
+    if ('AudioContext' in window && !context.current) context.current = new AudioContext()
+    void context.current?.resume().catch(() => {})
     setReady(true)
   }
+
   useEffect(() => {
-    if (!ready || !navigator.wakeLock) return
-    let lock: WakeLockSentinel | undefined
-    let closed = false
-    const acquire = () => {
-      if (document.visibilityState !== 'visible' || (lock && !lock.released)) return
-      void navigator.wakeLock.request('screen').then(value => {
-        if (closed) void value.release()
-        else lock = value
-      }).catch(() => {})
-    }
-    acquire()
-    document.addEventListener('visibilitychange', acquire)
-    return () => { closed = true; document.removeEventListener('visibilitychange', acquire); void lock?.release() }
-  }, [ready])
-  useEffect(() => {
-    if (!ringing || !context.current) return
+    if (!ready || !ringing || !context.current) return
     const audio = context.current
     ring(audio)
     const interval = window.setInterval(() => ring(audio), 2250)
     return () => window.clearInterval(interval)
-  }, [ringing])
-  useEffect(() => () => { void context.current?.close() }, [])
+  }, [ready, ringing])
+
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      void context.current?.close()
+      context.current = null
+      const session = voice.current
+      if (session?.sdk && !session.closing) {
+        void session.sdk.endSession()
+          .catch(() => {})
+          .then(() => closeCall(session.patient, session.conversation))
+          .catch(() => {})
+      }
+    }
+  }, [])
+
+  async function finish(session: VoiceSession) {
+    if (session.closing) return
+    session.closing = true
+    if (mounted.current) {
+      setBusy(true)
+      setError('')
+    }
+    try {
+      await session.sdk?.endSession().catch(() => {})
+      await closeCall(session.patient, session.conversation)
+      if (voice.current === session) voice.current = null
+      if (mounted.current) {
+        setActivePatient(undefined)
+        await Promise.all([resource.retry(), refresh()])
+      }
+    } catch (failure) {
+      session.closing = false
+      if (mounted.current) setError(errorMessage(failure))
+    } finally {
+      if (mounted.current) setBusy(false)
+    }
+  }
+
+  async function answer() {
+    if (!call) return
+    setBusy(true)
+    setError('')
+    let pending: VoiceSession | undefined
+    try {
+      const { Conversation } = await import('@elevenlabs/client')
+      const { token, dynamic_variables, conversation_id } = await requestVoiceToken(call)
+      const session = { patient: call.paciente_id, conversation: conversation_id } as VoiceSession
+      pending = session
+      voice.current = session
+      setActivePatient(call.paciente_id)
+      const sdk = await Conversation.startSession({
+        connectionType: 'webrtc',
+        conversationToken: token,
+        dynamicVariables: dynamic_variables,
+        onDisconnect: () => {
+          session.disconnected = true
+          if (session.sdk && mounted.current) void finish(session)
+        },
+      })
+      if (sdk.getId() !== session.conversation) {
+        await sdk.endSession().catch(() => {})
+        throw new Error('A sessão de voz não corresponde à chamada emitida pelo servidor.')
+      }
+      session.sdk = sdk
+      if (!mounted.current || session.disconnected) await finish(session)
+      if (mounted.current) await resource.retry()
+    } catch (failure) {
+      if (pending) {
+        try {
+          await reopenCall(call, pending.conversation)
+          if (mounted.current) await resource.retry()
+        } catch (recovery) {
+          if (mounted.current) setError(errorMessage(failure) + ' ' + errorMessage(recovery))
+          return
+        } finally {
+          voice.current = null
+        }
+      }
+      if (mounted.current) setError(errorMessage(failure))
+    } finally {
+      if (mounted.current) setBusy(false)
+    }
+  }
+
+  async function missed() {
+    if (!call) return
+    setBusy(true)
+    setError('')
+    try {
+      await simulateCall(call, 'nao_atendeu')
+      await Promise.all([resource.retry(), refresh()])
+    } catch (failure) {
+      setError(errorMessage(failure))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return <div className={'mobile-layout call-layout' + (ringing || calling ? ' live' : '')}>
     <LegalBanner compact />
     <header className="mobile-bar"><Link to="/painel" aria-label="Voltar à fila"><ArrowLeft size={21} /></Link><strong>Discador demo</strong><Wifi size={19} /></header>
@@ -72,20 +173,21 @@ export default function ChamadaMobile() {
       <div className="caller">
         <ClinicIcon />
         <h1>{unit.nome}</h1>
-        <p>{!ready ? 'ProAPS · Busca ativa' : ringing ? 'Chamada recebida · demonstração' : calling ? 'Ligação em andamento · demonstração' : 'Dispositivo pronto · aguardando chamada da UBS'}</p>
-        {calling && journey && <><div className="call-timer"><Elapsed since={journey.updatedAt} /></div><Badge tone="green"><Volume2 size={16} /> Viva-voz simulado</Badge></>}
-        {ready && !ringing && !calling && <Badge tone="green"><Radio size={14} /> Pronto para simular</Badge>}
+        <p>{ringing ? 'Chamada recebida · demonstração' : calling ? 'Ligação em andamento · demonstração' : analyzing ? 'Aguardando análise da ligação' : 'Aguardando chamada da UBS'}</p>
+        {ready && !ringing && !calling && <Badge tone="green"><Radio size={14} /> Toque ativado</Badge>}
       </div>
       <div className="call-controls">
-        {!ready && <button className="primary" onClick={activate}><Phone size={19} /> Ativar celular do paciente (demo)</button>}
-        {ringing && patient && <div className="call-buttons">
-          <button className="call-control" onClick={() => demo.missed(patient, unit.nome)}><span className="decline"><PhoneOff size={28} /></span> Recusar</button>
-          <button className="call-control" onClick={() => demo.answer(patient)}><span className="accept"><Phone size={28} /></span> Atender</button>
+        {!ready && !calling && <button onClick={activate}><Phone size={19} /> Ativar toque do celular</button>}
+        {ringing && <div className="call-buttons">
+          <button className="call-control" disabled={busy} onClick={() => void missed()}><span className="decline"><PhoneOff size={28} /></span> Recusar</button>
+          <button className="call-control" disabled={busy} onClick={() => void answer()}><span className="accept"><Phone size={28} /></span> Atender</button>
         </div>}
-        {calling && patient && <><button className="call-control" onClick={() => demo.finishCall(patient)}><span className="decline"><PhoneOff size={28} /></span> Desligar</button>
-          {journey?.consent === 'accepted' ? <Badge tone="green">Consentimento confirmado</Badge> : <button onClick={() => demo.confirmConsent(patient)}>Confirmar consentimento</button>}
-          <button className="opt-out" onClick={() => demo.decline(patient)}>Recusar consentimento</button></>}
-        {!ringing && !calling && <p className="mobile-note">Abra a ficha em outra aba do mesmo navegador para disparar o cenário.</p>}
+        {ringing && <p className="mobile-note">Ao atender, permita o uso do microfone para falar com o agente da demonstração.</p>}
+        {calling && call?.conversation_id && <button className="call-control" disabled={busy} onClick={() =>
+          void finish(voice.current ?? { patient: call.paciente_id, conversation: call.conversation_id! })
+        }><span className="decline"><PhoneOff size={28} /></span> Desligar</button>}
+        {(error || resource.error) && <p className="mobile-note" role="alert">{error || resource.error}</p>}
+        {!ringing && !calling && !analyzing && <p className="mobile-note">Aprove o contato no painel com a mesma UBS. O telefone deve estar nesta página para tocar.</p>}
       </div>
     </main>
   </div>

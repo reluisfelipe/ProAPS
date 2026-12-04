@@ -4,8 +4,7 @@ import { ArrowDown, ArrowRight, ChevronDown, CircleHelp, ListFilter, MapPin, Sea
 import type { LucideIcon } from 'lucide-react'
 import { Badge, Bond, Empty, FactorList, ImportedDoses, Modal, PageHeading, ReviewActions, Risk } from '../components'
 import { useDashboard } from '../data'
-import { journeyFor, useDemo } from '../demo-store'
-import { areaLabel, bondLabel, canReview, canonical, scoredFactors, slotDate, statusLabels } from '../model'
+import { areaLabel, canonical, flowLabels, scoredFactors, slotDate } from '../model'
 import type { Slot } from '../model'
 
 const bounds = ['Frágil', 'Em estabilização', 'Bom vínculo']
@@ -16,7 +15,6 @@ export default function PainelFila() {
   const { patients, slots } = useDashboard()
   const areas = [...new Set(patients.map(p => p.area).filter(Boolean))].sort()
   const lines = [...new Set(patients.map(p => p.line))].sort()
-  const { journeys } = useDemo()
   const navigate = useNavigate()
   const imported = useLocation().state?.territorialImport as { pacientes: number; mapeamento: 'ia' | 'regras' } | undefined
   const hasScenarios = patients.some(p => ['P01', 'P02', 'P03'].includes(p.id))
@@ -27,15 +25,12 @@ export default function PainelFila() {
   const [topOnly, setTopOnly] = useState(false)
   const [open, setOpen] = useState('')
   const [showScenarios, setShowScenarios] = useState(false)
-  const priority = (id: string, score?: number) => journeyFor(journeys, id).priority ?? score ?? -1
-  const ordered = [...patients].sort((a, b) => priority(b.id, b.stratification?.prioridade_final) - priority(a.id, a.stratification?.prioridade_final))
-  const eligible = new Set(ordered.filter(p => canReview(journeyFor(journeys, p.id))).slice(0, vacancies).map(p => p.id))
   const openIds = new Set(available.map(slot => slot.id))
   const hasScore = patients.some(p => p.stratification)
-  const filtered = ordered.filter(p =>
-    (!topOnly || eligible.has(p.id) || journeyFor(journeys, p.id).status !== 'pending') &&
+  const filtered = patients.filter(p =>
+    (!topOnly || p.stratification?.elegivel_semana_atual || p.status !== 'ESTRATIFICADO') &&
     (!area || p.area === area) && (!line || p.line === line) &&
-    (!bond || bondLabel(p, journeyFor(journeys, p.id)) === bond) &&
+    (!bond || p.bondStatus === bond) &&
     canonical(p.name + ' ' + p.id + ' ' + p.gap).includes(canonical(search.trim())),
   )
   const resetFilters = () => { setSearch(''); setArea(''); setLine(''); setBond(''); setTopOnly(false) }
@@ -68,7 +63,6 @@ export default function PainelFila() {
           <thead><tr><th scope="col">Paciente sintético</th><th scope="col">Linha e pendência</th><th scope="col">Risco clínico</th><th scope="col">Vínculo</th><th scope="col">Ação</th></tr></thead>
           <tbody>
             {filtered.map(p => {
-              const j = journeyFor(journeys, p.id)
               const expanded = open === p.id
               const stratification = p.stratification
               return <Fragment key={p.id}>
@@ -79,22 +73,22 @@ export default function PainelFila() {
                   </button><small className="location"><MapPin size={13} /> {areaLabel(p.area)}{p.distance !== null && " · " + p.distance + " km"}</small></div></td>
                   <td data-label="Linha e pendência"><strong>{p.line}</strong><small>{p.gap}</small>{p.vaccines.length > 0 && <small>{p.vaccines.length} pendências vacinais importadas</small>}</td>
                   <td data-label="Risco clínico"><Risk patient={p} /></td>
-                  <td data-label="Vínculo"><Bond patient={p} journey={j} /></td>
-                  <td data-label="Ação"><Link className="button open-button" to={'/paciente/' + p.id}>Abrir ficha <ArrowRight size={15} /></Link>{j.status !== 'pending' && <small className="row-status">{statusLabels[j.status]}</small>}</td>
+                  <td data-label="Vínculo"><Bond patient={p} /></td>
+                  <td data-label="Ação"><Link className="button open-button" to={'/paciente/' + p.id}>Abrir ficha <ArrowRight size={15} /></Link>{p.status !== 'ESTRATIFICADO' && <small className="row-status">{flowLabels[p.status]}</small>}</td>
                 </tr>
                 {expanded && <tr className="expanded-row" id={'factors-' + p.id}><td colSpan={5}>
                   <div className="expand-content">
                     <div className="expand-header">
-                      {j.priority !== undefined ? <Badge tone="blue"><ArrowDown size={13} /> Prioridade da equipe {j.priority}</Badge> :
+                      {p.teamPriority !== null ? <Badge tone="blue"><ArrowDown size={13} /> Prioridade da equipe {p.teamPriority}</Badge> :
                         stratification && <Badge tone="blue"><ArrowDown size={13} /> Prioridade territorial {stratification.prioridade_final}</Badge>}
-                      {stratification && eligible.has(p.id) && <Badge tone="green">Dentro da capacidade da semana</Badge>}
+                      {stratification?.elegivel_semana_atual && <Badge tone="green">Dentro da capacidade da semana</Badge>}
                     </div>
                     <div className="factor-grid">
                       <FactorList label={stratification ? 'Fatores de risco clínico' : 'Dados clínicos da base'} factors={stratification ? scoredFactors(stratification.fatores_risco) : p.recent} />
                       <FactorList label="Dados de vínculo" factors={stratification ? scoredFactors(stratification.fatores_vinculo) : p.bondFactors} />
                     </div>
                     <ImportedDoses doses={p.vaccines} />
-                    {canReview(j) && <ReviewActions patient={p} journey={j} onApprove={() => navigate('/paciente/' + p.id)} />}
+                    {p.status === 'ESTRATIFICADO' && <ReviewActions patient={p} onApprove={() => navigate('/paciente/' + p.id)} />}
                   </div>
                 </td></tr>}
               </Fragment>
