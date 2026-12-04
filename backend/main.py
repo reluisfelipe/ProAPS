@@ -5,14 +5,17 @@ import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 from secrets import compare_digest
+from time import monotonic
 
-from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+import httpx
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import contact, database, risk_engine, synthetic_csv
+from . import consultation, contact, database, live_call, risk_engine, synthetic_csv
+from .providers import ProviderError, Providers
 from .settings import CSV_EXAMPLE, DATA_DIR, FRONTEND_DIR, demo_credentials
 
 
@@ -33,7 +36,7 @@ def valid_credentials(authorization, expected):
     return bool(separator) and user_matches and password_matches
 
 
-def create_app(*, db_path=None, credentials=READ_CREDENTIALS):
+def create_app(*, db_path=None, credentials=READ_CREDENTIALS, providers=None):
     path = Path(db_path or os.getenv("PROAPS_DB_PATH") or DATA_DIR / "proaps.db")
     public_origin = os.getenv("PROAPS_PUBLIC_ORIGIN") or None
     if credentials is READ_CREDENTIALS:
@@ -42,11 +45,16 @@ def create_app(*, db_path=None, credentials=READ_CREDENTIALS):
     @asynccontextmanager
     async def lifespan(app):
         app.state.ubs = database.initialize(path)
-        yield
+        async with httpx.AsyncClient(follow_redirects=False) as client:
+            app.state.providers = providers if providers is not None else Providers(client)
+            yield
 
     app = FastAPI(title="ProAPS · Demonstração", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     demo_sockets: set[WebSocket] = set()
     event_lock = asyncio.Lock()
+    voice_lock = asyncio.Lock()
+    voice_tokens = {}
+    aftercare_locks = {}
 
     async def publish_event(event):
         async def send(websocket):
@@ -79,6 +87,10 @@ def create_app(*, db_path=None, credentials=READ_CREDENTIALS):
     async def invalid_request(request, error):
         return JSONResponse({"detail": "Confira os campos exigidos para esta ação."}, status_code=422)
 
+    @app.exception_handler(ProviderError)
+    async def provider_unavailable(request, error):
+        return JSONResponse({"detail": str(error)}, status_code=503)
+
     @app.get("/api/pacientes")
     def patients():
         patients = risk_engine.ordenar_fila(database.list_patients(path), database.list_slots(path))
@@ -87,6 +99,10 @@ def create_app(*, db_path=None, credentials=READ_CREDENTIALS):
     @app.get("/api/vagas")
     def slots():
         return {"vagas": database.list_slots(path)}
+
+    @app.get("/api/indicadores")
+    def indicators():
+        return database.indicators(path)
 
     @app.websocket("/ws/demo")
     async def demo_events(websocket: WebSocket):
@@ -128,16 +144,141 @@ def create_app(*, db_path=None, credentials=READ_CREDENTIALS):
     def patient_audit(paciente_id: str):
         return contact.audit(path, paciente_id)
 
-    @app.post("/api/chamadas/{chamada_id}/simular")
-    async def simulate_call(chamada_id: str, simulation: contact.Simulation):
+    @app.post("/api/convai/token")
+    async def token(request: live_call.TokenRequest):
+        async with voice_lock:
+            status, patient, vagas = live_call.token_context(path, request)
+            now = monotonic()
+            for call_id in [key for key, entry in voice_tokens.items() if entry[0] <= now]:
+                del voice_tokens[call_id]
+            cached = voice_tokens.get(request.chamada_id)
+            if status == live_call.IN_CALL:
+                if not cached:
+                    raise HTTPException(409, "A sessão anterior expirou. Use uma nova chamada de demonstração.")
+                return cached[1]
+            session = await app.state.providers.voice_token()
+            async with event_lock:
+                live_call.bind_session(path, request, session["conversation_id"], vagas)
+                result = {
+                    "chamada_id": request.chamada_id, "conversation_id": session["conversation_id"],
+                    "token": session["token"], "dynamic_variables": live_call.dynamic_variables(app.state.ubs, patient, vagas),
+                }
+                voice_tokens[request.chamada_id] = (monotonic() + 35, result)
+                await publish_event({
+                    "event": "call_status_changed", "paciente_id": request.paciente_id,
+                    "chamada_id": request.chamada_id, "status_fluxo": live_call.IN_CALL,
+                })
+            return result
+
+    async def finish_call(request, call_id):
+        result = await live_call.process(path, app.state.providers, request, call_id)
+        if result:
+            await publish_event({"event": "call_summary_ready", **result})
+
+    @app.post("/api/chamadas/{chamada_id}/reabrir")
+    async def reopen_call(chamada_id: str, request: live_call.CloseRequest):
+        async with voice_lock, event_lock:
+            result = live_call.reopen_session(path, chamada_id, request)
+            voice_tokens.pop(chamada_id, None)
+            await publish_event({"event": "call_status_changed", **result})
+        return result
+
+    @app.post("/api/chamadas/encerrar")
+    async def close_call(request: live_call.CloseRequest, background: BackgroundTasks):
         async with event_lock:
-            call, changed = await run_in_threadpool(contact.simulate, path, chamada_id, simulation.acao)
+            result, started = live_call.begin_processing(path, request)
+            voice_tokens.pop(result["chamada_id"], None)
+            if started:
+                await publish_event({"event": "call_processing", **result})
+                background.add_task(finish_call, request, result["chamada_id"])
+        return JSONResponse(result, status_code=202 if result["status_fluxo"] == live_call.PROCESSING else 200)
+
+    @app.get("/api/audio/{media_id}")
+    def audio(media_id: str):
+        result = database.load_audio(path, media_id)
+        if result is None:
+            raise HTTPException(404, "Áudio da demonstração não encontrado.")
+        mime, content = result
+        return Response(content, media_type=mime)
+
+    @app.get("/api/consultas/{paciente_id}/soap")
+    def consultation_draft(paciente_id: str):
+        return {"consulta": consultation.get(path, paciente_id)}
+
+    @app.post("/api/consultas/{paciente_id}/sintetizar")
+    async def synthesize_consultation(paciente_id: str, request: Request):
+        result = await consultation.synthesize(path, app.state.providers, paciente_id, request)
+        return {"consulta": result}
+
+    @app.post("/api/consultas/{paciente_id}/validar")
+    async def sign_consultation(paciente_id: str, signature: consultation.Signature):
+        async with event_lock:
+            result, signed = consultation.sign(path, paciente_id, signature)
+            if signed:
+                await publish_event({
+                    "event": "consulta_validada", "paciente_id": paciente_id, "consulta_id": result["id"],
+                })
+        async with aftercare_locks.setdefault(paciente_id, asyncio.Lock()):
+            current = consultation.get(path, paciente_id)
+            if not current or current["id"] != result["id"]:
+                raise HTTPException(409, "O ensaio foi reiniciado após a assinatura.")
+            outcome = await consultation.followup_plan(path, app.state.providers, paciente_id, current)
+            if outcome["plano_pos_consulta"] and outcome["plano_pos_consulta"] != current["plano_pos_consulta"]:
+                await publish_event({"event": "plano_pos_consulta_pronto", "paciente_id": paciente_id, "consulta_id": result["id"]})
+        return {"consulta": outcome}
+
+    @app.get("/api/longitudinal/{paciente_id}")
+    def patient_followup(paciente_id: str):
+        result = consultation.get(path, paciente_id)
+        return {
+            "plano_pos_consulta": result.get("plano_pos_consulta") if result else None,
+            "regua": result.get("regua", []) if result else [],
+            "vinculo": result.get("vinculo_pos_consulta") if result else None,
+        }
+
+    @app.post("/api/longitudinal/{paciente_id}/disparar")
+    async def dispatch_followup(paciente_id: str, dispatch: consultation.Dispatch):
+        result, changed = await consultation.dispatch(path, app.state.providers, paciente_id, dispatch.marco)
+        if changed:
+            await publish_event({"event": "lembrete_simulado", "paciente_id": paciente_id, "marco": dispatch.marco})
+        return {"marco": result}
+
+    @app.post("/api/longitudinal/{paciente_id}/resposta")
+    async def followup_reply(paciente_id: str, reply: consultation.Reply):
+        result, changed = consultation.reply(path, paciente_id, reply)
+        if changed:
+            await publish_event({"event": "resposta_longitudinal", "paciente_id": paciente_id, "marco": reply.marco})
+        return result
+
+    @app.post("/api/demo/reset")
+    async def reset_demo(request: consultation.Reset):
+        async with event_lock:
+            consultation.reset(path)
+            voice_tokens.clear()
+            await publish_event({"event": "demo_reset"})
+        return {"status": "ok"}
+
+    @app.post("/api/chamadas/{chamada_id}/simular")
+    async def simulate_call(chamada_id: str, simulation: contact.Simulation, background: BackgroundTasks):
+        async with event_lock:
+            call, changed = await run_in_threadpool(contact.simulate, path, chamada_id, simulation.acao, app.state.ubs["nome"])
             if changed:
                 await publish_event({
                     "event": "call_status_changed", "paciente_id": call["paciente_id"],
                     "chamada_id": chamada_id, "status_fluxo": call["status_fluxo"],
                 })
+            message = call.get("mensagem_whatsapp")
+            if message and not message["audio_url"]:
+                background.add_task(add_whatsapp_audio, call, message["texto"])
         return {"chamada": call}
+
+    async def add_whatsapp_audio(call, message):
+        media_id, audio = await consultation.prepare_speech(path, app.state.providers, message)
+        if media_id and contact.save_whatsapp_audio(path, call["id"], media_id, audio):
+            await publish_event({
+                "event": "whatsapp_audio_ready", "paciente_id": call["paciente_id"],
+                "chamada_id": call["id"], "status_fluxo": contact.WHATSAPP,
+            })
 
     @app.get("/api/importacoes/pec/exemplo")
     def example():

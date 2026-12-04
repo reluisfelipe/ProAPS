@@ -1,6 +1,9 @@
 """Regras explicáveis da fila de busca ativa com dados sintéticos."""
 
 
+CONTATOS_EM_CURSO = {"APROVADO_DISPARO", "EM_LIGACAO_WIFI", "FALLBACK_WHATSAPP", "POS_CONTATO_ANALISE", "FALHA_PROCESSAMENTO"}
+
+
 def fator(descricao, pontos, fonte):
     return {"fator": descricao, "pontos": pontos, "fonte": fonte}
 
@@ -136,7 +139,9 @@ def ordenar_fila(pacientes, vagas):
     for paciente in pacientes:
         paciente["estratificacao"] = calcular_estratificacao(paciente)
     pacientes.sort(key=ordem_prioridade)
-    capacidade = sum(not vaga.get("ocupada") for vaga in vagas)
+    capacidade = sum(not vaga.get("ocupada") for vaga in vagas) - sum(
+        paciente.get("status_fluxo") in CONTATOS_EM_CURSO for paciente in pacientes
+    )
     for paciente in pacientes:
         elegivel = capacidade > 0 and paciente.get("status_fluxo", "ESTRATIFICADO") == "ESTRATIFICADO"
         paciente["estratificacao"]["elegivel_semana_atual"] = elegivel

@@ -19,6 +19,17 @@ try {
     if (-not $proapsPython -or -not (Test-Path -LiteralPath 'frontend/dist/index.html')) {
         throw 'Prepare as dependências e gere a interface seguindo o README.md.'
     }
+    if (Test-Path -LiteralPath '.env' -PathType Leaf) {
+        Get-Content -Encoding utf8 -LiteralPath '.env' | ForEach-Object {
+            if ($_ -match '^(ELEVENLABS_(?:API_KEY|AGENT_ID|VOICE_ID|SCRIBE_MODEL)|AMD_(?:API_KEY|MODEL))=(.*)$') {
+                $serviceKey = $Matches[1]
+                $serviceValue = $Matches[2].Trim()
+                if ($serviceValue -and -not [Environment]::GetEnvironmentVariable($serviceKey)) {
+                    [Environment]::SetEnvironmentVariable($serviceKey, $serviceValue)
+                }
+            }
+        }
+    }
     Write-Host 'Abra http://127.0.0.1:8000/painel. Use Ctrl+C para encerrar.'
     & $proapsPython -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
 } finally {

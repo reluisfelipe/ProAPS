@@ -18,7 +18,7 @@ Discador e mensageiro trocam eventos simulados entre abas da mesma origem e do m
 
 A fila já recebe da API os escores, os fatores e a prioridade do contrato v1. O painel de ACS organiza a rota pela microárea disponível na base sintética.
 
-O servidor já oferece as rotas de aprovação, governança, auditoria e simulação de falta de resposta, com notificações em `/ws/demo`. O painel e o discador atuais ainda executam os botões da jornada simulada pelo navegador. O [contrato v1](docs/contrato-api-v1.md) descreve as rotas para a integração.
+O servidor oferece aprovação, ligação WebRTC privada pela ElevenLabs, resumo pós-ligação pela AMD, reserva de vaga sintética, fallback interno, rascunho SOAP, acompanhamento e reset. A versão inicial do painel e do discador executa os botões da jornada pelo navegador. O [contrato v1](docs/contrato-api-v1.md) descreve as rotas e notificações para a integração das telas.
 
 ## Abrir no computador
 
@@ -61,12 +61,16 @@ O contêiner valida `Origin` de `/ws/demo` pelo endereço externo da demonstraç
 
 Para conferir os serviços antes das próximas etapas, copie `.env.example` para `.env` e preencha apenas as credenciais necessárias no próprio computador. Execute `python scripts/checar_servicos.py` com as dependências de teste. O comando tenta obter um token WebRTC, gerar e transcrever uma frase de teste, receber um objeto do AMD Token Lab e abrir o script do Jitsi. O resultado informa os serviços pendentes e omite chaves, tokens, áudios e respostas. No ElevenLabs, o transporte WebRTC usa um token de conversa. URLs assinadas são para o transporte por WebSocket.
 
+Passe as variáveis de serviço ao processo da API. Na VPS, o arquivo de ambiente fica fora da cópia do código e é entregue ao contêiner com `--env-file`. Para um teste de voz local, `scripts/iniciar-local.ps1` carrega somente as variáveis de serviço do `.env` do projeto e inicia a API em loopback.
+
+No ensaio de João, confirme primeiro a identidade e diga que autoriza conversar quando o agente perguntar. Depois de ouvir o dia e o horário, confirme expressamente a vaga oferecida, por exemplo **“Confirmo a vaga V01, dia 4 às 18h”**. O servidor só reserva a vaga após verificar a fala e a disponibilidade no SQLite. A aplicação limita o ensaio a dados sintéticos e supervisão profissional.
+
 ## Declaração para o edital, item 12
 
 | Papel | Componentes |
 | --- | --- |
-| Em uso nesta etapa | React, React Router, TypeScript, Vite, CSS, Inter, Lucide, FastAPI, Uvicorn e SQLite. O Docker prepara a execução na VPS Oracle. |
-| Configuração externa | O agente privado ProAPS Demo da ElevenLabs está configurado em português com o modelo gerenciado `deepseek-v41-flash`. A configuração do agente é separada do painel da Etapa 0. Scribe, síntese de voz, AMD Token Lab e a sala Jitsi são integrações dos planos seguintes. Informe os modelos efetivamente utilizados e os resultados dos testes na versão final. |
+| Em uso | React, React Router, TypeScript, Vite, CSS, Inter, Lucide, FastAPI, Uvicorn, SQLite e Docker. |
+| Serviços da API | ElevenLabs Agents com WebRTC e agente privado ProAPS Demo em português, ElevenLabs Scribe para transcrição, ElevenLabs Flash v2.5 para texto em voz e AMD Token Lab para extração, rascunho e orientação. O modelo do agente é `deepseek-v41-flash`. A confirmação do modelo de extração depende de `AMD_MODEL` na configuração do servidor. |
 | Apoio ao desenvolvimento | Codex e ChatGPT auxiliaram a revisão dos documentos, a geração da base sintética, o código e os testes. A equipe inscrita deve revisar a implementação e informar as contribuições efetivas na entrega. |
 | Desenvolvimento desta etapa | Base sintética, painel navegável, importação de vacinação, persistência e testes. Bibliotecas e serviços externos são componentes preexistentes. |
 | Fonte dos dados | Cenários artificiais criados para o ProAPS. [Manual do Ministério da Saúde, capítulo 11](https://sisaps.saude.gov.br/sistemas/esusaps/docs/manual/PEC/PEC_11_busca_ativa/) utilizado como referência de formato. |

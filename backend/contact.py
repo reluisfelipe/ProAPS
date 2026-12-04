@@ -8,7 +8,8 @@ from uuid import uuid4
 from fastapi import HTTPException
 from pydantic import BaseModel, Field, StringConstraints, model_validator
 
-from .database import connect
+from .database import connect, load_patients, load_slots, store_audio
+from .risk_engine import ordenar_fila
 
 
 PENDING = "ESTRATIFICADO"
@@ -66,11 +67,12 @@ def save_flow(connection, patient_id, status, call_id, priority):
     )
 
 
-def record_action(connection, patient_id, step, actor_type, actor, action, details):
+def record_action(connection, patient_id, step, actor_type, actor, action, details, sanitized=None):
     connection.execute(
-        """INSERT INTO audit_logs (paciente_id, etapa, tipo_ator, identificacao_ator, acao, detalhes_json)
-           VALUES (?, ?, ?, ?, ?, ?)""",
-        (patient_id, step, actor_type, actor, action, json.dumps(details, ensure_ascii=False)),
+        """INSERT INTO audit_logs (paciente_id, etapa, tipo_ator, identificacao_ator, acao,
+                                  detalhes_json, pii_sanitizado_antes_llm)
+           VALUES (?, ?, ?, ?, ?, ?, ?)""",
+        (patient_id, step, actor_type, actor, action, json.dumps(details, ensure_ascii=False), sanitized),
     )
 
 
@@ -83,6 +85,10 @@ def approve(path, patient_id, approval):
         if status != PENDING:
             raise HTTPException(409, "O caso não está aguardando aprovação.")
 
+        queue = ordenar_fila(load_patients(connection), load_slots(connection))
+        patient = next(item for item in queue if item["id"] == patient_id)
+        if not patient["estratificacao"]["elegivel_semana_atual"]:
+            raise HTTPException(409, "O caso está fora da capacidade atual. Revise a prioridade ou a agenda.")
         call_id = uuid4().hex
         save_flow(connection, patient_id, APPROVED, call_id, priority)
         record_action(
@@ -134,10 +140,44 @@ def call_response(patient_id, call_id, status):
 def current_call(path, patient_id):
     with connect(path) as connection:
         status, call_id, _ = patient_flow(connection, patient_id)
-    return {"chamada": call_response(patient_id, call_id, status) if call_id else None}
+        if not call_id:
+            return {"chamada": None}
+        live = connection.execute("SELECT conversation_id, dados FROM chamadas_live WHERE id = ?", (call_id,)).fetchone()
+        call = call_response(patient_id, call_id, status)
+        if live:
+            data = json.loads(live[1] or "{}")
+            data.pop("vagas_ofertadas", None)
+            call.update(data, conversation_id=live[0])
+        if status == WHATSAPP:
+            call["mensagem_whatsapp"] = whatsapp_message(connection, call_id)
+        return {"chamada": call}
 
 
-def simulate(path, call_id, action):
+def whatsapp_message(connection, call_id):
+    row = connection.execute(
+        "SELECT mensagem, audio_id FROM whatsapp_demo WHERE chamada_id = ?", (call_id,),
+    ).fetchone()
+    if not row:
+        return None
+    message, audio_id = row
+    return {"texto": message, "audio_url": f"/api/audio/{audio_id}" if audio_id else None}
+
+
+def save_whatsapp_audio(path, call_id, media_id, audio):
+    with connect(path) as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        changed = connection.execute(
+            """UPDATE whatsapp_demo SET audio_id = ? WHERE chamada_id = ?
+               AND audio_id IS NULL
+               AND EXISTS (SELECT 1 FROM fluxo_paciente WHERE chamada_id = ? AND status_fluxo = ?)""",
+            (media_id, call_id, call_id, WHATSAPP),
+        ).rowcount
+        if changed and audio:
+            store_audio(connection, media_id, audio)
+        return bool(changed)
+
+
+def simulate(path, call_id, action, ubs):
     expected, target = (APPROVED, WHATSAPP) if action == "nao_atendeu" else (WHATSAPP, ACS)
     with connect(path) as connection:
         connection.execute("BEGIN IMMEDIATE")
@@ -147,17 +187,26 @@ def simulate(path, call_id, action):
         if row is None:
             raise HTTPException(404, "Chamada da demonstração não encontrada.")
         patient_id, status = row
-        if status == target:
-            return call_response(patient_id, call_id, target), False
-        if status != expected:
+        if status not in {expected, target}:
             raise HTTPException(409, "A simulação não corresponde à etapa atual da chamada.")
 
-        connection.execute("UPDATE fluxo_paciente SET status_fluxo = ? WHERE chamada_id = ?", (target, call_id))
-        record_action(
-            connection, patient_id, "ETAPA_3", "REGRA_DETERMINISTICA", "Simulação ProAPS",
-            target, {"chamada_id": call_id, "acao_simulada": action},
-        )
-        return call_response(patient_id, call_id, target), True
+        changed = status != target
+        if changed:
+            connection.execute("UPDATE fluxo_paciente SET status_fluxo = ? WHERE chamada_id = ?", (target, call_id))
+            record_action(
+                connection, patient_id, "ETAPA_3", "REGRA_DETERMINISTICA", "Simulação ProAPS",
+                target, {"chamada_id": call_id, "acao_simulada": action},
+            )
+            if target == WHATSAPP:
+                text = f"Olá, aqui é da {ubs}. Tentamos ligar há pouco sobre seu acompanhamento. Podemos conversar por aqui?"
+                connection.execute(
+                    "INSERT INTO whatsapp_demo (chamada_id, mensagem) VALUES (?, ?)", (call_id, text),
+                )
+
+        result = call_response(patient_id, call_id, target)
+        if target == WHATSAPP:
+            result["mensagem_whatsapp"] = whatsapp_message(connection, call_id)
+        return result, changed
 
 
 def audit(path, patient_id):

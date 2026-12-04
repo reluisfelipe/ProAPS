@@ -45,6 +45,35 @@ CREATE TABLE IF NOT EXISTS audit_logs (
     detalhes_json TEXT
 );
 CREATE INDEX IF NOT EXISTS audit_logs_paciente ON audit_logs (paciente_id, timestamp_utc, id);
+CREATE TABLE IF NOT EXISTS chamadas_live (
+    id TEXT PRIMARY KEY REFERENCES fluxo_paciente(chamada_id) ON DELETE CASCADE,
+    conversation_id TEXT NOT NULL UNIQUE,
+    dados TEXT
+);
+CREATE TABLE IF NOT EXISTS reservas (
+    vaga_id TEXT PRIMARY KEY REFERENCES vagas(id),
+    paciente_id TEXT NOT NULL UNIQUE REFERENCES pacientes(id),
+    chamada_id TEXT NOT NULL UNIQUE REFERENCES chamadas_live(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS consultas (
+    id TEXT PRIMARY KEY,
+    paciente_id TEXT NOT NULL UNIQUE REFERENCES pacientes(id),
+    dados TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS reservas_renovacao (
+    consulta_id TEXT PRIMARY KEY REFERENCES consultas(id) ON DELETE CASCADE,
+    vaga_id TEXT NOT NULL UNIQUE REFERENCES vagas(id)
+);
+CREATE TABLE IF NOT EXISTS audio_cache (
+    id TEXT PRIMARY KEY,
+    mime TEXT NOT NULL,
+    audio BLOB NOT NULL
+);
+CREATE TABLE IF NOT EXISTS whatsapp_demo (
+    chamada_id TEXT PRIMARY KEY REFERENCES fluxo_paciente(chamada_id) ON DELETE CASCADE,
+    mensagem TEXT NOT NULL,
+    audio_id TEXT
+);
 """
 
 
@@ -68,34 +97,93 @@ def initialize(path):
             "INSERT OR IGNORE INTO vagas (id, dados) VALUES (?, ?)",
             [(slot["id"], json.dumps(slot, ensure_ascii=False)) for slot in seed["ubs"]["vagas_ociosas_semana"]],
         )
+        connection.execute(
+            "UPDATE fluxo_paciente SET status_fluxo = 'FALHA_PROCESSAMENTO' WHERE status_fluxo = 'POS_CONTATO_ANALISE'"
+        )
     return {key: seed["ubs"][key] for key in ("nome", "municipio", "sintetico")}
 
 
 def list_patients(path):
     with connect(path) as connection:
-        patients = {
-            patient_id: dict(
-                json.loads(record), vacinas_importadas=[], status_fluxo=status, prioridade_equipe=priority,
-            )
-            for patient_id, record, status, priority in connection.execute(
-                """SELECT id, dados, COALESCE(status_fluxo, 'ESTRATIFICADO'), prioridade_equipe
-                   FROM pacientes LEFT JOIN fluxo_paciente ON paciente_id = id ORDER BY id"""
-            )
-        }
-        for patient_id, vaccine, dose in connection.execute(
-            "SELECT paciente_id, imunobiologico, dose FROM vacinas_importadas ORDER BY imunobiologico, dose"
-        ):
-            patient = patients[patient_id]
-            patient["vacinas_importadas"].append({"imunobiologico": vaccine, "dose": dose})
-            overdue_vaccines = patient["clinico"]["vacinas_atrasadas"]
-            if vaccine not in overdue_vaccines:
-                overdue_vaccines.append(vaccine)
+        return load_patients(connection)
+
+
+def load_patients(connection):
+    patients = {
+        patient_id: dict(
+            json.loads(record), vacinas_importadas=[], status_fluxo=status, prioridade_equipe=priority,
+        )
+        for patient_id, record, status, priority in connection.execute(
+            """SELECT id, dados, COALESCE(status_fluxo, 'ESTRATIFICADO'), prioridade_equipe
+               FROM pacientes LEFT JOIN fluxo_paciente ON paciente_id = id ORDER BY id"""
+        )
+    }
+    for patient_id, vaccine, dose in connection.execute(
+        "SELECT paciente_id, imunobiologico, dose FROM vacinas_importadas ORDER BY imunobiologico, dose"
+    ):
+        patient = patients[patient_id]
+        patient["vacinas_importadas"].append({"imunobiologico": vaccine, "dose": dose})
+        overdue_vaccines = patient["clinico"]["vacinas_atrasadas"]
+        if vaccine not in overdue_vaccines:
+            overdue_vaccines.append(vaccine)
+    for patient_id, record in connection.execute("SELECT paciente_id, dados FROM consultas"):
+        consultation = json.loads(record)
+        if consultation["status"] != "VALIDADO":
+            continue
+        patient = patients[patient_id]
+        patient["status_fluxo"] = "REGUA_LONGITUDINAL" if consultation.get("plano_pos_consulta") else "CONDUTA_VALIDADA"
+        patient["vinculo_pos_consulta"] = consultation.get("vinculo_pos_consulta")
+        patient["alerta_reavaliacao"] = any(item.get("requer_revisao") for item in consultation["regua"])
     return list(patients.values())
 
 
 def list_slots(path):
     with connect(path) as connection:
-        return [json.loads(record) for (record,) in connection.execute("SELECT dados FROM vagas ORDER BY id")]
+        return load_slots(connection)
+
+
+def load_slots(connection):
+    return [
+        dict(json.loads(record), ocupada=bool(reserved))
+        for record, reserved in connection.execute(
+            """SELECT dados, reservas.vaga_id IS NOT NULL OR reservas_renovacao.vaga_id IS NOT NULL
+               FROM vagas LEFT JOIN reservas ON reservas.vaga_id = vagas.id
+               LEFT JOIN reservas_renovacao ON reservas_renovacao.vaga_id = vagas.id ORDER BY id"""
+        )
+    ]
+
+
+def store_audio(connection, media_id, media):
+    audio, mime = media
+    connection.execute("INSERT OR IGNORE INTO audio_cache (id, mime, audio) VALUES (?, ?, ?)", (media_id, mime, audio))
+
+
+def load_audio(path, media_id):
+    with connect(path) as connection:
+        return connection.execute("SELECT mime, audio FROM audio_cache WHERE id = ?", (media_id,)).fetchone()
+
+
+def indicators(path):
+    with connect(path) as connection:
+        approved = connection.execute(
+            "SELECT COUNT(DISTINCT paciente_id) FROM audit_logs WHERE acao = 'APROVACAO_BUSCA_ATIVA'"
+        ).fetchone()[0]
+        calls = [json.loads(data) for (data,) in connection.execute("SELECT dados FROM chamadas_live WHERE dados IS NOT NULL")]
+        reached = sum(bool(call.get("paciente_respondeu")) for call in calls)
+        engaged = sum(
+            bool(call.get("opt_in_lgpd")) and call.get("barreira_principal") not in (None, "nenhuma", "inconclusivo")
+            for call in calls
+        )
+        followups = [json.loads(data).get("regua", []) for (data,) in connection.execute("SELECT dados FROM consultas")]
+        returned = sum(any(item["marco"] == "D+2" and item["resposta"] == "retirei" for item in items) for items in followups)
+        slots = load_slots(connection)
+    return {
+        "aprovados": approved, "alcance": reached, "engajamento": engaged,
+        "retornos_d2_confirmados": returned,
+        "vagas_reservadas": sum(slot["ocupada"] for slot in slots),
+        "vagas_disponiveis": sum(not slot["ocupada"] for slot in slots),
+        "sintetico": True,
+    }
 
 
 def save_import(path, rows):

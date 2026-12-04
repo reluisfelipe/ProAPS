@@ -6,8 +6,8 @@ Referência comum para o servidor, o painel e o celular durante o hackathon. O a
 | --- | --- |
 | Pacientes, vagas e importação | Rotas implementadas na Etapa 0. A estrutura atual permanece como base. |
 | Estratificação | Implementada em `GET /api/pacientes`, com base no motor de regras do guia. |
-| Revisão, chamada simulada e auditoria | Aprovação, governança, leitura de chamada, simulações, auditoria e WebSocket implementados. |
-| ElevenLabs, resumo pós-chamada e SOAP | Formatos definidos para as próximas etapas. |
+| Revisão, voz e pós-ligação | Aprovação, governança, voz ElevenLabs WebRTC, leitura de chamada, simulações, resumo pelo AMD Token Lab, reserva e auditoria. |
+| Consulta e acompanhamento | Rascunho SOAP, revisão do plano, validação humana, áudio do pós-consulta, régua simulada e reset do ensaio. |
 
 ## Convenções
 
@@ -24,6 +24,7 @@ Referência comum para o servidor, o painel e o celular durante o hackathon. O a
 | `GET /api/health` | `{status, modo}`, com os valores `ok` e `sintetico`. |
 | `GET /api/pacientes` | `{ubs, pacientes[]}`, com `ubs = {nome, municipio, sintetico}`. |
 | `GET /api/vagas` | `{vagas[]}`. |
+| `GET /api/indicadores` | Contadores sintéticos de aprovações, alcance, engajamento, vagas disponíveis, reservas e retornos D+2. |
 | `GET /api/importacoes/pec/exemplo` | Arquivo `text/csv` de exemplo. |
 | `POST /api/importacoes/pec` | Recebe o arquivo diretamente como `text/csv`, até 16 KiB. Retorna `{linhas, pacientes, novas_doses}`, todos inteiros. Reimportar o mesmo arquivo retorna `novas_doses: 0`. |
 
@@ -42,7 +43,7 @@ Referência comum para o servidor, o painel e o celular durante o hackathon. O a
 
 A Etapa 1 acrescenta `score_clinico` e `score_vinculo` (inteiros de 0 a 100), `classe_risco` (`baixo`, `moderado` ou `alto`), `classe_vinculo` (`bom`, `estabilizacao` ou `fragil`), `fatores_risco` e `fatores_vinculo` (listas de `{fator: texto, pontos: inteiro, fonte: texto}`), `intersecao_critica` (booleano) e `prioridade_final` (número com uma casa decimal, podendo ultrapassar 100 pelo bônus). Os tetos valem para os escores. A interface usa os escores retornados pelo motor e os fatores para explicá-los.
 
-A lista vem em ordem decrescente de prioridade, com desempate por ID. Quando registrada, `prioridade_equipe` define a posição do caso. `estratificacao.elegivel_semana_atual` sinaliza os primeiros casos aguardando revisão até o limite de vagas livres da demonstração. O indicador apoia a revisão da equipe. A reserva de uma vaga acontece durante o fluxo de contato.
+A lista vem em ordem decrescente de prioridade, com desempate por ID. Quando registrada, `prioridade_equipe` define a posição do caso. `estratificacao.elegivel_semana_atual` sinaliza os primeiros casos aguardando revisão até o limite de vagas livres da demonstração, descontados os contatos em curso. A aprovação exige que o caso esteja dentro desse limite. A reserva de uma vaga acontece durante o fluxo de contato.
 
 No bloco de controle clínico, os fatores acumulam até 40 pontos, começando pelo maior peso. O campo `pontos` registra a contribuição efetiva de cada fator. No caso P01, HbA1c contribui com 35 e a pressão com os 5 pontos restantes. O total é 100 de risco, 85 de fragilidade de vínculo e 104 de prioridade, como no JSON v1.
 
@@ -50,7 +51,7 @@ O motor usa somente fatos registrados para aplicar critérios específicos. Na b
 
 Para o escore, `idas_upa_csap_90d`, quando fornecido, conta apenas as passagens por condições sensíveis à APS. A base sintética inicial usa `idas_upa_90d` para passagens já selecionadas nesse cenário.
 
-Cada vaga tem `id`, `dia`, `hora`, `modalidade` (`teleconsulta` ou `presencial`) e `sintetico: true`. A Etapa 4 pode acrescentar `ocupada` (booleano). A Etapa 0 lista a agenda estática. Quando a reserva simulada estiver pronta, o servidor confirma e vincula o ID da vaga em uma mesma operação.
+Cada vaga tem `id`, `dia`, `hora`, `modalidade` (`teleconsulta` ou `presencial`), `sintetico: true` e `ocupada` (booleano). O servidor confirma e vincula o ID da vaga em uma transação.
 
 ## Revisão e chamada · Etapas 2 a 4
 
@@ -58,8 +59,9 @@ Cada vaga tem `id`, `dia`, `hora`, `modalidade` (`teleconsulta` ou `presencial`)
 | --- | --- | --- | --- |
 | `POST /api/pacientes/{paciente_id}/aprovar` | Implementada | `{acao, profissional_nome, profissional_registro, observacao_territorial}`. `acao = "aprovar_ligacao"`. A observação é texto anulável. | `200 {paciente_id, status_fluxo, chamada_id}`, com `status_fluxo = "APROVADO_DISPARO"`. Repetir a aprovação nessa etapa retorna a mesma chamada. |
 | `POST /api/pacientes/{paciente_id}/governanca` | Implementada | `{acao, justificativa, profissional_nome}`. Ações `pausar`, `enviar_acs`, `reclassificar`. Nesta última, inclua `nova_prioridade` entre 0 e 110. | `200 {paciente_id, status_fluxo}`. `PAUSADO_EQUIPE` ou `ENCAMINHADO_ACS` para as duas primeiras ações. Reclassificar preserva o estado atual. |
-| `POST /api/convai/token` | Prevista | `{paciente_id, chamada_id}`, depois da aprovação e ao tocar em **Atender**. | `200 {chamada_id, token, conversation_id, dynamic_variables}`. `dynamic_variables` oferece `primeiro_nome`, `nome_ubs`, `pendencias_pos_consentimento`, `vagas_tele` e `vagas_presencial`, todos textos sintéticos. |
-| `POST /api/chamadas/encerrar` | Prevista | `{paciente_id, conversation_id}`. O servidor verifica o vínculo com a chamada autorizada. | `202 {paciente_id, chamada_id, status_fluxo}`, com `status_fluxo = "POS_CONTATO_ANALISE"` enquanto processa. Se já processada, `200` com o mesmo formato e estado final. |
+| `POST /api/convai/token` | Implementada | `{paciente_id, chamada_id}`, depois da aprovação e ao tocar em **Atender**. | `200 {chamada_id, token, conversation_id, dynamic_variables}`. `dynamic_variables` oferece `primeiro_nome`, `nome_ubs`, `pendencias_pos_consentimento`, `vagas_tele` e `vagas_presencial`, todos textos sintéticos. |
+| `POST /api/chamadas/encerrar` | Implementada | `{paciente_id, conversation_id}`. Envie o ID retornado pelo servidor ao emitir o token. | `202 {paciente_id, chamada_id, status_fluxo}` enquanto estiver em `POS_CONTATO_ANALISE`. Se já processada, `200` com o mesmo formato e estado final. |
+| `POST /api/chamadas/{chamada_id}/reabrir` | Implementada | `{paciente_id, conversation_id}`, quando o SDK falhar antes de conectar. | `200 {paciente_id, chamada_id, status_fluxo}` em `APROVADO_DISPARO`. Solicite um novo token ou simule falta de resposta. |
 | `POST /api/chamadas/{chamada_id}/simular` | Implementada | `{acao}`. `nao_atendeu` aplica-se após aprovação, antes do início da conversa. `sem_resposta` aplica-se após o início do WhatsApp simulado. | `200 {chamada}` em `FALLBACK_WHATSAPP` ou `ENCAMINHADO_ACS`, respectivamente. |
 | `GET /api/pacientes/{paciente_id}/chamada` | Implementada | ID do paciente na rota. | `200 {chamada}`, com `null` antes do primeiro contato. |
 | `WS /ws/demo` | Implementado | Mesma origem e acesso da demonstração. | Eventos no formato `{event, paciente_id, chamada_id, status_fluxo}`. Use o evento como sinal e confirme o estado pelo GET da chamada. Após reconectar, o celular pode localizar casos em `APROVADO_DISPARO` por `GET /api/pacientes`. |
@@ -68,19 +70,37 @@ O servidor obtém o [token de conversa da ElevenLabs](https://elevenlabs.io/docs
 
 - Eventos `incoming_call` (`APROVADO_DISPARO`), `call_processing` (`POS_CONTATO_ANALISE`), `call_status_changed` (`FALLBACK_WHATSAPP` ou `ENCAMINHADO_ACS` por simulação) e `call_summary_ready` (estado final da análise da ligação). Eles sinalizam mudança de estado e carregam somente os identificadores e o estado da chamada.
 - Estados de saída da chamada `AGENDADO_TELECONSULTA`, `AGENDADO_PRESENCIAL`, `URGENCIA_SAMU_UPA` ou `ENCAMINHADO_ACS`. O fluxo pode passar por `EM_LIGACAO_WIFI` e `FALLBACK_WHATSAPP`. Estado da fila antes da revisão `ESTRATIFICADO`.
+- Quando o painel receber `call_summary_ready` com `FALHA_PROCESSAMENTO`, pode solicitar novamente `POST /api/chamadas/encerrar` com o mesmo ID. O estado fica persistido e a repetição mantém uma única reserva.
+- A chamada em `FALLBACK_WHATSAPP` inclui `mensagem_whatsapp` com `texto` e `audio_url` anulável. Ao receber `whatsapp_audio_ready`, consulte a chamada novamente.
+- Use `chamada.jitsi_room` para abrir o vídeo em uma teleconsulta agendada. O campo é preenchido quando há uma reserva confirmada.
 - O objeto `chamada` traz `id`, `paciente_id`, `status_fluxo`, `conversation_id` anulável, `opt_in_lgpd` anulável, `recusa_explicita` booleana, `resumo_curto_equipe` e `audio_url` anuláveis, `transcript[]`, `trechos_destacados[]`, `vaga_id` anulável e `teleconsulta_bloqueada` booleana. As listas contêm, respectivamente, `{role, message, time_in_call_secs}` e `{citacao_literal, categoria}`. `role` pode ser `agent` ou `user`. Categorias `urgencia`, `barreira`, `agendamento` e `opt_in`. O áudio, se disponível, usa uma rota protegida da mesma origem.
 - Com `opt_in_lgpd` nulo ou falso, os dados do diálogo ficam vazios no painel. Recusa explícita encerra contatos automáticos e pode deixar uma sinalização para revisão humana. Para urgência simulada, `teleconsulta_bloqueada = true` e `vaga_id = null`. Um agendamento simulado inclui o ID de uma vaga efetivamente reservada no sistema.
 - Repetir o encerramento da mesma conversa mantém um único processamento e uma única reserva. As transições do botão de simulação também preservam o estado já gravado quando a mesma solicitação é repetida imediatamente.
 
 ## Resumo da consulta (SOAP) · Etapa 5
 
-| Rota prevista | Entrada | Resposta de sucesso |
+| Rota implementada | Entrada | Resposta de sucesso |
 | --- | --- | --- |
 | `GET /api/consultas/{paciente_id}/soap` | ID do paciente na rota. | `200 {consulta}`, com `null` se ainda não houver rascunho. |
 | `POST /api/consultas/{paciente_id}/sintetizar` | Áudio fictício como `multipart/form-data`, campo `audio` (`audio/webm`). Uma revisão sem nova gravação usa JSON `{consulta_id, plano}`. | `200 {consulta}`, em estado `RASCUNHO`. |
 | `POST /api/consultas/{paciente_id}/validar` | `{consulta_id, soap, codigos_ciap2, profissional_nome, profissional_registro}`. | `200 {consulta}`, em estado `VALIDADO`. |
 
 `consulta` contém `id`, `paciente_id`, `status`, `soap`, `codigos_ciap2[]`, `semaforo_clinico` e `validacao`. `soap` contém `subjetivo`, `objetivo`, `avaliacao` e `plano`, como textos anuláveis no rascunho. `codigos_ciap2` contém códigos em texto. `semaforo_clinico` é anulável e, quando presente, contém `cor` (`verde`, `amarelo` ou `vermelho`), `titulo`, `justificativa_ms` e `sugestao_apoio` (texto anulável). `validacao` passa de `null` para `{profissional_nome, profissional_registro, validado_em}` após a validação humana. Essa confirmação libera a próxima etapa da demonstração. Uma segunda validação idêntica devolve a mesma consulta; alterações em uma consulta já validada recebem `409`.
+
+O rascunho também traz `briefing[]`. O envio de voz aceita até 6 MiB nos formatos WebM, Ogg, WAV ou MP4 no campo `audio`. A validação aceita `receita_vence_em` opcional, no formato `AAAA-MM-DD`, para calcular D-5.
+
+## Continuidade e reset · Etapa 6
+
+| Rota | Entrada e resultado |
+| --- | --- |
+| `GET /api/longitudinal/{paciente_id}` | Retorna `{plano_pos_consulta, regua, vinculo}`. A régua da demonstração contém D+2, D+7, D+30 e D-5. |
+| `POST /api/longitudinal/{paciente_id}/disparar` | Com uma consulta validada, recebe `{marco}` e retorna o lembrete em `{marco}`. |
+| `POST /api/longitudinal/{paciente_id}/resposta` | Recebe `{marco, resposta}`. No D+2, as respostas incluem `retirei`, `faltou_farmacia`, `efeito_colateral`, `duvida` e `sem_resposta`. Retorna `{marco, vinculo}`. No D+7 use `bem_tolerado` ou `efeito_colateral`. No D+30 use `tudo_certo` ou `dificuldade`. No D-5 use `quero_renovar`, `ja_renovei` ou `duvida`. Nos três marcos também é aceita `sem_resposta`. |
+| `POST /api/demo/reset` | Recebe `{confirmar: true}`. Reinicia chamadas, consultas, reservas, áudios e auditoria operacional do ensaio. A base sintética e as doses importadas permanecem disponíveis. |
+
+Eventos complementares incluem `consulta_validada`, `plano_pos_consulta_pronto`, `lembrete_simulado`, `resposta_longitudinal` e `demo_reset`. O painel busca os dados do paciente após cada sinal. Os disparos de WhatsApp desta etapa são internos à demonstração.
+
+Em D-5, `quero_renovar` tenta reservar a primeira teleconsulta livre da semana seguinte até o vencimento informado e inclui `vaga_id` no lembrete. Quando a agenda não tiver data de renovação ou vaga compatível, `requer_revisao` sinaliza o caso para a equipe. Os contadores exibidos distinguem o alcance de chamadas e os desfechos simulados.
 
 ## Auditoria · Etapa 7
 
