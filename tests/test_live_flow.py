@@ -391,6 +391,48 @@ class LiveFlowTests(unittest.TestCase):
         self.assertEqual(self.close_call().status_code, 202)
         self.assertEqual(self.call()["vaga_id"], "V01")
 
+    def use_structured_voice(self, offer, reported_vaga="08:30", answer="Pode sim."):
+        async def conversation(conversation_id):
+            lines = [
+                ("agent", "Falo com João?"), ("user", "Sou eu."),
+                ("agent", "Suas informações são sigilosas e protegidas por lei. Posso conversar com você agora sobre o seu acompanhamento de saúde?"),
+                ("user", "Tá bom."), ("agent", "Certo, entendi a escolha. " + offer), ("user", answer),
+            ]
+            fields = {
+                "proaps_identidade": "Sou eu.", "proaps_autorizacao": "Tá bom.",
+                "proaps_pergunta_vaga": offer, "proaps_aceite_vaga": "Pode sim.",
+                "proaps_dia_vaga": "05/12", "proaps_hora_vaga": reported_vaga,
+                "proaps_modalidade_vaga": "presencial",
+            }
+            return {"transcript": [{"role": role, "message": text} for role, text in lines],
+                    "analysis": {"data_collection_results": {key: {"value": value} for key, value in fields.items()}}}
+
+        async def extract(prompt, payload):
+            result = await FakeProviders().complete(prompt, payload)
+            return {**result, "modalidade_combinada": "presencial", "vaga_id": "V02"}
+
+        self.providers.conversation = conversation
+        self.providers.complete = extract
+        self.assertEqual(self.token().status_code, 200)
+        self.assertEqual(self.close_call().status_code, 202)
+
+    def test_structured_pode_sim_reserves_the_spoken_slot_without_reading_a_code(self):
+        self.use_structured_voice("Posso marcar presencial, para o dia cinco às oito e trinta?")
+        call = self.call()
+        self.assertTrue(call["opt_in_lgpd"])
+        self.assertEqual(call["status_fluxo"], "AGENDADO_PRESENCIAL")
+        self.assertEqual(call["vaga_id"], "V02")
+
+    def test_structured_voice_does_not_book_when_provider_and_agenda_disagree(self):
+        self.use_structured_voice("Posso marcar presencial, para o dia cinco às oito e trinta?", reported_vaga="14:00")
+        self.assertTrue(self.call()["opt_in_lgpd"])
+        self.assertIsNone(self.call()["vaga_id"])
+
+    def test_structured_voice_does_not_book_when_the_reported_acceptance_was_not_said(self):
+        self.use_structured_voice("Posso marcar presencial, para o dia cinco às oito e trinta?", answer="Esse dia não posso.")
+        self.assertTrue(self.call()["opt_in_lgpd"])
+        self.assertIsNone(self.call()["vaga_id"])
+
     def test_preserves_authorized_transcript_and_slot_options_when_analysis_fails(self):
         self.assertEqual(self.token().status_code, 200)
         with patch.object(self.providers, "complete", side_effect=ProviderError("Tempo excedido")):
