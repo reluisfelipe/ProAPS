@@ -14,6 +14,7 @@ import { LoginPage, UnitHome } from './pages/PortalUBS'
 import WhatsAppMobile from './pages/WhatsAppMobile'
 import SmsMobile from './pages/SmsMobile'
 import VideoGuest from './pages/VideoGuest'
+import { ThemeProvider } from './theme'
 
 function ScrollToTop() {
   const { pathname } = useLocation()
@@ -86,11 +87,13 @@ function Portal() {
 }
 
 createRoot(document.getElementById('root')!).render(
-  <BrowserRouter>
-    <ScrollToTop />
-    <Routes>
-      <Route path="/teleconsulta/convidado" element={<VideoGuest />} />
-      <Route path="*" element={<Portal />} />
-    </Routes>
-  </BrowserRouter>,
+  <ThemeProvider>
+    <BrowserRouter>
+      <ScrollToTop />
+      <Routes>
+        <Route path="/teleconsulta/convidado" element={<VideoGuest />} />
+        <Route path="*" element={<Portal />} />
+      </Routes>
+    </BrowserRouter>
+  </ThemeProvider>,
 )

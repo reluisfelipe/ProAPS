@@ -1,6 +1,7 @@
 import { Link, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, MessageSquareText } from 'lucide-react'
 import { ClinicIcon, LegalBanner, Loading, Notice } from '../components'
+import { ThemeToggle } from '../theme'
 import { useDashboard } from '../data'
 import { getAftercare, useWorkflowResource } from '../workflow'
 
@@ -16,6 +17,7 @@ export default function SmsMobile() {
     <header className="mobile-bar">
       <Link to={patient ? '/paciente/' + patient.id : '/painel'} aria-label="Voltar ao painel"><ArrowLeft size={21} /></Link>
       <ClinicIcon /><div><strong>{unit.nome}</strong><small>SMS · Demonstração</small></div>
+      <ThemeToggle />
     </header>
     <main className="chat-messages">
       {aftercare.error ? <Notice tone="red"><p role="alert">{aftercare.error}</p>

@@ -102,7 +102,9 @@ fieldset { min-width: 0; }
   align-items: center; gap: 0 24px;
 }
 .header-identity { grid-area: identity; display: flex; align-items: center; gap: 16px; min-width: 0; }
-.header-signout { grid-area: session; justify-self: end; white-space: nowrap; }
+.header-actions { grid-area: session; display: flex; gap: 8px; align-items: center; justify-self: end; }
+.header-signout { white-space: nowrap; }
+.theme-toggle { flex: none; color: var(--blue); }
 .brand { display: inline-flex; align-items: center; gap: 9px; color: var(--ink); font-size: 1.4rem; line-height: 1.12; font-weight: 780; letter-spacing: -.065em; white-space: nowrap; }
 .brand:hover { text-decoration: none; }
 .brand-accent { color: var(--blue); }
@@ -137,51 +139,6 @@ fieldset { min-width: 0; }
 .metric-card > strong { display: block; margin-top: 7px; font-size: 1.85rem; line-height: 1.15; letter-spacing: -.045em; }
 .metric-card > span { color: var(--muted); font-size: .75rem; display: block; margin-top: 3px; }
 .section-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 16px 18px; }
-.clinical-review {
-  margin-bottom: 22px;
-  border-color: var(--amber-border);
-  background: var(--amber-surface);
-}
-.clinical-review h2 {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.clinical-review h2 svg { flex: none; color: var(--amber); }
-.clinical-review-list {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
-  gap: 8px 18px;
-  margin: 0;
-  padding: 0 18px 14px;
-  list-style: none;
-}
-.clinical-review-list li {
-  min-width: 0;
-  padding-block: 8px;
-  border-top: 1px solid var(--border);
-}
-.clinical-review-list a {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  width: fit-content;
-  min-height: 24px;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-.clinical-review-list a svg { flex: none; }
-.clinical-review-list small { color: var(--muted); font-weight: 500; }
-.clinical-review-meta {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px 8px;
-  color: var(--muted);
-  font-size: .8125rem;
-}
-
 .section-head p, .card-heading p { margin-top: 3px; font-size: .875rem; color: var(--muted); }
 .filters { display: grid; grid-template-columns: minmax(170px, 1.5fr) minmax(84px, .65fr) minmax(130px, 1fr) minmax(110px, .85fr) auto; gap: 12px; align-items: end; padding: 0 18px 16px; }
 .search-field { display: flex; align-items: center; position: relative; width: 100%; }
@@ -431,27 +388,24 @@ mark.alarm-mark { color: var(--red); background: var(--red-bg); }
 .mobile-bar > a:hover { background: rgb(148 163 184 / 16%); }
 .mobile-bar strong { display: block; }
 .mobile-bar small { display: block; font-size: .75rem; color: inherit; opacity: .86; }
-.mobile-bar > svg:last-child { margin-left: auto; }
+.mobile-bar > .theme-toggle, .portal-header > .theme-toggle { margin-left: auto; }
 .call-layout { background: var(--canvas); border-inline: 1px solid var(--border); }
-.call-layout.live { color: white; background: #0f172a; border-color: #0f172a; }
-.live .mobile-bar { background: #0f172a; border-color: #334155; }
+.call-layout.live { background: var(--subtle); }
 .call-screen { flex: 1; min-height: 540px; display: flex; flex-direction: column; justify-content: space-between; gap: 24px; text-align: center; padding: clamp(44px, 11dvh, 95px) 18px 30px; }
 .caller h1 { margin: 16px 0 5px; font-size: 1.65rem; }
 .caller .clinic-icon { width: 78px; height: 78px; border-radius: 25px; margin: auto; }
 .caller p, .mobile-note { color: var(--muted); font-size: .875rem; }
 .caller .badge { margin-top: 12px; }
-.live .caller p { color: #cbd5e1; }
 .call-timer { margin-top: 18px; font-size: 2.2rem; }
 .call-controls { display: grid; gap: 10px; justify-items: center; }
 .call-controls > .primary { width: 100%; min-height: 51px; }
 .call-buttons { display: flex; justify-content: space-around; width: 100%; }
-.call-control { display: grid; gap: 6px; background: transparent; color: white; border: 0; }
-.call-control:hover, .call-control:focus-visible { background: #1e293b; }
-.call-control span { display: grid; place-items: center; width: 70px; height: 70px; border-radius: 50%; }
+.call-control { display: grid; gap: 6px; background: transparent; color: var(--ink); border: 0; }
+.call-control:hover, .call-control:focus-visible { background: var(--canvas); }
+.call-control span { display: grid; place-items: center; width: 70px; height: 70px; border-radius: 50%; color: white; }
 .call-control .decline { background: #b91c1c; }
 .call-control .accept { background: #15803d; }
-.opt-out { background: transparent; border-color: #475569; color: #e2e8f0; }
-.opt-out:hover { background: #1e293b; }
+.opt-out { border-color: var(--border-strong); }
 .chat-layout { background: var(--subtle); border-inline: 1px solid var(--border); }
 .chat-layout .clinic-icon { width: 38px; height: 38px; }
 .chat-layout .clinic-icon svg { width: 23px; height: 23px; }
@@ -554,29 +508,31 @@ mark.alarm-mark { color: var(--red); background: var(--red-bg); }
   .action-stack > :is(button, a), .review-actions button { min-height: 44px; }
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-    --page: #101722;
-    --canvas: #161f2e;
-    --subtle: #1c2839;
-    --border: #334359;
-    --border-strong: #617590;
-    --ink: #edf2fa;
-    --muted: #afbed1;
-    --blue: #a2c5ff;
-    --blue-bg: #233b62;
-    --primary: #2859c8;
-    --primary-hover: #214bab;
-    --green: #94e9b6;
-    --green-bg: #17372b;
-    --amber: #f8d297;
-    --amber-bg: #302518;
-    --amber-surface: #2a231c;
-    --amber-border: #695135;
-    --red: #ffc0c3;
-    --red-bg: #40242d;
-  }
+@media (max-width: 360px) {
+  .global-header .brand small { display: none; }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #101722;
+  --canvas: #161f2e;
+  --subtle: #1c2839;
+  --border: #334359;
+  --border-strong: #617590;
+  --ink: #edf2fa;
+  --muted: #afbed1;
+  --blue: #a2c5ff;
+  --blue-bg: #233b62;
+  --primary: #2859c8;
+  --primary-hover: #214bab;
+  --green: #94e9b6;
+  --green-bg: #17372b;
+  --amber: #f8d297;
+  --amber-bg: #302518;
+  --amber-surface: #2a231c;
+  --amber-border: #695135;
+  --red: #ffc0c3;
+  --red-bg: #40242d;
 }
 
 @media (prefers-reduced-motion: reduce) {

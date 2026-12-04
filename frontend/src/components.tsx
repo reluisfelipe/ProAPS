@@ -6,6 +6,7 @@ import { importSample, useDashboard } from './data'
 import { approve, errorMessage, resetWorkflow, review } from './workflow'
 import { MAX_PRIORITY } from './model'
 import type { Metric, Patient, VaccineDose } from './model'
+import { ThemeToggle } from './theme'
 
 export function LegalBanner({ compact = false }: { compact?: boolean }) {
   return <div className="legal"><ShieldAlert size={15} aria-hidden="true" />
@@ -98,7 +99,10 @@ export function Shell({ onLogout }: { onLogout: () => Promise<void> }) {
             <NavLink to="/painel"><ClipboardList size={17} aria-hidden="true" /><span>Fila Territorial</span></NavLink>
             <NavLink to="/acs"><MapPinned size={17} aria-hidden="true" /><span>Busca Ativa ACS</span></NavLink>
           </nav>
-          <button className="header-signout" onClick={() => void signOut()} disabled={signingOut || importing}><LogOut size={17} aria-hidden="true" /> Sair</button>
+          <div className="header-actions">
+            <ThemeToggle />
+            <button className="header-signout" onClick={() => void signOut()} disabled={signingOut || importing}><LogOut size={17} aria-hidden="true" /> Sair</button>
+          </div>
         </div>
       </header>
     </div>

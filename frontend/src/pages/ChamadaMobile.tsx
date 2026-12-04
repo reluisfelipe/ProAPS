@@ -3,6 +3,7 @@ import type { Conversation } from '@elevenlabs/client'
 import { Link, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, Phone, PhoneOff, Radio, Wifi } from 'lucide-react'
 import { Badge, ClinicIcon, LegalBanner } from '../components'
+import { ThemeToggle } from '../theme'
 import { useDashboard } from '../data'
 import { closeCall, errorMessage, getCall, reopenCall, requestVoiceToken, simulateCall, useWorkflowResource } from '../workflow'
 
@@ -209,7 +210,7 @@ export default function ChamadaMobile() {
 
   return <div className={'mobile-layout call-layout' + (ringing || calling ? ' live' : '')}>
     <LegalBanner compact />
-    <header className="mobile-bar"><Link to="/painel" aria-label="Voltar à fila"><ArrowLeft size={21} /></Link><strong>Discador demo</strong><Wifi size={19} /></header>
+    <header className="mobile-bar"><Link to="/painel" aria-label="Voltar à fila"><ArrowLeft size={21} /></Link><strong>Discador demo</strong><Wifi size={19} aria-hidden="true" /><ThemeToggle /></header>
     <main className="call-screen">
       <div className="caller">
         <ClinicIcon />
