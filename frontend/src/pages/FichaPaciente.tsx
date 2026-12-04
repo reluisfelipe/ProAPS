@@ -63,6 +63,10 @@ function Contact({ patient, call, retry }: { patient: Patient; call?: Call | nul
     </div>}
     {(status === 'URGENCIA_SAMU_UPA' || call?.teleconsulta_bloqueada) &&
       <Notice tone="red">Teleconsulta bloqueada neste cenário de urgência. Siga a orientação de encaminhamento do roteiro SAMU / UPA.</Notice>}
+    {status === 'URGENCIA_SAMU_UPA' && patient.referral && <div className="action-stack">
+      <p>{patient.referral.motivo}</p>
+      <Link className="button" to="/acs">Abrir rota do ACS</Link>
+    </div>}
     {call?.recusa_explicita && <Notice>O servidor registrou a recusa e encerrou o contato automático.</Notice>}
     {call?.opt_in_lgpd && <div className="inner-card">
       <h3>{call.canal === 'mensageiro' ? 'Resumo do mensageiro' : 'Resumo da ligação'}</h3>

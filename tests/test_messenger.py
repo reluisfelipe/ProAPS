@@ -39,13 +39,14 @@ class MessengerTests(unittest.TestCase):
         self.assertEqual(result.status_code, 200, result.text)
         return result.json()["conversa"]
 
-    def submit(self, patient, conversation, action, slot=None):
+    def submit(self, patient, conversation, action, slot=None, text=None):
         return self.client.post(f"/api/mensageiro/{patient}/responder", json={
-            "chamada_id": conversation["chamada_id"], "versao": conversation["versao"], "acao": action, "vaga_id": slot,
+            "chamada_id": conversation["chamada_id"], "versao": conversation["versao"], "acao": action,
+            "vaga_id": slot, "texto": text,
         })
 
-    def answer(self, patient, conversation, action, slot=None):
-        result = self.submit(patient, conversation, action, slot)
+    def answer(self, patient, conversation, action, slot=None, text=None):
+        result = self.submit(patient, conversation, action, slot, text)
         self.assertEqual(result.status_code, 200, result.text)
         return result.json()["conversa"]
 
@@ -61,7 +62,7 @@ class MessengerTests(unittest.TestCase):
         self.assertEqual(initial["vagas"], [])
         self.assertNotIn("diabetes", initial["mensagem_inicial"]["texto"].lower())
         self.assertEqual(self.submit(patient, initial, "confirmar_vaga", "V01").status_code, 409)
-        self.assertEqual(self.submit(patient, initial, "sinal_alarme").status_code, 409)
+        self.assertEqual(self.submit(patient, initial, "horario_trabalho").status_code, 409)
         offered = self.reach_booking(patient, initial)
         self.assertEqual(self.submit(patient, offered, "confirmar_vaga", "V99").status_code, 409)
         reserved = self.answer(patient, offered, "confirmar_vaga", "V01")
@@ -101,6 +102,7 @@ class MessengerTests(unittest.TestCase):
         offered = self.reach_booking(patient, self.start(patient))
         urgent = self.answer(patient, offered, "sinal_alarme")
         self.assertEqual(urgent["status_fluxo"], "URGENCIA_SAMU_UPA")
+        self.assertEqual(urgent["mensagens"][-1]["texto"], "Preciso do SAMU.")
         call = self.client.get(f"/api/pacientes/{patient}/chamada").json()["chamada"]
         self.assertTrue(call["teleconsulta_bloqueada"])
         self.assertIsNone(call["vaga_id"])
@@ -122,6 +124,75 @@ class MessengerTests(unittest.TestCase):
         self.assertEqual(referral["status_fluxo"], "ENCAMINHADO_ACS")
         self.assertIn("incompleta", referral["motivo"])
         self.assertIsNone(referral["vaga_id"])
+
+    def test_typed_urgency_preserves_the_report_and_adds_acs_followup(self):
+        patient = "P02"
+        consent = self.answer(patient, self.start(patient), "aceitar")
+        text = "Comecei a sentir dor torácica e falta de ar agora."
+        urgent = self.answer(patient, consent, "mensagem", text=text)
+        self.assertEqual(urgent["mensagens"][-1], {"autor": "paciente", "texto": text})
+        self.assertIn("Ligue para o SAMU 192 imediatamente", urgent["motivo"])
+        self.assertIn("ACS foi encaminhado à residência", urgent["motivo"])
+        self.assertEqual(self.answer(patient, consent, "mensagem", text=text), urgent)
+        self.assertEqual(urgent["status_fluxo"], "URGENCIA_SAMU_UPA")
+        self.assertIsNone(urgent["vaga_id"])
+        cases = self.client.get("/api/pacientes").json()["pacientes"]
+        case = next(case for case in cases if case["id"] == patient)
+        self.assertEqual(case["encaminhamento_acs"]["id"], urgent["chamada_id"])
+        self.assertIn("Acompanhamento domiciliar", case["encaminhamento_acs"]["motivo"])
+        logs = self.client.get(f"/api/pacientes/{patient}/auditoria").json()["audit_logs"]
+        self.assertEqual(sum(log["acao"] == "ENCAMINHAMENTO_ACS" for log in logs), 1)
+
+    def test_typed_unknown_and_negated_symptoms_require_clarification(self):
+        patient = "P03"
+        consent = self.answer(patient, self.start(patient), "aceitar")
+        text = "Não tenho dor no peito nem falta de ar."
+        clarified = self.answer(patient, consent, "mensagem", text=text)
+        self.assertEqual(clarified["status_fluxo"], "FALLBACK_WHATSAPP")
+        self.assertIn("esclarecer", clarified["mensagens"][-1]["texto"])
+        referral = self.answer(patient, clarified, "mensagem", text="Ainda não sei.")
+        self.assertEqual(referral["status_fluxo"], "ENCAMINHADO_ACS")
+
+    def test_urgent_text_works_before_consent_without_storing_the_report(self):
+        patient = "P01"
+        start = self.start(patient)
+        self.assertEqual(self.submit(patient, start, "mensagem", text="   ").status_code, 422)
+        urgent = self.answer(patient, start, "mensagem", text="Estou com falta de ar.")
+        self.assertEqual(urgent["status_fluxo"], "URGENCIA_SAMU_UPA")
+        self.assertEqual(urgent["mensagens"], [])
+        self.assertIsNone(urgent["endereco_adscrito_sintetico"])
+        call = self.client.get(f"/api/pacientes/{patient}/chamada").json()["chamada"]
+        self.assertFalse(call["opt_in_lgpd"])
+
+    def test_address_is_restricted_to_the_authorized_urgency_conversation(self):
+        fixture = Path(__file__).resolve().parents[1] / "data" / "extracao_sus_100_ubs_jardim_do_pequi_ensaio.csv"
+        upload = self.client.post("/api/importacoes/territorial", content=fixture.read_bytes(),
+                                  headers={"Content-Type": "text/csv"})
+        self.assertEqual(upload.status_code, 200, upload.text)
+        initial = self.start("P01")
+        self.assertIsNone(initial["endereco_adscrito_sintetico"])
+        consent = self.answer("P01", initial, "aceitar")
+        self.assertIsNone(consent["endereco_adscrito_sintetico"])
+        urgent = self.answer("P01", consent, "sinal_alarme")
+        address = urgent["endereco_adscrito_sintetico"]
+        self.assertTrue(address)
+        self.assertNotIn("[SINTÉTICO]", address)
+        self.assertNotIn(address, self.client.get("/api/pacientes").text)
+        self.assertNotIn(address, self.client.get("/api/pacientes/P01/chamada").text)
+        self.assertNotIn(address, self.client.get("/api/pacientes/P01/auditoria").text)
+
+    def test_typed_consent_and_explicit_slot_confirmation(self):
+        patient = "P01"
+        consent = self.answer(patient, self.start(patient), "mensagem", text="Sou eu e autorizo conversar.")
+        self.assertEqual(consent["etapa"], "sinais")
+        no_alarm = self.answer(patient, consent, "mensagem", text="Sem sinais de alarme.")
+        offered = self.answer(patient, no_alarm, "mensagem", text="Trabalho até as 17h.")
+        self.assertEqual(offered["etapa"], "agendamento")
+        retry = self.answer(patient, offered, "mensagem", text="V01")
+        self.assertIsNone(retry["vaga_id"])
+        self.assertEqual(self.submit(patient, retry, "mensagem", text="Confirmo V99").status_code, 409)
+        confirmed = self.answer(patient, retry, "mensagem", text="Confirmo V01")
+        self.assertEqual(confirmed["vaga_id"], "V01")
 
     def test_opt_out_closes_automatic_contact_and_keeps_audit(self):
         patient = "P01"

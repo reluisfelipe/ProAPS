@@ -384,7 +384,7 @@ def create_app(*, db_path=None, credentials=READ_CREDENTIALS, providers=None):
         async with event_lock:
             result, changed = await run_in_threadpool(
                 messenger.respond, path, reply.chamada_id, reply.acao,
-                patient_id=paciente_id, version=reply.versao, slot_id=reply.vaga_id,
+                patient_id=paciente_id, version=reply.versao, slot_id=reply.vaga_id, text=reply.texto,
             )
             if changed:
                 await publish_call_status(result, "mensageiro_atualizado")

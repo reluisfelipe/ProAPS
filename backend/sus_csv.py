@@ -50,6 +50,7 @@ COLUMNS = {
     "internacao_12m": "Internações hospitalares (12m)",
 }
 OPTIONAL = {
+    "endereco_adscrito_sintetico": "Endereço adscrito simulado",
     "idas_upa_csap_90d": "Passagens UPA por CSAP (90d)",
     "pre_natal_atrasado": "Pré-natal atrasado",
     "consulta_puerperal_pendente": "Consulta puerperal pendente",
@@ -143,6 +144,12 @@ def normalize(row, seed):
     basic = {key: row[key] for key in ("nome", "idade", "microarea", "distancia_ubs_km")}
     basic["id"] = "DEMO-" + identifier
     patient, _ = build_patient(basic, seed, hosted=False)
+    if "endereco_adscrito_sintetico" in row:
+        value = row["endereco_adscrito_sintetico"]
+        match = re.fullmatch(r"(.{1,180}?)\s+\[sint[eé]tico\]", value, flags=re.IGNORECASE)
+        if value and not match:
+            raise ValueError("No endereço adscrito simulado, informe um local fictício seguido de [SINTÉTICO].")
+        patient["endereco_adscrito_sintetico"] = match[1].strip() if match else None
     patient.update(
         idade=integer(row["idade"], COLUMNS["idade"], 130),
         sexo=select(row["sexo"], "sexo", SEX),
