@@ -30,7 +30,7 @@ O SQLite é criado em `data/proaps.db`. Para um ensaio limpo em outro arquivo, d
 
 ## Publicação e serviços
 
-O `Dockerfile` empacota o painel e o servidor. Na VPS, defina `DEMO_USER` e `DEMO_PASSWORD` de 16 caracteres ou mais. O contêiner usa `/state` para o SQLite, que pode ser preservado em um volume Docker. O painel remoto exige essas credenciais. Entregue o acesso ao avaliador junto com o link, se aplicável.
+O `Dockerfile` empacota o painel e o servidor. Na VPS, defina `DEMO_USER` e `DEMO_PASSWORD` de 16 caracteres ou mais. O contêiner usa `/state` para o SQLite, que pode ser preservado em um volume Docker. Para o ensaio, o painel está na VPS Oracle com um endereço HTTPS temporário do Cloudflare e acesso por senha. O endereço pode mudar se o túnel for recriado. O arquivo local `demo-access.txt` guarda o endereço testado e o acesso. Compartilhe as credenciais com quem precisa testar a demonstração.
 
 Para conferir os serviços antes das próximas etapas, copie `.env.example` para `.env` e preencha apenas as credenciais necessárias no próprio computador. Execute `python scripts/checar_servicos.py` com as dependências de teste. O comando tenta obter um token WebRTC, gerar e transcrever uma frase de teste, receber um objeto do AMD Token Lab e abrir o script do Jitsi. O resultado informa os serviços pendentes e omite chaves, tokens, áudios e respostas. No ElevenLabs, o transporte WebRTC usa um token de conversa. URLs assinadas são para o transporte por WebSocket.
 
@@ -39,7 +39,7 @@ Para conferir os serviços antes das próximas etapas, copie `.env.example` para
 | Papel | Componentes |
 | --- | --- |
 | Em uso nesta etapa | React, Vite, CSS, FastAPI, Uvicorn e SQLite. O Docker prepara a execução na VPS Oracle. |
-| Configuração externa | ElevenLabs ProAPS Demo, separado do painel. Jitsi Meet, Scribe, síntese de voz e AMD Token Lab são integrações previstas nos planos. Informe os modelos efetivamente utilizados e os resultados dos testes na versão final. |
+| Configuração externa | O agente privado ProAPS Demo da ElevenLabs está configurado em português com o modelo gerenciado `deepseek-v41-flash`. A configuração do agente é separada do painel da Etapa 0. Scribe, síntese de voz, AMD Token Lab e a sala Jitsi são integrações dos planos seguintes. Informe os modelos efetivamente utilizados e os resultados dos testes na versão final. |
 | Apoio ao desenvolvimento | Codex e ChatGPT auxiliaram a revisão dos documentos, a geração da base sintética, o código e os testes. A equipe inscrita deve revisar a implementação e informar as contribuições efetivas na entrega. |
 | Desenvolvimento desta etapa | Base sintética, painel navegável, importação de vacinação, persistência e testes. Bibliotecas e serviços externos são componentes preexistentes. |
 | Fonte dos dados | Cenários artificiais criados para o ProAPS. [Manual do Ministério da Saúde, capítulo 11](https://sisaps.saude.gov.br/sistemas/esusaps/docs/manual/PEC/PEC_11_busca_ativa/) utilizado como referência de formato. |
