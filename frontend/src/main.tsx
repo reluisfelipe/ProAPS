@@ -15,6 +15,8 @@ import WhatsAppMobile from './pages/WhatsAppMobile'
 import SmsMobile from './pages/SmsMobile'
 import VideoGuest from './pages/VideoGuest'
 import { ThemeProvider } from './theme'
+import './tokens.css'
+import './desktop.css'
 
 function ScrollToTop() {
   const { pathname } = useLocation()

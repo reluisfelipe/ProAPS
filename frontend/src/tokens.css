@@ -1,0 +1,116 @@
+/* Desktop foundations adapted from PequiMed apps/web/src/ui/tokens.css and motion.css. */
+@media screen and (min-width: 901px) {
+  :is(.app-shell, .portal) {
+    --font-ui: 'Inter Variable', Inter, ui-sans-serif, system-ui, sans-serif;
+    --type-display: clamp(30px, 2.6vw, 38px);
+    --type-stat: 30px;
+    --type-heading: 20px;
+    --type-body: 16px;
+    --type-ui: 15px;
+    --type-label: 14px;
+    --type-meta: 13px;
+    --type-micro: 12px;
+    --weight-body: 400;
+    --weight-meta: 450;
+    --weight-strong: 500;
+    --tracking-display: -.03em;
+    --tracking-heading: -.018em;
+    --leading-display: 1.2;
+    --leading-heading: 1.3;
+
+    --space-1: 4px;
+    --space-2: 8px;
+    --space-3: 12px;
+    --space-4: 16px;
+    --space-6: 24px;
+    --space-8: 32px;
+    --layout-gap: var(--space-4);
+    --card-padding: var(--space-6);
+    --card-heading-gap: 18px;
+    --page-max-width: 1480px;
+    --page-padding-inline: clamp(24px, 3vw, 48px);
+    --sidebar-width: 240px;
+    --heading-baseline: 55.45px;
+    --control-height: 48px;
+    --compact-height: 34px;
+    --radius-surface: 16px;
+    --radius-control: 12px;
+    --radius-compact: 9px;
+    --radius-notification: 14px;
+    --search-inset: 6px;
+    --search-button: 44px;
+    --search-height: calc(var(--search-button) + 2 * var(--search-inset));
+
+    --duration-fast: 180ms;
+    --motion-spring: linear(0, .2 10%, .58 22%, .86 34%, 1 48%, 1.018 58%, 1.01 72%, 1);
+    --motion-button-spring: linear(0, .5 18%, .95 35%, 1.15 52%, 1.08 70%, 1);
+    --shadow-card: 0 1px 2px rgb(26 27 24 / 5%), 0 12px 28px -16px rgb(26 27 24 / 24%);
+    --shadow-overlay: 0 8px 32px rgb(18 18 18 / 18%);
+    --shadow-dialog: 0 20px 80px rgb(18 18 18 / 20%);
+    --backdrop: rgb(18 18 18 / 38%);
+
+    /* Azul da marca SUS, Manual de Identidade Visual do SUS, seção 1.05. */
+    --sus-blue: #005baa;
+    --bg: #f6f5f3;
+    --surface: #fff;
+    --surface-2: #f2f4f7;
+    --text: #121212;
+    --muted: #5c5e63;
+    --border: #e2e4e0;
+    --border-strong: #c9ccc7;
+    --primary: var(--sus-blue);
+    --primary-hover: #004a8b;
+    --on-primary: #fff;
+    --primary-ink: var(--sus-blue);
+    --primary-soft: #e8f1fa;
+    --demo-ink: #595f68;
+    --demo-bg: #eff0f2;
+    --demo-hover: #e5e8ec;
+    --green: #24532b;
+    --green-bg: #eaf6e7;
+    --amber: #694900;
+    --amber-bg: #fff3cc;
+    --amber-surface: #fff9e7;
+    --amber-border: #ecd69c;
+    --red: #923232;
+    --red-bg: #fbedec;
+
+    /* Bridge the existing component styles to the desktop design tokens. */
+    --page: var(--bg);
+    --canvas: var(--surface);
+    --subtle: var(--surface-2);
+    --ink: var(--text);
+    --blue: var(--primary-ink);
+    --blue-bg: var(--primary-soft);
+    --radius: var(--radius-surface);
+  }
+
+  :root[data-theme='dark'] :is(.app-shell, .portal) {
+    color-scheme: dark;
+    --bg: #141714;
+    --surface: #1d211d;
+    --surface-2: #272d27;
+    --text: #f1f3ee;
+    --muted: #bec5ba;
+    --border: #394139;
+    --border-strong: #586256;
+    --primary: #82bdff;
+    --primary-hover: #a4d0ff;
+    --on-primary: #102236;
+    --primary-ink: var(--primary);
+    --primary-soft: #233a50;
+    --demo-ink: #b9bec5;
+    --demo-bg: #282d32;
+    --demo-hover: #32383f;
+    --green: #b8e8ac;
+    --green-bg: #253d25;
+    --amber: #f9d976;
+    --amber-bg: #443515;
+    --amber-surface: #352b19;
+    --amber-border: #695735;
+    --red: #ffb4ab;
+    --red-bg: #452929;
+    --shadow-card: 0 1px 0 rgb(0 0 0 / 36%), 0 14px 30px -18px rgb(0 0 0 / 70%);
+    --shadow-overlay: 0 8px 32px rgb(0 0 0 / 42%);
+  }
+}

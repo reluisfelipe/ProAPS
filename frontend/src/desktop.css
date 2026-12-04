@@ -1,0 +1,318 @@
+@media screen and (min-width: 901px) {
+  :is(.app-shell, .portal) {
+    background: var(--bg);
+    color: var(--text);
+    font: var(--weight-body) var(--type-body)/1.5 var(--font-ui);
+  }
+
+  :is(.app-shell, .portal) :is(h1, h2, h3, h4, strong, b, th, label, summary, button, .button,
+    .brand, .brand small, .main-nav a, .portal-template, .badge, .metric-card > strong, .score > strong,
+    .factor-points, .recent dd, .agenda time, .tabs button[aria-selected=true], .soap-signature legend,
+    .audio-modes legend, .consultation-guides a, .step-id) {
+    font-weight: var(--weight-strong);
+  }
+
+  .app-shell :is(h1, .case-heading h1), .portal .portal-intro h1 {
+    font-size: var(--type-display);
+    line-height: var(--leading-display);
+    letter-spacing: var(--tracking-display);
+  }
+
+  :is(.app-shell, .portal) :is(h2, .case-aside h2) {
+    font-size: var(--type-heading);
+    line-height: var(--leading-heading);
+    letter-spacing: var(--tracking-heading);
+  }
+
+  :is(.app-shell, .portal) :is(.section-head p, .card-heading p, .portal-option > p) {
+    font-size: var(--type-label);
+    font-weight: var(--weight-meta);
+    margin-top: var(--space-1);
+  }
+
+  :is(.app-shell, .portal) :is(button, .button) {
+    min-height: var(--control-height);
+    padding-inline: var(--space-4);
+    border-radius: var(--radius-control);
+    font-size: var(--type-label);
+  }
+
+  :is(.app-shell, .portal) :is(.icon-button, .open-button, .row-toggle, .step button) {
+    min-height: var(--compact-height);
+    border-radius: var(--radius-compact);
+  }
+
+  :is(.app-shell, .portal) .icon-button { width: 40px; padding: 0; }
+  .app-shell .row-toggle { padding: 0; }
+  .app-shell .open-button { padding-inline: var(--space-3); font-size: var(--type-micro); }
+  .app-shell .row-toggle:hover { background: transparent; }
+  .app-shell .row-toggle:hover strong { color: var(--primary-ink); }
+  .app-shell .step button { padding-inline: var(--space-2); font-size: var(--type-micro); }
+
+  :is(.app-shell, .portal) .primary:not(:disabled) { color: var(--on-primary); }
+  :is(.app-shell, .portal) :is(.brand-mark, .portal-unit-mark, .clinic-icon) { color: var(--on-primary); }
+  :is(.app-shell, .portal) :is(.demo-text, .legal, .toast.demo, .demo-dialog .dialog-header, .badge.demo) { color: var(--demo-ink); }
+  :is(.app-shell, .portal) :is(.legal, .toast.demo, .badge.demo, .button.demo) { background: var(--demo-bg); }
+  :is(.app-shell, .portal) .button.demo { color: var(--demo-ink); border-color: var(--border); }
+  :is(.app-shell, .portal) .button.demo:hover:not(:disabled) { background: var(--demo-hover); border-color: var(--border-strong); }
+  :is(.app-shell, .portal) .button.demo:disabled { color: var(--muted); background: var(--surface-2); }
+  :is(.app-shell, .portal) .legal { border-bottom: 1px solid var(--border); }
+  .app-shell :is(.shell-footer a:not(.button), .demo-tools summary, .agenda summary, .scenario-list a) { color: var(--demo-ink); }
+  .app-shell .scenario-list a:hover { background: var(--demo-bg); }
+
+  :is(.app-shell, .portal) :is(input:not([type=checkbox], [type=radio]), select, textarea) {
+    min-height: var(--control-height);
+    padding-inline: var(--space-3);
+    border-radius: var(--radius-control);
+    font-size: var(--type-body);
+    font-weight: var(--weight-body);
+  }
+
+  :is(.app-shell, .portal) :is(.surface, .portal-login) { box-shadow: var(--shadow-card); }
+
+  .app-shell {
+    display: grid;
+    grid-template: 'notice notice' auto 'sidebar workspace' 1fr / var(--sidebar-width) minmax(0, 1fr);
+    min-height: 100vh;
+  }
+
+  .app-shell .shell-top { display: contents; }
+  .app-shell .shell-legal { grid-area: notice; }
+  .app-shell .global-header {
+    grid-area: sidebar;
+    align-self: start;
+    position: sticky;
+    top: 0;
+    height: calc(100dvh - 32px);
+    border: 0;
+    border-right: 1px solid var(--border);
+  }
+
+  .app-shell .header-inner {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-8);
+    height: 100%;
+    padding: 36px var(--space-4) var(--space-6);
+    overflow-y: auto;
+  }
+
+  .app-shell .header-identity { flex-direction: column; align-items: flex-start; gap: var(--space-6); padding-inline: var(--space-2); }
+  :is(.app-shell, .portal) .brand { gap: var(--space-3); font-size: 21px; letter-spacing: var(--tracking-display); }
+  :is(.app-shell, .portal) .brand small { font-size: var(--type-micro); font-weight: var(--weight-meta); }
+  :is(.app-shell, .portal) .brand-mark { width: 40px; height: 40px; border-radius: var(--radius-control); }
+  .app-shell .unit { padding: 0; border: 0; color: var(--text); line-height: 1.4; }
+  .app-shell .unit small { font-size: var(--type-micro); font-weight: var(--weight-meta); }
+  .app-shell .header-actions { margin-top: auto; padding: var(--space-4) var(--space-2) 0; border-top: 1px solid var(--border); }
+  .app-shell .header-actions .theme-toggle { min-height: var(--control-height); width: var(--control-height); border-radius: var(--radius-control); }
+  .app-shell .header-signout { flex: 1; }
+
+  .app-shell .main-nav {
+    --nav-step: calc(var(--control-height) + var(--space-1));
+    position: relative;
+    isolation: isolate;
+    display: grid;
+    grid-auto-rows: var(--control-height);
+    gap: var(--space-1);
+  }
+
+  .app-shell .main-nav::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 auto;
+    height: var(--control-height);
+    z-index: -1;
+    border-radius: var(--radius-control);
+    background: var(--primary-soft);
+    opacity: 0;
+    translate: 0 calc(var(--nav-index, 0) * var(--nav-step));
+  }
+
+  .app-shell .main-nav:has(.active)::before { opacity: 1; }
+  .app-shell .main-nav:has(.active:nth-child(2)) { --nav-index: 1; }
+  .app-shell .main-nav:has(.active:nth-child(3)) { --nav-index: 2; }
+  .app-shell .main-nav a { gap: var(--space-3); padding: 0 var(--space-3); border: 0; border-radius: var(--radius-control); }
+  .app-shell .main-nav a:hover:not(.active) { background: var(--surface-2); }
+
+  .app-shell .shell-workspace { grid-area: workspace; min-width: 0; }
+  .app-shell :is(.shell-content, .shell-footer) { max-width: var(--page-max-width); padding-inline: var(--page-padding-inline); }
+  .app-shell .shell-content { padding-block: calc(var(--heading-baseline) - var(--type-display) * .96) var(--space-6); }
+  .app-shell .shell-footer { padding-bottom: var(--space-8); }
+  .app-shell .page-heading { gap: var(--layout-gap); margin-bottom: var(--layout-gap); }
+  .app-shell .page-heading p { margin-top: var(--space-2); font-size: var(--type-ui); }
+  .app-shell .page-heading + .notice { margin-bottom: var(--layout-gap); }
+
+  .app-shell .metrics-grid {
+    gap: 0;
+    margin-bottom: var(--layout-gap);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-surface);
+    background: var(--surface);
+    box-shadow: var(--shadow-card);
+  }
+
+  .app-shell .metric-card { padding: 20px 22px; border: 0; border-radius: 0; background: transparent; }
+  .app-shell .metric-card + .metric-card { border-left: 1px solid var(--border); }
+  .app-shell .metric-heading { gap: var(--space-2); }
+  .app-shell .metric-heading h2 { font-size: var(--type-meta); letter-spacing: 0; }
+  .app-shell .metric-card > strong { margin-top: var(--space-2); font-size: var(--type-stat); }
+  .app-shell :is(.metric-icon, .tile-icon) { border-radius: var(--radius-compact); }
+
+  .app-shell .section-head { padding: var(--card-padding) var(--card-padding) var(--card-heading-gap); }
+  .app-shell .filters {
+    grid-template-columns: minmax(175px, 1.45fr) minmax(100px, .75fr) minmax(143px, 1fr) minmax(110px, .85fr) auto;
+    align-items: end;
+    gap: var(--space-3);
+    padding: 0 var(--card-padding) var(--card-heading-gap);
+  }
+
+  .app-shell .search-field {
+    min-height: var(--search-height);
+    padding: calc(var(--search-inset) - 1px);
+    padding-left: 0;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-surface);
+    background: var(--surface);
+  }
+
+  .app-shell .search-field:focus-within { outline: 2px solid var(--primary-ink); outline-offset: 2px; }
+  .app-shell .search-field input { min-height: var(--search-button); padding-left: var(--space-4) !important; border: 0; background: transparent; outline: none; }
+  .app-shell .search-icon {
+    min-width: var(--search-button);
+    height: var(--search-button);
+    display: grid;
+    place-items: center;
+    border-radius: calc(var(--radius-surface) - var(--search-inset));
+    color: var(--primary-ink);
+    background: var(--primary-soft);
+  }
+
+  .app-shell .search-icon svg { position: static; color: inherit; }
+  .app-shell .filters select { min-height: var(--search-height); }
+  .app-shell .switch-label { min-height: var(--search-height); white-space: normal; }
+  .app-shell .switch-label input { background: var(--muted); }
+  .app-shell .switch-label input:checked { background: var(--primary); }
+  .app-shell .switch-label input:checked::after { background: var(--on-primary); }
+  .app-shell .acs-filters { grid-template-columns: minmax(120px, 160px) minmax(0, 300px); }
+
+  .app-shell td { height: 72px; padding-block: 14px; }
+  .app-shell :is(th, td):first-child { padding-left: var(--card-padding); }
+  .app-shell :is(th, td):last-child { padding-right: var(--card-padding); }
+  .app-shell .queue-table :is(th, td) { overflow-wrap: anywhere; }
+  .app-shell .table-foot { padding: var(--space-3) var(--card-padding); }
+  .app-shell .badge { border-radius: var(--radius-compact); }
+
+  .app-shell :is(.case-grid, .case-aside, .factor-grid, .soap-fields, .acs-groups) { gap: var(--layout-gap); }
+  .app-shell :is(.inner-card, .case-aside > .inner-card, .expand-content, .agenda, .empty) { padding: var(--card-padding); }
+  .app-shell .agenda { margin-top: var(--layout-gap); }
+  .app-shell .acs-groups { padding-inline: var(--card-padding); }
+  .app-shell :is(.acs-group, .expand-content, .notice, .consultation-context, .consultation-upload, .case-care) { border-radius: var(--radius-control); }
+  .app-shell .acs-group > h3 { border-radius: var(--radius-control) var(--radius-control) 0 0; }
+  .app-shell .expanded-row td { padding: 0 var(--card-padding) var(--layout-gap); }
+  .app-shell .case-main [role='tabpanel'] > .surface { border-radius: 0 0 var(--radius-surface) var(--radius-surface); }
+  .app-shell .patient-case :is([role='tab'], summary, a, button, input, textarea) { scroll-margin-top: var(--space-6); }
+  .app-shell .semaphore { color: var(--green); }
+  .app-shell .semaphore.amber { color: var(--amber); }
+
+  .app-shell .tabs {
+    --tab-gap: var(--space-1);
+    --tab-inset: var(--search-inset);
+    --tab-width: calc((100% - 2 * var(--tab-inset) - 3 * var(--tab-gap)) / 4);
+    position: relative;
+    isolation: isolate;
+    gap: var(--tab-gap);
+    padding: var(--tab-inset);
+    border-radius: var(--radius-surface) var(--radius-surface) 0 0;
+  }
+
+  .app-shell .tabs::before {
+    content: '';
+    position: absolute;
+    inset: var(--tab-inset) auto var(--tab-inset) var(--tab-inset);
+    width: var(--tab-width);
+    z-index: -1;
+    border-radius: var(--radius-compact);
+    background: var(--primary-soft);
+    translate: calc(var(--tab-index, 0) * (100% + var(--tab-gap)));
+  }
+
+  .app-shell .tabs:has([aria-selected=true]:nth-child(2)) { --tab-index: 1; }
+  .app-shell .tabs:has([aria-selected=true]:nth-child(3)) { --tab-index: 2; }
+  .app-shell .tabs:has([aria-selected=true]:nth-child(4)) { --tab-index: 3; }
+  .app-shell .tabs button { padding-inline: var(--space-2); border-radius: var(--radius-compact); font-size: var(--type-meta); }
+  .app-shell .tabs button[aria-selected=true] { background: transparent; }
+
+  .app-shell dialog {
+    padding: var(--card-padding);
+    border-radius: var(--radius-surface);
+    box-shadow: var(--shadow-dialog);
+  }
+
+  .app-shell dialog::backdrop { background: var(--backdrop); }
+  .app-shell .dialog-header { margin-bottom: var(--card-heading-gap); }
+  .app-shell .toast { border-radius: var(--radius-notification); box-shadow: var(--shadow-overlay); }
+
+  .portal .portal-login { border-radius: var(--radius-surface); }
+  .portal > header + .portal-login { margin-block: auto; }
+  .portal .portal-intro { background: var(--primary-soft); }
+  .portal .portal-intro p { font-size: var(--type-ui); margin-top: var(--space-2); }
+  .portal .portal-unit-break { display: none; }
+  .portal .portal-unit-mark { margin-bottom: var(--card-heading-gap); }
+  .portal .portal-auth { padding: clamp(32px, 4vw, 56px); }
+  .portal .portal-password input { padding-right: var(--control-height); }
+  .portal .portal-password-toggle { min-height: 0; padding-inline: var(--space-3); }
+  .app-shell .portal-home { max-width: none; }
+  .app-shell .portal-home-title { margin-bottom: var(--layout-gap); }
+  .app-shell .portal-options { gap: var(--layout-gap); }
+  .app-shell .portal-option { padding: var(--card-padding); }
+  .app-shell .portal-upload { margin-top: var(--card-heading-gap); gap: var(--space-3); }
+  .app-shell .portal-upload input[type='file'] { border-color: var(--border-strong); }
+  .app-shell .portal-upload input::file-selector-button { border-radius: var(--radius-compact); font-size: var(--type-label); }
+
+  @media (max-width: 1190px) {
+    .app-shell { --page-padding-inline: 28px; --sidebar-width: 208px; }
+    .app-shell .filters:not(.acs-filters) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .app-shell .metrics-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .app-shell .metric-card:nth-child(3) { border-left: 0; }
+    .app-shell .metric-card:nth-child(n+3) { border-top: 1px solid var(--border); }
+    .app-shell .case-grid { grid-template: 'main' auto 'aside' auto / minmax(0, 1fr); }
+    .app-shell .case-grid:has(.case-load-error) { grid-template-areas: 'error' 'main' 'aside'; }
+    .app-shell .case-aside { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    :is(.app-shell, .portal) :is(button, .button, .main-nav a) {
+      transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease,
+        border-color var(--duration-fast) ease, scale 260ms ease-out;
+      transition-timing-function: ease, ease, ease, var(--motion-button-spring);
+    }
+
+    :is(.app-shell, .portal) :is(button:enabled, a.button, .main-nav a):active {
+      scale: .96;
+      transition-duration: var(--duration-fast), var(--duration-fast), var(--duration-fast), 85ms;
+    }
+
+    .app-shell :is(.main-nav, .tabs)::before { transition: translate 300ms ease-out, opacity var(--duration-fast); }
+    @supports (transition-timing-function: linear(0, 1)) {
+      .app-shell :is(.main-nav, .tabs)::before { transition-timing-function: var(--motion-spring), ease-out; }
+    }
+
+    .app-shell dialog[open], .app-shell .toast, .portal .portal-login {
+      animation: desktop-surface-in 400ms ease-out both;
+      animation-timing-function: var(--motion-spring);
+    }
+
+    .app-shell dialog[open]::backdrop { animation: desktop-backdrop-in 220ms ease-out both; }
+    .app-shell .switch-label input::after { transition: left var(--duration-fast) ease-out; }
+    .app-shell :is(.row-toggle svg, .disclosure-arrow) { transition: transform var(--duration-fast) ease-out; }
+  }
+}
+
+@keyframes desktop-surface-in {
+  from { opacity: 0; transform: translateY(12px) scale(.96); }
+}
+
+@keyframes desktop-backdrop-in {
+  from { opacity: 0; }
+}
