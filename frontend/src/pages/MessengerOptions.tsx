@@ -35,7 +35,7 @@ export default function MessengerOptions({ conversation, busy, answer }: {
   if (etapa === 'encerrado') return null
   const availableSelection = vagas.some(slot => slot.id === selected)
   const quickChoice = (action: MessengerAction, label: string) =>
-    <button type="button" className={'bubble out chat-option' + (action === 'sinal_alarme' ? ' chat-alarm' : '')} key={action} disabled={busy}
+    <button type="button" className={'chat-option' + (action === 'sinal_alarme' ? ' chat-alarm' : '')} key={action} disabled={busy}
       onClick={() => answer(action)}>{label}</button>
 
   const label = etapa === 'agendamento' ? 'Agendamento' : 'Respostas rápidas'
@@ -47,7 +47,7 @@ export default function MessengerOptions({ conversation, busy, answer }: {
         <option value="">Escolha um horário</option>
         {vagas.map(slot => <option key={slot.id} value={slot.id}>{slotLabel(slot)} · {slot.id}</option>)}
       </select>
-      <button type="button" className="bubble out chat-option" disabled={busy || !availableSelection}
+      <button type="button" className="chat-option" disabled={busy || !availableSelection}
         onClick={() => answer('confirmar_vaga', selected)}>Confirmar agendamento</button>
       {quickChoice('nao_posso_agendar', 'Nenhum horário serve')}
     </> : quickChoice('sem_vaga', 'Encaminhar à equipe')) :
@@ -73,9 +73,9 @@ export function MarkerOptions({ marker, busy, answer }: {
         <option value="">Escolha uma resposta</option>
         {markerAnswers.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
       </select>
-      <button type="button" className="bubble out chat-option" disabled={busy || !selected}
+      <button type="button" className="chat-option" disabled={busy || !selected}
         onClick={() => answer(selected)}>Enviar resposta</button>
-    </> : markerAnswers.map(([value, text]) => <button type="button" className="bubble out chat-option" key={value}
+    </> : markerAnswers.map(([value, text]) => <button type="button" className="chat-option" key={value}
       disabled={busy} onClick={() => answer(value)}>{text}</button>)}
     <button type="button" className="chat-simulation" disabled={busy}
       onClick={() => answer('sem_resposta')}>Simular sem resposta</button>
@@ -97,11 +97,10 @@ export function MessengerComposer({ placeholder = 'Digite sua mensagem', busy, s
   }
 
   return <form className="chat-composer" onSubmit={send}>
-    <label>Mensagem
-      <textarea rows={2} maxLength={500} value={message} disabled={busy}
-        placeholder={placeholder}
-        onChange={event => setMessage(event.target.value)} />
-    </label>
-    <button type="submit" className="primary" disabled={busy || !message.trim()}><Send size={16} /> Enviar</button>
+    <textarea aria-label="Mensagem" rows={1} maxLength={500} value={message} disabled={busy}
+      placeholder={placeholder}
+      onChange={event => setMessage(event.target.value)} />
+    <button type="submit" className="chat-send" aria-label="Enviar mensagem" title="Enviar mensagem"
+      disabled={busy || !message.trim()}><Send size={18} aria-hidden="true" /></button>
   </form>
 }

@@ -416,7 +416,6 @@ mark.alarm-mark { color: var(--red); background: var(--red-bg); }
 .chat-layout .clinic-icon svg { width: 23px; height: 23px; }
 .chat-messages { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 14px 12px; }
 .chat-messages > * { flex-shrink: 0; }
-.chat-date { width: fit-content; align-self: center; padding: 4px 9px; border-radius: 6px; color: var(--muted); background: var(--canvas); font-size: .75rem; text-align: center; }
 .chat-empty { display: grid; justify-items: center; text-align: center; align-content: center; flex: 1; gap: 7px; padding: 25px; color: var(--muted); font-size: .875rem; }
 .chat-empty h1 { font-size: 1.125rem; color: var(--ink); }
 .bubbles { display: flex; flex-direction: column; gap: 9px; padding-bottom: 4px; }
@@ -426,19 +425,9 @@ mark.alarm-mark { color: var(--red); background: var(--red-bg); }
 .bubble .sample-audio { margin-top: 7px; }
 .quick-options { display: grid; gap: 5px; margin-top: 5px; }
 .quick-options button { color: var(--blue); min-height: 44px; }
-.chat-anchor { height: 0; margin-top: -9px; }
-.chat-replies { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
-.chat-reply-label { font-size: .75rem; color: var(--muted); }
+.chat-anchor { height: 0; }
 .chat-ai-label { display: block; margin-bottom: 3px; font-size: .75rem; color: var(--muted); }
-.chat-replies .chat-option { min-height: 44px; color: var(--blue); text-align: start; }
-.chat-replies .chat-option:hover:not(:disabled) { border-color: var(--blue); }
-.chat-replies .chat-alarm { color: var(--red); background: var(--red-bg); }
-.chat-simulation { min-height: 44px; color: var(--muted); background: transparent; border-color: transparent; }
 .bubble p { overflow-wrap: anywhere; white-space: pre-wrap; }
-.chat-composer { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; border-top: 1px solid var(--border); padding: 8px 12px; background: var(--canvas); }
-.chat-composer label { display: grid; gap: 4px; min-width: 0; }
-.chat-composer textarea { min-width: 0; min-height: 56px; resize: vertical; }
-.chat-composer button { min-height: 44px; }
 .chat-slots { display: grid; gap: 6px; min-width: 0; max-height: 15rem; overflow: auto; margin: 0; padding: 8px; border: 1px solid var(--border); border-radius: 8px; }
 .chat-slots label { display: flex; gap: 8px; align-items: center; width: 100%; max-width: none; min-height: 44px; cursor: pointer; }
 .chat-slots input { flex: none; }
