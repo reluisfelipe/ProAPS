@@ -16,7 +16,7 @@ CHEST_QUESTIONS = {"alarme_dor_peito", "alarme_peito_leve", "alarme_peito_associ
 TEXT_ALARM = re.compile(
     r"(?P<chest>\b(?:dor toracica|peito (?:tambem )?(?:esta |ta |ficou )?(?:doendo|doi|apertando)|"
     r"(?:peso|aperto|pressao|opressao) (?:forte )?(?:esmagando|apertando|sobre|no|em) "
-    rf"(?:(?:o |meu |meu proprio )+)?peito|dor (?:{CHEST_INTENSITY} )?(?:no|em meu) peito)\b)|"
+    rf"(?:(?:o |meu |meu proprio )+)?peito|dor(?:zinha)? (?:{CHEST_INTENSITY} )?(?:no|em meu) peito)\b)|"
     r"(?P<in_person>\b(?:pe com pus|ferida infeccionada)\b)|"
     + r"\b(?:perdi os movimentos|nao consigo mexer) (?:do |o |no )(?:braco|lado do corpo)\b|"
     + ALARM.pattern
@@ -26,7 +26,7 @@ TEXT_ALARM = re.compile(
     r"(?P<vague>\b(?:peito (?:esta |ta )?estranho|(?:algo|uma coisa|um incomodo) (?:estranho )?no peito)\b)"
 )
 LOW_CHEST_REPORT = re.compile(
-    rf"\b(?:dor (?:bem |muito )?{LOW_INTENSITY} (?:no|em meu) peito|"
+    rf"\b(?:dorzinha (?:no|em meu) peito|dor (?:bem |muito )?{LOW_INTENSITY} (?:no|em meu) peito|"
     rf"peito (?:e |esta )?(?:bem )?{LOW_INTENSITY}|"
     r"peito (?:esta |ta )?(?:doendo|doi) (?:so )?um pouco)\b"
 )
@@ -163,12 +163,32 @@ def chest_severity(clause):
     return False
 
 
+QUOTED_TEXT = re.compile(r"""(?<!\w)'[^'\n]+'(?!\w)|"[^"\n]+"|“[^”\n]+”|‘[^’\n]+’|«[^»\n]+»""")
+QUOTING_CONTEXT = re.compile(r"\b(?:li|vi|ouvi|disseram|falou|escreveu|citou|copiei|frase|exemplo|significa)\b")
+
+
+def unquoted_reports(text, pattern):
+    quoted_sign = False
+
+    def remove_citation(match):
+        nonlocal quoted_sign
+        before = TEXT_CLAUSES.split(canonical(text[:match.start()]))[-1]
+        after = re.match(r"\s*[.!?]?\s*(?:isso|isto|essa frase|essa mensagem)\b[^.!?]*", canonical(text[match.end():]))
+        if QUOTING_CONTEXT.search(before) or (after and QUOTING_CONTEXT.search(after[0])):
+            quoted_sign |= bool(pattern.search(canonical(match[0])))
+            return " " * len(match[0])
+        return match[0]
+
+    return QUOTED_TEXT.sub(remove_citation, text), quoted_sign
+
+
 def text_alarm(text, *, evidence=None, answering_about_own_symptom=False):
     """Evaluate the context of each mentioned sign in a synthetic chat."""
     pattern = TEXT_ALARM if evidence is None else re.compile(re.escape(canonical(evidence)))
-    pending = None
+    outside, quoted_sign = unquoted_reports(text, pattern)
+    pending = "alarme_hipotetico" if quoted_sign else None
     personal = None
-    for clause in TEXT_CLAUSES.split(canonical(text)):
+    for clause in TEXT_CLAUSES.split(canonical(outside)):
         if evidence is None and RETURNED.fullmatch(clause.strip()) and pending == "alarme_passado":
             pending = "alarme_incerto"
         last_negated_end = None
