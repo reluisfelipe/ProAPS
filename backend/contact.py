@@ -29,6 +29,29 @@ Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max
 Note = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
 OptionalNote = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
 
+CALL_BARRIER_NOTICES = {
+    "horario_trabalho": (
+        "Barreira de acesso por falta de tempo",
+        "Verifique com o paciente horários alternativos ou a possibilidade de agendar o atendimento ou a retirada.",
+    ),
+    "transporte": (
+        "Dificuldade de transporte",
+        "Verifique com o paciente opções de atendimento acessíveis a partir do endereço dele.",
+    ),
+    "efeito_colateral": (
+        "Possível efeito colateral relatado",
+        "Peça à equipe responsável que revise o relato com o paciente.",
+    ),
+    "falta_insumo": (
+        "Dificuldade para obter medicamento ou insumo",
+        "Confira a disponibilidade com a unidade e combine com o paciente como acompanhar a pendência.",
+    ),
+    "duvida_uso": (
+        "Dúvida sobre o uso do medicamento",
+        "Combine um contato com a equipe responsável para esclarecer a dúvida.",
+    ),
+}
+
 
 class Approval(BaseModel):
     acao: Literal["aprovar_ligacao", "retomar_ligacao"]
@@ -169,8 +192,19 @@ def call_response(patient_id, call_id, status):
         "id": call_id, "paciente_id": patient_id, "status_fluxo": status,
         "conversation_id": None, "opt_in_lgpd": None, "recusa_explicita": False,
         "resumo_curto_equipe": None, "audio_url": None, "transcript": [],
-        "trechos_destacados": [], "vaga_id": None, "teleconsulta_bloqueada": False,
+        "trechos_destacados": [], "vaga_id": None, "teleconsulta_bloqueada": False, "aviso_ligacao": None,
     }
+
+
+def call_barrier_notice(call):
+    if call["opt_in_lgpd"] is not True or call["recusa_explicita"] or call.get("canal") == "mensageiro":
+        return None
+    notice = CALL_BARRIER_NOTICES.get(call.get("barreira_principal"))
+    if notice is None:
+        return None
+    title, support = notice
+    report = next((item["citacao_literal"] for item in call["trechos_destacados"] if item["categoria"] == "barreira"), None)
+    return {"titulo": title, "relato": report, "sugestao_apoio": support}
 
 
 def current_call(path, patient_id):
@@ -184,6 +218,7 @@ def current_call(path, patient_id):
         if live:
             data.pop("vagas_ofertadas", None)
             call.update(data, conversation_id=None if data.get("canal") == "mensageiro" else live[0])
+            call["aviso_ligacao"] = call_barrier_notice(call)
         if can_retry_phone(connection, status, call_id, data):
             call["pode_retomar_ligacao"] = True
         if status == WHATSAPP:

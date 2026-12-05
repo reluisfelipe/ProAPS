@@ -73,6 +73,11 @@ function Contact({ patient, call, retry, onReclassify }: { patient: Patient; cal
     </div>}
     {call?.recusa_explicita && <Notice>O servidor registrou a recusa e encerrou o contato automático.</Notice>}
     {call?.atualizacao_agenda && <Notice>{call.atualizacao_agenda}</Notice>}
+    {call?.aviso_ligacao && <Notice tone="amber">
+      <strong>{call.aviso_ligacao.titulo}</strong>
+      {call.aviso_ligacao.relato && <p><q>{call.aviso_ligacao.relato}</q></p>}
+      <p>{call.aviso_ligacao.sugestao_apoio}</p>
+    </Notice>}
     {call?.opt_in_lgpd && <div className="inner-card">
       <h3>{call.canal === 'mensageiro' ? 'Resumo do mensageiro' : 'Resumo da ligação'}</h3>
       <p>{call.resumo_curto_equipe ?? 'Resumo indisponível para esta ligação.'}</p>

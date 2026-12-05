@@ -20,6 +20,7 @@ export type Call = {
   jitsi_room?: string | null
   teleconsulta_bloqueada: boolean
   trechos_destacados: { citacao_literal: string; categoria: string }[]
+  aviso_ligacao?: { titulo: string; relato: string | null; sugestao_apoio: string } | null
   mensagem_whatsapp?: AudioMessage | null
 }
 export type MessengerAction = 'aceitar' | 'recusar' | 'sinal_alarme' | 'sem_sinal_alarme' | 'incompleta' | 'sem_resposta'
