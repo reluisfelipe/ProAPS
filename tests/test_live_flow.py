@@ -270,10 +270,9 @@ class LiveFlowTests(unittest.TestCase):
             **fields, "marco": "D+7", "versao": 1, "texto": "Na verdade é comigo agora.",
         }).json()["marco"]
         self.assertEqual(redirected["triagem_pendente"], "alarme_dor_peito")
-        with patch("backend.consultation.book_renewal") as book:
-            renewal = self.client.post(url + "/resposta", json={"marco": "D-5", "resposta": "quero_renovar"})
-            self.assertTrue(renewal.json()["marco"]["requer_revisao"])
-            book.assert_not_called()
+        renewal = self.client.post(url + "/resposta", json={"marco": "D-5", "resposta": "quero_renovar"})
+        self.assertTrue(renewal.json()["marco"]["requer_revisao"])
+        self.assertIsNone(renewal.json()["marco"].get("vaga_id"))
         state = self.client.get(url).json()["regua"]
         self.assertEqual(next(item for item in state if item["marco"] == "D+30")["status"], "ENVIADO")
 
