@@ -104,6 +104,7 @@ function SoapEditor({ patient, initial, onReview, onSign }: {
           <legend>Dados da assinatura</legend>
           <label>Profissional responsável<input name="name" required defaultValue={DEMO_PROFESSIONAL.profissional_nome} maxLength={120} /></label>
           <label><span>Registro profissional <span className="demo-text">(fictício)</span></span><input name="registration" required defaultValue={DEMO_PROFESSIONAL.profissional_registro} maxLength={120} /></label>
+          <label><input type="checkbox" required /> Atesto que o atendimento deste caso ocorreu.</label>
           <label>Vencimento da receita (opcional)<input name="renewal" type="date" /></label>
         </fieldset>
         <div className="action-stack">

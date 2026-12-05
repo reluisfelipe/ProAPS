@@ -30,6 +30,7 @@ def lens(patient, observed):
         phases = [None]
     lower, upper = float("inf"), 0
     impacts = {}
+    clinical_gaps = set()
     age_scores = {}
     sex_scores = {}
     phase_scores = {}
@@ -51,6 +52,8 @@ def lens(patient, observed):
             record = patient[section] if section else patient
             if record.get(field) is None or unknown:
                 groups.setdefault(group, []).append((section, field, high))
+                if section == "clinico":
+                    clinical_gaps.add(group)
 
         if diabetes:
             missing("HbA1c", "clinico", "hba1c_ultimo", 9)
@@ -107,8 +110,10 @@ def lens(patient, observed):
     for label, choices, scores in (("Idade", ages, age_scores), ("Sexo registrado", sexes, sex_scores),
                                    ("Fase do acompanhamento obstétrico", phases, phase_scores)):
         if len(choices) > 1:
+            clinical_gaps.add(label)
             impacts[label] = max(round(max(values) - min(values), 1) for rows in scores.values() for values in zip(*rows))
     return {"observada": observed, "inferior": lower, "superior": upper, "amplitude": round(upper-lower, 1),
+            "lacunas_clinicas": sorted(clinical_gaps),
             "lacunas": [{"fator": label, "variacao": value} for label, value in
                         sorted(impacts.items(), key=lambda item: -item[1])]}
 

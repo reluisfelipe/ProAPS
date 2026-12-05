@@ -142,6 +142,9 @@ export function Badge({ children, tone = 'neutral' }: { children: ReactNode; ton
 export function Risk({ patient }: { patient: Patient }) {
   const data = patient.stratification
   if (!data) return <Badge>Sem escore</Badge>
+  if (data.classe_risco === 'baixo' && data.equidade?.lacunas_clinicas?.length) {
+    return <span className="score"><strong>{data.score_clinico}</strong><Badge tone="amber">Dados clínicos incompletos</Badge></span>
+  }
   const tone = { alto: 'red', moderado: 'amber', baixo: 'green' }
   const label = { alto: 'Alto', moderado: 'Moderado', baixo: 'Baixo' }
   return <span className="score"><strong>{data.score_clinico}</strong><Badge tone={tone[data.classe_risco]}>{label[data.classe_risco]}</Badge></span>

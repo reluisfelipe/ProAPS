@@ -14,7 +14,7 @@ export type Slot = {
 export type VaccineDose = { imunobiologico: string; dose: string }
 type ScoredFactor = { fator: string; pontos: number; fonte: string }
 export type Stratification = {
-  equidade?: { decisao?: { capacidade: number; melhor?: number; pior?: number; situacao: 'dentro' | 'fora' | 'variavel' | 'fora_do_fluxo'; prioridade_fixada?: boolean }; observada: number; inferior: number; superior: number; amplitude: number; lacunas: { fator: string; variacao: number }[] }
+  equidade?: { lacunas_clinicas?: string[]; decisao?: { capacidade: number; melhor?: number; pior?: number; situacao: 'dentro' | 'fora' | 'variavel' | 'fora_do_fluxo'; prioridade_fixada?: boolean }; observada: number; inferior: number; superior: number; amplitude: number; lacunas: { fator: string; variacao: number }[] }
   intersecao_critica: boolean
   score_clinico: number
   score_vinculo: number
@@ -45,6 +45,8 @@ export const flowLabels: Record<FlowStatus, string> = {
 export type ClinicalReview = { codigo: 'PA_ELEVADA_REGISTRADA'; pressao: string }
 
 export type Patient = {
+  accessBarrier: string | null
+  interrupted: boolean
   clinicalReview?: ClinicalReview | null
   status: FlowStatus
   teamPriority: number | null

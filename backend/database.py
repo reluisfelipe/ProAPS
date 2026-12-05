@@ -283,12 +283,31 @@ def load_patients(connection):
                     reason = "Agendamento não confirmado na ligação."
             reason = reason or "Encaminhado pela equipe."
         patients[patient_id]["encaminhamento_acs"] = dict(referral, motivo=reason)
+    for pid, barrier in connection.execute(
+        """SELECT f.paciente_id, COALESCE(json_extract(c.dados, '$.barreira_principal'),
+                                          json_extract(m.dados, '$.barreira_mensageiro'),
+                                          json_extract(m.dados, '$.barreira'))
+           FROM fluxo_paciente f LEFT JOIN chamadas_live c ON c.id = f.chamada_id
+           LEFT JOIN conversas_mensageiro m ON m.chamada_id = f.chamada_id
+           WHERE COALESCE(json_extract(c.dados, '$.opt_in_lgpd'), json_extract(m.dados, '$.opt_in')) = 1"""
+    ):
+        if pid in patients and barrier and barrier not in {"nenhuma", "inconclusivo"}:
+            patients[pid]["barreira_relatada"] = barrier
+    today = local_now().date().isoformat()
     for patient_id, record in connection.execute("SELECT paciente_id, dados FROM consultas"):
         consultation = json.loads(record)
         if consultation["status"] != "VALIDADO" or patient_id not in patients:
             continue
         patient = patients[patient_id]
         patient["status_fluxo"] = "REGUA_LONGITUDINAL" if consultation.get("plano_pos_consulta") else "CONDUTA_VALIDADA"
+        patient["seguimento_sem_resposta"] = any(
+            marker.get("resposta") == "sem_resposta" or
+            (marker["status"] == "ENVIADO" and bool(marker.get("previsto_em")) and marker["previsto_em"] < today)
+            for marker in consultation["regua"]
+        )
+        outcome = consultation.get("desfecho")
+        if outcome and outcome["pendencia"] == patient["pendencia_resumo"]:
+            patient["desfecho"] = outcome
         patient["vinculo_pos_consulta"] = consultation.get("vinculo_pos_consulta")
         patient["alerta_reavaliacao"] = any(item.get("requer_revisao") for item in consultation["regua"])
     return list(patients.values())
@@ -345,20 +364,39 @@ def load_audio(path, media_id):
 
 def indicators(path):
     with connect(path) as connection:
+        connection.execute("BEGIN")
         approved = connection.execute(
             "SELECT COUNT(DISTINCT paciente_id) FROM audit_logs WHERE acao = 'APROVACAO_BUSCA_ATIVA'"
         ).fetchone()[0]
         calls = [json.loads(data) for (data,) in connection.execute("SELECT dados FROM chamadas_live WHERE dados IS NOT NULL")]
-        reached = sum(bool(call.get("paciente_respondeu")) for call in calls)
+        reached = connection.execute(
+            """SELECT COUNT(DISTINCT f.paciente_id) FROM fluxo_paciente f
+               LEFT JOIN chamadas_live c ON c.id=f.chamada_id
+               LEFT JOIN conversas_mensageiro m ON m.chamada_id=f.chamada_id
+               WHERE json_extract(c.dados, '$.paciente_respondeu') = 1 OR
+                     EXISTS (SELECT 1 FROM json_each(m.dados, '$.mensagens') t
+                             WHERE json_extract(t.value, '$.autor') = 'paciente')"""
+        ).fetchone()[0]
         engaged = sum(
             bool(call.get("opt_in_lgpd")) and call.get("barreira_principal") not in (None, "nenhuma", "inconclusivo")
             for call in calls
         )
-        followups = [json.loads(data).get("regua", []) for (data,) in connection.execute("SELECT dados FROM consultas")]
+        consultations = [json.loads(data) for (data,) in connection.execute("SELECT dados FROM consultas")]
+        followups = [c.get("regua", []) for c in consultations]
+        patients = load_patients(connection)
+        scheduled = connection.execute("SELECT COUNT(*) FROM reservas").fetchone()[0]
         returned = sum(any(item["marco"] == "D+2" and item["resposta"] == "retirei" for item in items) for items in followups)
         slots = load_slots(connection)
     return {
         "aprovados": approved, "alcance": reached, "engajamento": engaged,
+        "casos_na_fila": len(patients),
+        "agendamentos_vigentes": scheduled,
+        "atendimentos_documentados": sum(bool(c.get("atendimento_atestado_em")) for c in consultations),
+        "planos_validados": sum(c["status"] == "VALIDADO" for c in consultations),
+        "pessoas_com_resposta_longitudinal": sum(any(
+            m.get("resposta") not in {None, "sem_resposta", "recusa"} for m in items
+        ) for items in followups),
+        "pendencias_resolvidas": sum(p.get("desfecho", {}).get("situacao") == "resolvida" for p in patients),
         "retornos_d2_confirmados": returned,
         "vagas_reservadas": sum(slot["ocupada"] for slot in slots),
         "vagas_disponiveis": sum(not slot["ocupada"] for slot in slots),

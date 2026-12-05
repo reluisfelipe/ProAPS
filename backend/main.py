@@ -366,9 +366,16 @@ def create_app(*, db_path=None, credentials=READ_CREDENTIALS, providers=None):
         return {
             "consulta_id": result["id"] if result and result["status"] == "VALIDADO" else None,
             "plano_pos_consulta": consultation.patient_message(path, paciente_id, result),
+            "desfecho": result.get("desfecho") if result else None,
             "regua": result.get("regua", []) if result else [],
             "vinculo": result.get("vinculo_pos_consulta") if result else None,
         }
+
+    @app.post("/api/longitudinal/{paciente_id}/desfecho")
+    async def outcome(paciente_id: str, body: consultation.Outcome):
+        result = consultation.record_outcome(path, paciente_id, body)
+        await publish_event({"event": "desfecho_revisado", "paciente_id": paciente_id})
+        return result
 
     @app.post("/api/longitudinal/{paciente_id}/disparar")
     async def dispatch_followup(paciente_id: str, dispatch: consultation.Dispatch):

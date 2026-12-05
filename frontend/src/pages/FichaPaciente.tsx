@@ -6,7 +6,7 @@ import { ActionLink, Button } from '../controls'
 import { bloodPressureLabel, useDashboard } from '../data'
 import { areaLabel, dateLabel, flowLabels, scoredFactors, slotLabel } from '../model'
 import type { Patient } from '../model'
-import { approve, closeCall, errorMessage, getAftercare, getAudit, getCall, getConsultation, markerTitles, prepareAftercare, scheduled, sendMarker, simulateCall, useWorkflowResource } from '../workflow'
+import { approve, closeCall, errorMessage, getAftercare, getAudit, getCall, getConsultation, markerTitles, prepareAftercare, scheduled, saveOutcome, sendMarker, simulateCall, useWorkflowResource } from '../workflow'
 import type { Call } from '../workflow'
 import { Equity, Reasoning, ReviewedReferences } from './Reasoning'
 import ServerConsultation from './ServerConsultation'
@@ -102,7 +102,8 @@ function Followup({ patient, signed }: { patient: Patient; signed: boolean }) {
   if (!signed) return <section className="surface"><Empty title="Aguardando assinatura da consulta" body="A equipe precisa validar o SOAP antes de enviar lembretes." /></section>
   if (resource.error) return <Notice tone="red"><span role="alert">{resource.error}</span><button onClick={() => void resource.retry()}>Tentar novamente</button></Notice>
   if (!resource.data) return <Loading label="Carregando o acompanhamento" />
-  const { plano_pos_consulta: plan, regua } = resource.data
+  const { plano_pos_consulta: plan, regua, desfecho, consulta_id } = resource.data
+  const outcome = desfecho?.pendencia === patient.gap ? desfecho : null
 
   async function send(marker: Parameters<typeof sendMarker>[1]) {
     setBusy(true)
@@ -131,6 +132,29 @@ function Followup({ patient, signed }: { patient: Patient; signed: boolean }) {
 
   return <section className="surface inner-card">
     <div className="card-heading"><span className="tile-icon"><CalendarClock size={20} /></span><div><h2>Linha do tempo longitudinal</h2><p className="demo-text">Simule um disparo e responda no mensageiro.</p></div></div>
+    <details className="inner-card"><summary>Pendência · {outcome?.situacao === 'resolvida' ? 'resolução confirmada' : 'em aberto'}</summary>
+      <p>{patient.gap}</p>
+      {outcome && <p>{outcome.profissional_nome} · {outcome.justificativa}</p>}
+      <form onSubmit={async event => {
+        event.preventDefault()
+        if (!consulta_id || busy) return
+        const form = new FormData(event.currentTarget)
+        setBusy(true); setError('')
+        try {
+          await saveOutcome(patient.id, consulta_id, { situacao: form.get('result') === 'resolvida' ? 'resolvida' : 'aberta',
+            pendencia: patient.gap, versao: desfecho?.versao ?? 0,
+            justificativa: String(form.get('evidence')), profissional_nome: String(form.get('professional')) })
+          await resource.retry()
+        } catch (failure) { setError(errorMessage(failure)); await resource.retry() } finally { setBusy(false) }
+      }}>
+        <label>Desfecho verificado<select name="result" defaultValue={outcome?.situacao ?? 'aberta'}>
+          <option value="aberta">Pendência em aberto</option><option value="resolvida">Pendência resolvida</option>
+        </select></label>
+        <label>O que foi verificado?<textarea name="evidence" required maxLength={500}/></label>
+        <label>Profissional responsável<input name="professional" required maxLength={120}/></label>
+        <button disabled={busy}>Registrar desfecho</button>
+      </form>
+    </details>
     {plan && <div className="inner-card"><h3>Orientação após a consulta</h3><p>{plan.orientacao_simples}</p><p>{plan.pergunta_teach_back}</p><RecordedAudio src={plan.audio_url} label="Orientação em áudio" /></div>}
     {!plan && <p>Revise o plano assinado com a equipe antes de orientar o paciente.</p>}
     {(!plan || !plan.audio_url) && <button type="button" disabled={busy}
@@ -140,7 +164,7 @@ function Followup({ patient, signed }: { patient: Patient; signed: boolean }) {
       {regua.map(marker => <article className="step" key={marker.marco}>
         <strong>{marker.marco}</strong><h3>{markerTitles[marker.marco]}</h3>
         {marker.previsto_em && <time dateTime={marker.previsto_em}>{marker.previsto_em.split('-').reverse().join('/')}</time>}
-        <Badge tone={marker.status === 'RESPONDIDO' ? 'green' : 'neutral'}>{marker.status === 'AGENDADO' ? 'Programado' : marker.status === 'ENVIADO' ? 'Aguardando resposta' : 'Respondido'}</Badge>
+        <Badge tone={marker.resposta === 'sem_resposta' ? 'amber' : marker.status === 'RESPONDIDO' ? 'green' : 'neutral'}>{marker.status === 'AGENDADO' ? 'Programado' : marker.status === 'ENVIADO' ? 'Aguardando resposta' : marker.resposta === 'sem_resposta' ? 'Sem resposta' : 'Respondido'}</Badge>
         {marker.resposta === 'urgencia' ? <Badge tone="red">Urgência relatada</Badge> :
           marker.requer_revisao && <Badge tone="amber">Requer revisão da equipe</Badge>}
         {marker.vaga_id && <p>Vaga de renovação {marker.vaga_id}</p>}

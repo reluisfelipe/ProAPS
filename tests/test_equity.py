@@ -21,6 +21,17 @@ def complete():
 
 
 class EquityTests(unittest.TestCase):
+    def test_clinical_sufficiency_is_independent_of_bond_and_score(self):
+        for section, field, label in (("clinico", "receita_vencida", "Retirada na farmácia ou receita"),
+                                      ("clinico", "hba1c_ultimo", "HbA1c"), ("vinculo", "no_shows_12m", None)):
+            with self.subTest(field=field):
+                p = complete()
+                score = priority(p)
+                self.assertEqual(lens(p, score)["lacunas_clinicas"], [])
+                p[section][field] = None
+                self.assertEqual(priority(p), score)
+                self.assertEqual(lens(p, score)["lacunas_clinicas"], [label] if label else [])
+
     def test_joint_bounds_match_exhaustive_admissible_scores(self):
         p = complete()
         p["vinculo"]["ultimo_lead_time_dias"] = 46

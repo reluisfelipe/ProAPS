@@ -227,6 +227,22 @@ class LiveFlowTests(unittest.TestCase):
         self.assertIn("RESPONDIDO", followup["regra"])
         self.assertEqual(followup["leitura"]["evidencias"], [followup["relato"]])
 
+    def test_resolution_requires_separate_team_evidence_and_supports_reopening(self):
+        fields = self.dispatch_d2()
+        self.assertEqual(self.client.get("/api/indicadores").json()["pendencias_resolvidas"], 0)
+        patient = next(p for p in self.client.get("/api/pacientes").json()["pacientes"] if p["id"] == "P01")
+        url = "/api/longitudinal/P01/desfecho"
+        request = dict(consulta_id=fields["consulta_id"], pendencia=patient["pendencia_resumo"], versao=0,
+                       situacao="resolvida", justificativa="Verificação sintética pela equipe.", profissional_nome="Equipe")
+        for change in (dict(consulta_id="outra"), dict(pendencia="outra"), dict(versao=9)):
+            with self.subTest(change=change):
+                self.assertEqual(self.client.post(url, json=request | change).status_code, 409)
+        saved = self.client.post(url, json=request).raise_for_status().json()
+        self.assertEqual(self.client.post(url, json=request).json(), saved)
+        self.assertEqual(self.client.get("/api/indicadores").json()["pendencias_resolvidas"], 1)
+        self.client.post(url, json=request | dict(versao=1, situacao="aberta")).raise_for_status()
+        self.assertEqual(self.client.get("/api/indicadores").json()["pendencias_resolvidas"], 0)
+
     def test_sources_require_both_a_claim_and_its_original_input(self):
         draft = dict(soap=dict(objetivo="PA registrada.", subjetivo="Cansaço referido.", avaliacao=None),
                      fontes_soap=[

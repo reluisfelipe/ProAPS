@@ -5,8 +5,23 @@ import { ArrowDown, ArrowRight, ChevronDown, CircleHelp, ListFilter, MapPin, Ste
 import type { LucideIcon } from 'lucide-react'
 import { Badge, Bond, Empty, FactorList, ImportedDoses, Modal, PageHeading, ReviewActions, Risk } from '../components'
 import { ActionLink, Button, SearchField } from '../controls'
-import { useDashboard } from '../data'
+import { requestJson, useDashboard } from '../data'
 import { areaLabel, canonical, flowLabels, scoredFactors } from '../model'
+
+import { useWorkflowResource } from '../workflow'
+
+const careMetrics = {
+  casos_na_fila: 'Casos identificados na fila',
+  alcance: 'Pessoas que responderam ao contato',
+  agendamentos_vigentes: 'Reservas registradas',
+  atendimentos_documentados: 'Atendimentos atestados',
+  planos_validados: 'Planos assinados',
+  pessoas_com_resposta_longitudinal: 'Pessoas com resposta no acompanhamento',
+  pendencias_resolvidas: 'Pendências com resolução confirmada',
+}
+function loadIndicators(_: string, signal: AbortSignal) {
+  return requestJson<Record<string, number>>('/api/indicadores', { signal })
+}
 
 const bounds = ['Frágil', 'Em estabilização', 'Bom vínculo']
 type Dashboard = { metrics: { title: string; value: number; note: string; icon: LucideIcon; tone: string; demoNote: boolean }[] }
@@ -18,9 +33,12 @@ export default function PainelFila() {
   const lines = [...new Set(patients.map(p => p.line))].sort()
   const navigate = useNavigate()
   const hasScenarios = patients.some(p => ['P01', 'P02', 'P03'].includes(p.id))
+  const [showContinuity, setShowContinuity] = useState(false)
+  const continuity = useWorkflowResource(showContinuity ? 'ubs' : undefined, loadIndicators)
   const [search, setSearch] = useState('')
   const [area, setArea] = useState('')
   const [line, setLine] = useState('')
+  const [lens, setLens] = useState('')
   const [bond, setBond] = useState('')
   const [open, setOpen] = useState('')
   const [showScenarios, setShowScenarios] = useState(false)
@@ -28,9 +46,12 @@ export default function PainelFila() {
   const filtered = patients.filter(p =>
     (!area || p.area === area) && (!line || p.line === line) &&
     (!bond || p.bondStatus === bond) &&
+    (!lens || (lens === 'lacunas' && p.stratification?.equidade?.lacunas_clinicas?.length) ||
+      (lens === 'barreiras' && p.accessBarrier) || (lens === 'seguimento' && p.interrupted) ||
+      (lens === 'capacidade' && p.status === 'ESTRATIFICADO' && p.stratification?.elegivel_semana_atual === false)) &&
     canonical(p.name + ' ' + p.id + ' ' + p.gap).includes(canonical(search.trim())),
   )
-  const resetFilters = () => { setSearch(''); setArea(''); setLine(''); setBond('') }
+  const resetFilters = () => { setSearch(''); setArea(''); setLine(''); setBond(''); setLens('') }
   return <>
     <PageHeading title="Fila Territorial" subtitle={<>Consulte os casos da unidade e organize a busca ativa <span className="demo-text">de demonstração</span>.</>}>
       {hasScenarios && <Button variant="demo" onClick={() => setShowScenarios(true)}><CircleHelp size={17} /> Cenários da demo</Button>}
@@ -41,12 +62,23 @@ export default function PainelFila() {
         <strong>{value}</strong><span className={demoNote ? 'demo-text' : undefined}>{note}</span>
       </div>)}
     </section>
+    <details className="surface inner-card" onToggle={e => setShowContinuity(e.currentTarget.open)}>
+      <summary>Continuidade do cuidado</summary>
+      {continuity.error ? <p role="alert">{continuity.error}</p> : continuity.data
+        ? <dl>{Object.entries(careMetrics).map(([key, label]) => <div key={key}><dt>{label}</dt><dd>{continuity.data?.[key]}</dd></div>)}</dl>
+        : showContinuity && <p>Carregando indicadores…</p>}
+    </details>
     <section className="surface queue" aria-labelledby="queue-title">
       <div className="section-head"><div><h2 id="queue-title">Pacientes <span className="demo-text">sintéticos</span></h2><p>{hasScore ? 'Ordenados pela prioridade registrada para a equipe.' : 'Os escores aparecem quando a API fornece a estratificação.'}</p></div><Badge tone="blue"><ListFilter size={14} /> {filtered.length} de {patients.length} pacientes</Badge></div>
       <div className="filters">
         <SearchField className="search" label="Buscar paciente" placeholder="Nome ou ID" value={search} onChange={setSearch} />
         <label>Microárea<select value={area} onChange={e => setArea(e.target.value)}><option value="">Todas</option>{areas.map(a => <option key={a} value={a}>{a}</option>)}</select></label>
         <label>Linha de cuidado<select value={line} onChange={e => setLine(e.target.value)}><option value="">Todas</option>{lines.map(option => <option key={option}>{option}</option>)}</select></label>
+        <label>Lente de Equidade<select value={lens} onChange={e => setLens(e.target.value)}>
+          <option value="">Toda a fila</option><option value="lacunas">Investigar lacunas clínicas</option>
+          <option value="barreiras">Revisar barreiras de acesso</option><option value="seguimento">Retomar ou reavaliar seguimento</option>
+          <option value="capacidade">Aguardando capacidade</option>
+        </select></label>
         <label>Vínculo<select value={bond} onChange={e => setBond(e.target.value)}><option value="">Todos</option>{bounds.map(option => <option key={option}>{option}</option>)}</select></label>
       </div>
       {!patients.length ? <Empty title="Fila Territorial vazia" body="Importe uma planilha CSV para incluir os primeiros pacientes.">
@@ -73,7 +105,11 @@ export default function PainelFila() {
                       <span>{areaLabel(p.area)}{p.distance !== null && <> · {p.distance}&nbsp;km</>}</span>
                     </small>
                   </td>
-                  <td data-label="Linha e pendência"><strong>{p.line}</strong><small>{p.gap}</small></td>
+                  <td data-label="Linha e pendência"><strong>{p.line}</strong><small>{p.gap}</small>
+                    {lens === 'barreiras' && <small>Barreira · {p.accessBarrier}</small>}
+                    {lens === 'lacunas' && <small>Conferir · {stratification?.equidade?.lacunas_clinicas?.join(', ')}</small>}
+                    {lens === 'capacidade' && <small>Aguarda vaga na fila atual</small>}
+                  </td>
                   <td data-label="Risco clínico"><Risk patient={p} />{stratification?.equidade && <small>Prioridade {stratification.prioridade_final.toLocaleString('pt-BR')} · amplitude {stratification.equidade.amplitude.toLocaleString('pt-BR')}</small>}</td>
                   <td data-label="Vínculo"><Bond patient={p} /></td>
                   <td className="queue-actions">

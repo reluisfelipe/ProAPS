@@ -141,6 +141,42 @@ class Signature(BaseModel):
     profissional_nome: contact.Name
     profissional_registro: contact.Name
     receita_vence_em: date | None = None
+    atendimento_realizado: bool = False
+
+
+class Outcome(BaseModel):
+    consulta_id: contact.Name
+    pendencia: str = Field(min_length=1)
+    situacao: Literal["aberta", "resolvida"]
+    justificativa: contact.Note
+    profissional_nome: contact.Name
+    versao: int = Field(ge=0)
+
+
+def record_outcome(path, patient_id, request):
+    with database.connect(path) as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        data = load_consultation(connection, patient_id)
+        if not data or data["id"] != request.consulta_id or data["status"] != "VALIDADO":
+            raise HTTPException(409, "Confira a consulta validada antes de registrar o desfecho.")
+        (gap,) = connection.execute(
+            "SELECT json_extract(dados, '$.pendencia_resumo') FROM pacientes WHERE id=?", (patient_id,)
+        ).fetchone()
+        if gap != request.pendencia:
+            raise HTTPException(409, "A pendência da ficha mudou. Atualize a ficha.")
+        previous = data.get("desfecho", {})
+        version = previous.get("versao", 0)
+        submitted = request.model_dump(exclude={"versao", "consulta_id"})
+        if previous and all(previous.get(k) == v for k, v in submitted.items()):
+            return previous
+        if request.versao != version:
+            raise HTTPException(409, "Outra revisão foi registrada. Atualize a ficha.")
+        outcome = dict(submitted, versao=version + 1, registrado_em=timestamp())
+        data["desfecho"] = outcome
+        save(connection, data)
+        contact.record_action(connection, patient_id, "ETAPA_6", "PROFISSIONAL_SAUDE", request.profissional_nome,
+                              "REVISAO_PENDENCIA", {"consulta_id": data["id"], **outcome})
+        return outcome
 
 
 class Dispatch(BaseModel):
@@ -392,6 +428,8 @@ def sign(path, patient_id, signature):
             validacao={"profissional_nome": signature.profissional_nome, "profissional_registro": signature.profissional_registro,
                        "validado_em": timestamp()},
         )
+        if signature.atendimento_realizado:
+            current["atendimento_atestado_em"] = current["validacao"]["validado_em"]
         save(connection, current)
         contact.record_action(
             connection, patient_id, "ETAPA_5", "PROFISSIONAL_SAUDE", signature.profissional_nome,

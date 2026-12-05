@@ -75,7 +75,9 @@ export type Marker = {
   resposta_digitada?: boolean
   mensagens?: MessengerConversation['mensagens']
 }
+export type Outcome = { situacao: 'aberta' | 'resolvida'; pendencia: string; versao: number; justificativa: string; profissional_nome: string }
 export type Aftercare = {
+  desfecho?: Outcome | null
   consulta_id: string | null
   plano_pos_consulta: { orientacao_simples: string; pergunta_teach_back: string; audio_url: string | null } | null
   regua: Marker[]
@@ -138,6 +140,8 @@ export const prepareAftercare = (id: string) => post<{ consulta: Consultation }>
 export const getAftercare = (id: string, signal?: AbortSignal) => requestJson<Aftercare>(aftercarePath(id), { signal })
 export const getAudit = (id: string, signal?: AbortSignal) =>
   requestJson<{ audit_logs: AuditLog[] }>(patientPath(id) + '/auditoria', { signal })
+export const saveOutcome = (id: string, consulta_id: string, outcome: Outcome) =>
+  post(aftercarePath(id) + '/desfecho', { consulta_id, ...outcome })
 export const sendMarker = (id: string, marco: Step) => post(aftercarePath(id) + '/disparar', { marco })
 export const answerMarker = (id: string, marco: Step, resposta: string) => post(aftercarePath(id) + '/resposta', { marco, resposta })
 export const sendFollowupMessage = (id: string, consultation: string, marco: Step, version: number, text: string) =>
@@ -153,7 +157,7 @@ export const revisePlan = (id: string, consultation: string, plano: string) =>
   post<{ consulta: Consultation }>(consultationPath(id) + '/sintetizar', { consulta_id: consultation, plano })
 export const signConsultation = (id: string, consultation: string, soap: SoapFields, codes: string[], name: string, registration: string, renewal: string) =>
   post<{ consulta: Consultation }>(consultationPath(id) + '/validar', {
-    consulta_id: consultation, soap, codigos_ciap2: codes, profissional_nome: name,
+    consulta_id: consultation, soap, codigos_ciap2: codes, profissional_nome: name, atendimento_realizado: true,
     profissional_registro: registration, receita_vence_em: renewal || null,
   })
 
