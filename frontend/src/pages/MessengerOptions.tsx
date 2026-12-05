@@ -6,7 +6,7 @@ import type { Step } from '../model'
 import type { MessengerAction, MessengerConversation } from '../workflow'
 import { answers, markerTitles } from '../workflow'
 
-const choices: Record<'consentimento' | 'sinais' | 'barreira', [MessengerAction, string][]> = {
+const choices: Record<'consentimento' | 'sinais' | 'barreira' | 'convite_consulta', [MessengerAction, string][]> = {
   consentimento: [
     ['aceitar', 'Sou eu e autorizo conversar'], ['recusar', 'Não autorizo conversar'],
     ['incompleta', 'Não consigo informar'],
@@ -14,6 +14,10 @@ const choices: Record<'consentimento' | 'sinais' | 'barreira', [MessengerAction,
   sinais: [
     ['sem_sinal_alarme', 'Não tenho sinais de alarme'], ['sinal_alarme', 'Preciso do SAMU'],
     ['incompleta', 'Não consigo informar'],
+  ],
+  convite_consulta: [
+    ['pedir_horarios', 'Quero ver os horários'], ['adiar_consulta', 'Prefiro deixar para depois'],
+    ['sinal_alarme', 'Preciso do SAMU'],
   ],
   barreira: [
     ['pedir_horarios', 'Quero marcar uma consulta'], ['incompleta', 'Não consigo informar'],

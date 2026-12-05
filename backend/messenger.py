@@ -18,6 +18,7 @@ from .providers import ProviderError, ProviderNotConfigured, ProviderTemporarily
 CONSENT = "consentimento"
 ALARM = "sinais"
 BARRIER = "barreira"
+INVITATION = "convite_consulta"
 BOOKING = "agendamento"
 CLOSED = "encerrado"
 URGENT = "URGENCIA_SAMU_UPA"
@@ -35,6 +36,7 @@ PROMPTS = {
     CONSENT: "Você confirma que é a pessoa do caso e autoriza conversar por aqui?",
     ALARM: "Neste cenário, você sente algum sinal forte agora, como aperto no peito ou falta de ar?",
     BARRIER: "O que dificultou continuar o acompanhamento ou retirar a medicação?",
+    INVITATION: "Uma consulta pode ajudar a combinar os próximos passos com a equipe da UBS. Quer ver os horários disponíveis?",
     BOOKING: "Escolha um horário e confirme. Se preferir digitar, escreva «Confirmo» e o código da vaga.",
 }
 ALARM_CLARIFICATION = (
@@ -108,6 +110,10 @@ CLARIFICATIONS = {
         "Você pode dizer o que dificultou o acompanhamento? Se prefere marcar uma consulta, é só pedir.",
         "Pode contar o que aconteceu com suas palavras. Você quer ajuda com uma dificuldade ou quer ver horários?",
     ),
+    INVITATION: (
+        "Você quer ver os horários disponíveis ou prefere continuar conversando por aqui?",
+        "Se quiser ver os horários, pode pedir por aqui. Se tiver outra dificuldade, pode me contar.",
+    ),
     BOOKING: (
         "Confira os horários na lista. Quando tiver certeza, selecione a vaga ou digite «Confirmo» e o código da vaga.",
         "Quando decidir, selecione o horário e confirme. Se nenhum servir, avise aqui.",
@@ -162,38 +168,51 @@ sinal_alarme: relato afirmativo e atual da própria pessoa com um sinal grave, n
 ou situação de outra pessoa. sem_sinal_alarme: a pessoa nega explicitamente os sinais de alarme perguntados.
 Essa negativa pode vir acompanhada do relato de outra queixa. Não conclua que uma queixa é leve, que a pessoa
 está bem ou que pode agendar. Em caso de dúvida, peça esclarecimento sobre a pergunta atual.
-Na etapa barreira, escolha a barreira expressa: horario_trabalho, falta_tempo, transporte, efeito_colateral,
+Nas etapas barreira e convite_consulta, escolha a dificuldade que a pessoa expressou: horario_trabalho, falta_tempo, transporte, efeito_colateral,
 falta_insumo, duvida_uso ou nenhuma. Prefira horario_trabalho quando a falta de tempo for atribuída ao trabalho.
+Se o trabalho é a causa da falta de tempo, preserve o trabalho como motivo principal.
 Use nenhuma só se negar dificuldades. Quando houver dois motivos distintos sem indicar qual é o principal,
 use esclarecer_barreiras e acrescente "barreiras": [{"acao":"<barreira>","trecho":"<citação atual>"}, ...].
 Diante de uma resposta como 'o segundo pesa mais', use a ordem da pergunta que a UBS realmente enviou.
 pedir_horarios: faz um pedido de consulta (inclusive nova consulta ou retorno), ou pede para ver ou escolher
 um horário, inclusive verificar encaixe ou disponibilidade sem usar a palavra agendar. Na etapa barreira, esse pedido é suficiente para oferecer vagas, mesmo sem indicar uma dificuldade.
+Em convite_consulta, pedir_horarios também significa aceitar claramente o convite para ver horários.
+Use adiar_consulta se a pessoa preferir deixar para depois ou continuar conversando. Dúvidas ou condições
+sem um pedido claro devem receber esclarecimento. Não confunda ver horários com confirmar uma vaga.
 Jamais confirme vagas, determine consentimento,
 sugira condutas ou invente falas. Se não houver evidência literal suficiente, use incompleta."""
 AI_ACTIONS = {
     ALARM: {"sinal_alarme", "sem_sinal_alarme"},
     BARRIER: {"sinal_alarme", "pedir_horarios", *BARRIERS},
+    INVITATION: {"sinal_alarme", "pedir_horarios", "adiar_consulta", *BARRIERS},
     BOOKING: {"sinal_alarme", "pedir_horarios"},
+}
+BARRIER_ACKNOWLEDGEMENTS = {
+    "horario_trabalho": "Entendi. A rotina de trabalho deixou pouco tempo para o acompanhamento.",
+    "falta_tempo": "Entendi que tem sido difícil encontrar tempo para o acompanhamento.",
+    "transporte": "Entendi que chegar à UBS tem sido difícil.",
+    "efeito_colateral": "Entendi que você percebeu um efeito indesejado. Você pode contar à equipe o que aconteceu.",
+    "falta_insumo": "Entendi que você não encontrou a medicação na farmácia.",
+    "duvida_uso": "Entendi que ficou uma dúvida sobre o uso da medicação.",
+    "nenhuma": "Obrigado por esclarecer. Podemos conversar com a equipe sobre o acompanhamento.",
 }
 AI_ACKNOWLEDGEMENTS = {
     "sem_sinal_alarme": "Obrigado por me contar.",
-    "horario_trabalho": "Entendi que o trabalho dificultou o acompanhamento.",
-    "falta_tempo": "Entendi que faltou tempo.",
-    "transporte": "Entendi que o transporte dificultou o acompanhamento.",
-    "efeito_colateral": "Obrigado por contar o que aconteceu.",
-    "falta_insumo": "Entendi que você teve dificuldade na farmácia.",
-    "duvida_uso": "Obrigado por mencionar sua dúvida.",
-    "nenhuma": "Obrigado por esclarecer.",
+    **BARRIER_ACKNOWLEDGEMENTS,
     "pedir_horarios": "Vamos conferir os horários disponíveis.",
+    "adiar_consulta": "Tudo bem.",
 }
 UNCERTAIN_REPORT = re.compile(r"\b(?:nao|nem|sem|nunca|se por acaso|por exemplo|hipoteticamente)\b")
 CLEAR_DENIAL = re.compile(r"\b(?:sem sintomas|sem sinal|sem sinais|nao (?:sinto|tenho|tive|estou sentindo) (?:nenhum|nenhuma|nada))\b")
 BOOKING_REQUEST = re.compile(
-    r"\b(?:quais (?:sao os )?horarios|mostre os horarios|(?:mostrar|ver|consultar) (?:os |um )?encaixes?|"
+    r"\b(?:quais (?:sao os )?horarios|(?:mostre|mostrar|ver|consultar) os horarios|(?:mostrar|ver|consultar) (?:os |um )?encaixes?|"
     r"outro horario|quais vagas|tem (?:vaga|horario)|"
     r"(?:quero|queria|gostaria de|preciso(?: de)?|posso|podemos|pode|da para|tem como) "
     r"(?:(?:marcar|agendar|remarcar)\b|(?:uma? )?(?:nova )?(?:consulta|retorno)\b))"
+)
+INVITATION_YES = re.compile(r"(?:sim(?:[, ]+(?:quero|pode mostrar))?|pode mostrar|quero ver|quero sim|por favor|vamos ver)")
+INVITATION_LATER = re.compile(
+    r"(?:nao|agora nao|(?:prefiro |vou )?deixar para depois|fica para depois|prefiro (?:seguir|continuar) conversando(?: por aqui)?)"
 )
 HISTORICAL_DENIAL = re.compile(
     r"nao voltou(?: a doer)?[.,; ]+(?:(?:agora|neste momento|hoje)[, ]+)?"
@@ -259,7 +278,7 @@ class Reply(BaseModel):
     acao: Literal[
         "aceitar", "recusar", "sinal_alarme", "sem_sinal_alarme", "incompleta", "sem_resposta",
         "horario_trabalho", "falta_tempo", "transporte", "efeito_colateral", "falta_insumo", "duvida_uso", "nenhuma",
-        "pedir_horarios", "confirmar_vaga", "sem_vaga", "nao_posso_agendar", "mensagem",
+        "pedir_horarios", "adiar_consulta", "confirmar_vaga", "sem_vaga", "nao_posso_agendar", "mensagem",
     ]
     vaga_id: contact.Name | None = None
     texto: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)] | None = None
@@ -281,7 +300,7 @@ def load_state(connection, call_id):
         "ultima_resposta": None,
         **(json.loads(row[0]) if row else {}),
     }
-    if state["etapa"] in {BARRIER, BOOKING}:
+    if state["etapa"] in {BARRIER, INVITATION, BOOKING}:
         for message in reversed(state["mensagens"][state.get("inicio_triagem", 0):]):
             if message["autor"] == "ubs" and message["texto"] == PROMPTS[ALARM]:
                 break
@@ -450,7 +469,7 @@ def clarification(state):
             last_reply = next(patient_turns_in_stage(state), "")
             if FEAR_REPORT.fullmatch(safety_router.canonical(last_reply).strip().rstrip(".!")):
                 return FEAR_CLARIFICATION
-    if stage == BARRIER and state.get("barreiras_pendentes"):
+    if stage in {BARRIER, INVITATION} and state.get("barreiras_pendentes"):
         one, two = (BARRIERS[key].lower() for key in state["barreiras_pendentes"])
         return f"Você mencionou {one} e {two}. Qual dos dois dificultou mais?"
     first, alternate = questions
@@ -481,7 +500,7 @@ def interpret(text, state, slots=()):
     stage = state["etapa"]
     normalized = safety_router.canonical(text).strip().rstrip(".!?")
     turns = [{"role": "user", "message": text}]
-    alarm = booking_alarm(text) if stage in {BARRIER, BOOKING} else safety_router.text_alarm(text)
+    alarm = booking_alarm(text) if stage in {BARRIER, INVITATION, BOOKING} else safety_router.text_alarm(text)
     if alarm == "sinal_alarme" or (alarm == "avaliacao_upa" and state["opt_in"]):
         return alarm, None
     if safety_router.REFUSAL.search(normalized) or (stage == CONSENT and normalized in {"nao", "recuso"}):
@@ -531,7 +550,12 @@ def interpret(text, state, slots=()):
                 return "verificar_outros_sinais", None
         if not await_headache_onset(state) and denies_alarms(text, normalized, state):
             return "sem_sinal_alarme", None
-    elif stage == BARRIER:
+    elif stage in {BARRIER, INVITATION}:
+        if stage == INVITATION and "?" not in text:
+            if INVITATION_LATER.fullmatch(normalized) or BOOKING_DECLINED.search(normalized):
+                return "adiar_consulta", None
+            if INVITATION_YES.fullmatch(normalized):
+                return "pedir_horarios", None
         choices = state.get("barreiras_pendentes", [])
         if len(choices) == 2:
             ordinal = BARRIER_ORDINAL.fullmatch(normalized)
@@ -565,7 +589,7 @@ def safe_ai_reply(result, stage, text, local_action, prior_turns):
     if not isinstance(result, dict):
         return None
     action, evidence = result.get("acao"), result.get("trecho")
-    if stage == BARRIER and action == "esclarecer_barreiras":
+    if stage in {BARRIER, INVITATION} and action == "esclarecer_barreiras":
         choices = result.get("barreiras")
         if isinstance(choices, list) and len(choices) == 2:
             barriers = []
@@ -577,6 +601,8 @@ def safe_ai_reply(result, stage, text, local_action, prior_turns):
                         or barrier in barriers or not isinstance(quote, str) or not quote.strip() or quote not in text):
                     return None
                 barriers.append(barrier)
+            if set(barriers) == {"horario_trabalho", "falta_tempo"} and local_action == "horario_trabalho":
+                return AIReply(local_action)
             return AIReply(action, barriers=tuple(barriers))
         return None
     normalized = safety_router.canonical(text)
@@ -607,8 +633,12 @@ def safe_ai_reply(result, stage, text, local_action, prior_turns):
         return None
     if action in BARRIERS and re.search(TYPED_BARRIERS[action], normalized) and action not in stated_barriers(normalized):
         return None
-    if action == "pedir_horarios" and BOOKING_DECLINED.search(normalized):
-        return None
+    if action == "pedir_horarios":
+        if BOOKING_DECLINED.search(normalized) or local_action == "adiar_consulta":
+            return None
+        if (stage == INVITATION and local_action != action
+                and re.search(r"\b(?:talvez|nao sei|vou (?:ver|pensar)|depende)\b", normalized)):
+            return None
     return AIReply(action)
 
 
@@ -624,7 +654,7 @@ async def converse(path, providers, patient_id, reply):
         if stage not in AI_ACTIONS or not state["opt_in"] or state["versao"] != reply.versao:
             return None
         local_action, _ = interpret(reply.texto, state, options(connection, state))
-        if stage == BARRIER and state.get("barreiras_pendentes") and local_action in BARRIERS:
+        if stage in {BARRIER, INVITATION} and state.get("barreiras_pendentes") and local_action in BARRIERS:
             if BARRIER_ORDINAL.fullmatch(safety_router.canonical(reply.texto).strip().rstrip(".!?")):
                 return None
         if (local_action in ALARM_QUESTIONS and local_action != "alarme_reavaliar") or local_action in {
@@ -645,13 +675,14 @@ async def converse(path, providers, patient_id, reply):
     prior_turns = [sanitize(turn, names) for turn in patient_turns_in_stage(state)
                    if not PRIVATE_TEXT.search(safety_router.canonical(turn))][:12]
     allowed = AI_ACTIONS[stage] | {"esclarecer_peito", "esclarecer_sinal", "incompleta"}
-    if stage == BARRIER:
+    if stage in {BARRIER, INVITATION}:
         allowed.add("esclarecer_barreiras")
     result, failure = await classify_message(providers, CLASSIFY_MESSAGE, {
         "etapa": stage, "acoes_permitidas": sorted(allowed), "mensagem": text,
         "historico": history,
         "fala_anterior_na_etapa": next(iter(prior_turns), ""),
         "triagem_pendente": state.get("alarme_pendente"),
+        "barreira_registrada": state.get("barreira_mensageiro") or state.get("barreira"),
         "pergunta_ubs": last_ubs_message(state),
     })
     if failure:
@@ -740,9 +771,13 @@ def advance(connection, patient_id, call_id, state, action, slot_id, *, authored
         if "inicio_triagem" in state:
             state["inicio_triagem"] = len(state["mensagens"])
         next_stage = BARRIER
-    elif stage == BARRIER and (action == "pedir_horarios" or action in BARRIERS):
-        append(state, "paciente", authored or QUICK_BARRIER_REPLIES.get(action)
-               or BARRIERS.get(action, "Quero marcar uma consulta."))
+    elif stage == INVITATION and action == "adiar_consulta":
+        append(state, "paciente", authored or "Prefiro deixar para depois.")
+        append(state, "ubs", "Tudo bem. Podemos continuar por aqui. Tem algo mais que você gostaria de contar à UBS?",
+               ai=bool(ai_text))
+        return contact.WHATSAPP
+    elif stage in {BARRIER, INVITATION} and action in BARRIERS:
+        append(state, "paciente", authored or QUICK_BARRIER_REPLIES.get(action) or BARRIERS[action])
         if action == "falta_tempo":
             # A versão anterior pode concluir conversas em andamento sem conhecer a nova barreira.
             state["barreira"] = None
@@ -750,6 +785,15 @@ def advance(connection, patient_id, call_id, state, action, slot_id, *, authored
         elif action in BARRIERS:
             state["barreira"] = action
             state.pop("barreira_mensageiro", None)
+        if state.get("ensaio_sem_vaga"):
+            return finish(connection, patient_id, call_id, state, contact.ACS,
+                          "Neste ensaio, a equipe territorial vai acompanhar o caso.")
+        state.update(etapa=INVITATION, esclarecimento=False, ofertadas=[], barreiras_pendentes=[])
+        append(state, "ubs", BARRIER_ACKNOWLEDGEMENTS[action], ai=bool(ai_text))
+        append(state, "ubs", PROMPTS[INVITATION])
+        return contact.WHATSAPP
+    elif stage in {BARRIER, INVITATION} and action == "pedir_horarios":
+        append(state, "paciente", authored or "Quero ver os horários.")
         if state.get("ensaio_sem_vaga"):
             return finish(connection, patient_id, call_id, state, contact.ACS,
                           "Neste ensaio, a equipe territorial vai acompanhar o caso.")
@@ -761,6 +805,10 @@ def advance(connection, patient_id, call_id, state, action, slot_id, *, authored
         ]
         if not state["ofertadas"]:
             return finish(connection, patient_id, call_id, state, contact.ACS, NO_SLOT)
+        if stage == INVITATION and (state.get("barreira") == "horario_trabalho"
+                                    or state.get("barreira_mensageiro") == "falta_tempo"):
+            append(state, "ubs", "Veja se algum destes horários cabe na sua rotina.", ai=bool(ai_text))
+            ai_text = None
         next_stage = BOOKING
     elif stage == BOOKING and action == "confirmar_vaga":
         if slot_id not in state["ofertadas"]:
@@ -820,17 +868,14 @@ def respond(path, call_id, action, *, patient_id=None, version=None, slot_id=Non
                 *ALARM_QUESTIONS, "sinal_alarme", "avaliacao_upa", "recusar",
             }):
                 action, used_ai = ai_reply.action, True
-            elif ai_reply and ai_reply.barriers and state["etapa"] == BARRIER and action != "pedir_horarios":
+            elif ai_reply and ai_reply.barriers and state["etapa"] in {BARRIER, INVITATION} and action not in {"pedir_horarios", "adiar_consulta"}:
                 state["barreiras_pendentes"] = list(ai_reply.barriers)
                 action, used_ai = "incompleta", True
-            elif (state["etapa"] == BARRIER and action in BARRIERS and ai_reply
-                  and ai_reply.action in {*BARRIERS, "pedir_horarios"}):
-                action, used_ai = ai_reply.action, True
             elif action == "incompleta" and ai_reply and (
                 ai_reply.action in ALARM_QUESTIONS or ai_reply.action in AI_ACTIONS.get(state["etapa"], ())
             ):
                 action, used_ai = ai_reply.action, True
-            if state["etapa"] == BARRIER and (action == "incompleta" or action in BARRIERS):
+            if state["etapa"] in {BARRIER, INVITATION} and (action == "incompleta" or action in BARRIERS):
                 normalized = safety_router.canonical(text)
                 matching = stated_barriers(normalized)
                 if (len(matching) == 2 and "nenhuma" not in matching
