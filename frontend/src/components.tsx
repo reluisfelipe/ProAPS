@@ -35,7 +35,7 @@ export function Modal({ title, close, children, className }: { title: string; cl
   </dialog>
 }
 
-export function Shell({ onLogout }: { onLogout: () => Promise<void> }) {
+export function Shell({ onLogout }: { onLogout?: () => Promise<void> }) {
   const { unit, patients, slots, refresh } = useDashboard()
   const { pathname } = useLocation()
   const inPatientRecord = matchPath('/paciente/:id', pathname) !== null
@@ -74,7 +74,7 @@ export function Shell({ onLogout }: { onLogout: () => Promise<void> }) {
   async function signOut() {
     setSigningOut(true)
     try {
-      await onLogout()
+      await onLogout?.()
     } catch (error) {
       setNotice({ text: error instanceof Error ? error.message : 'Não foi possível sair. Tente novamente.', error: true })
     } finally {
@@ -106,7 +106,7 @@ export function Shell({ onLogout }: { onLogout: () => Promise<void> }) {
             </details>
             <div className="header-actions">
               <ThemeToggle />
-              <Button className="header-signout" onClick={() => void signOut()} disabled={signingOut}><LogOut size={17} aria-hidden="true" /> Sair</Button>
+              {onLogout && <Button className="header-signout" onClick={() => void signOut()} disabled={signingOut}><LogOut size={17} aria-hidden="true" /> Sair</Button>}
             </div>
           </div>
         </header>

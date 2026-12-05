@@ -6,7 +6,7 @@ Para a banca, consulte o [resumo executivo](entregas/resumo-executivo.pdf), a [a
 
 ## Portal da UBS Jardim do Pequi
 
-Acesse a [página inicial da demonstração](https://proaps.luisfelipe.me/login) e entre com as credenciais da unidade. No uso local sem configuração, o usuário padrão é `jardimdopequi`. O portal começa com a agenda da UBS e uma fila vazia em cada banco novo. Para inserir pacientes, selecione o arquivo em **Importar planilha CSV** e confirme o envio. O painel lê do SQLite os dados enviados nas planilhas. Publicar o site, reiniciá-lo ou baixar a planilha de exemplo preserva a fila existente.
+Acesse a [demonstração pública do ProAPS](https://proaps.luisfelipe.me/) sem login. A demonstração usa uma base compartilhada de casos sintéticos. No uso local sem configuração, o usuário padrão é `jardimdopequi`. Cada banco novo começa com a agenda da UBS e uma fila vazia. Para inserir pacientes, selecione o arquivo em **Importar planilha CSV** e confirme o envio. O painel lê do SQLite os dados enviados nas planilhas. Publicar o site, reiniciá-lo ou baixar a planilha de exemplo preserva a fila existente.
 
 O portal aceita arquivos CSV UTF-8, separados por vírgula ou ponto e vírgula, com até 256 KB e 500 pacientes. Use uma linha por pessoa. Os dois formatos disponíveis são:
 
@@ -85,7 +85,7 @@ Os guias registram o planejamento. Para conferir o que já roda, use a descriç�
 
 ## Publicação e serviços
 
-Na hospedagem, o login da UBS usa `DEMO_USER` e `DEMO_PASSWORD`. Para configurar uma conta própria do portal, defina `PROAPS_UBS_USER` e `PROAPS_UBS_PASSWORD` juntos. O navegador recebe uma sessão da UBS. O mapeamento de CSV hospedado usa cabeçalhos reconhecidos localmente. A consulta opcional ao AMD Token Lab fica disponível no ambiente local, depois da validação estrutural do arquivo sintético.
+Na hospedagem, habilite `PROAPS_DEMO_PUBLIC=true` para abrir o portal sem credenciais e aponte `PROAPS_DB_PATH` para um banco dedicado a dados sintéticos. Com o modo público desativado, o login da UBS usa `DEMO_USER` e `DEMO_PASSWORD`. Para configurar uma conta própria do portal, defina `PROAPS_UBS_USER` e `PROAPS_UBS_PASSWORD` juntos. O mapeamento de CSV hospedado usa cabeçalhos reconhecidos localmente. A consulta opcional ao AMD Token Lab fica disponível no ambiente local, depois da validação estrutural do arquivo sintético.
 
 O `Dockerfile` empacota o painel e o servidor. Na VPS, defina `DEMO_USER` e `DEMO_PASSWORD` de pelo menos quatro caracteres para manter o acesso HTTP Basic à API que a Etapa 0 já oferece. O contêiner usa `/state` para o SQLite, que pode ser preservado em um volume Docker. O Caddy usa o [Caddyfile](Caddyfile) na rede Docker do ProAPS e publica o serviço apenas em `127.0.0.1:18740` na VPS. A rota do Cloudflare Tunnel encaminha `proaps.luisfelipe.me` para esse serviço e oferece HTTPS no endereço público.
 
@@ -124,7 +124,7 @@ Use o [contrato de dados v1](docs/contrato-api-v1.md) como referência para a in
 | `GET /api/health` | Estado do servidor e modo sintético. |
 | `GET /api/pacientes` | `ubs` e `pacientes[]`. Cada caso traz `id`, `clinico`, `vinculo`, `vulnerabilidade` e `vacinas_importadas[]`. |
 | `GET /api/vagas` | `vagas[]`, com `id`, `dia` (AAAA-MM-DD), `hora` e `modalidade`. |
-| `POST /api/login`, `GET /api/sessao`, `POST /api/logout` | Abre, consulta e encerra a sessão da UBS. |
+| `POST /api/login`, `GET /api/sessao`, `POST /api/logout` | Abre, consulta e encerra a sessão da UBS. No modo público, a consulta retorna `publica: true` e a unidade sem exigir sessão. |
 | `GET /api/importacoes/territorial/exemplo` | Baixa a planilha de ensaio versionada no Git. |
 | `POST /api/importacoes/territorial` | Recebe o CSV em `text/csv` e grava os pacientes na fila. Retorna o número de pacientes processados e o método de mapeamento. |
 | `GET /api/importacoes/pec/exemplo` | Arquivo da demonstração. |

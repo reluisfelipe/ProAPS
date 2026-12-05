@@ -37,7 +37,7 @@ def authenticated(path, request: HTTPConnection):
     return digest is not None and database.active_ubs_session(path, digest, int(time.time()))
 
 
-def register_routes(app: FastAPI, path, credentials, *, hosted):
+def register_routes(app: FastAPI, path, credentials, *, hosted, public_demo):
     username = os.getenv("PROAPS_UBS_USER")
     password = os.getenv("PROAPS_UBS_PASSWORD")
     if bool(username) != bool(password):
@@ -54,6 +54,8 @@ def register_routes(app: FastAPI, path, credentials, *, hosted):
     @app.get("/api/sessao")
     def session(request: Request):
         active = authenticated(path, request)
+        if public_demo:
+            return {"autenticada": active, "publica": True, "ubs": app.state.ubs}
         return {"autenticada": active, "ubs": app.state.ubs if active else None}
 
     @app.post("/api/login")

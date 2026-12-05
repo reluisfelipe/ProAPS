@@ -510,6 +510,36 @@ class DemoTests(unittest.TestCase):
                 self.assertEqual(hosted.get("/api/health", auth=("equipe", "0000")).status_code, 401)
                 self.assertEqual(hosted.get("/api/health", auth=("equipe", "1234")).status_code, 200)
 
+    def test_public_demo_opens_without_a_session(self):
+        build = Path(self.temp_dir.name) / "public-build"
+        build.mkdir()
+        (build / "index.html").write_text("<!doctype html><title>ProAPS</title>", encoding="utf-8")
+        with patch.dict(os.environ, {
+            "PROAPS_HOSTED": "true", "PROAPS_DEMO_PUBLIC": "true", "PROAPS_PUBLIC_ORIGIN": "https://demo.example",
+            "PROAPS_UBS_USER": "", "PROAPS_UBS_PASSWORD": "",
+        }), patch("backend.main.FRONTEND_DIR", build):
+            app = create_app(db_path=self.db, credentials=("equipe", "1234"))
+        with TestClient(app, base_url="https://demo.example") as visitor:
+            for route in ("/", "/login"):
+                response = visitor.get(route, follow_redirects=False)
+                self.assertEqual(response.status_code, 307)
+                self.assertEqual(response.headers["location"], "/inicio")
+            for route in ("/inicio", "/agenda", "/paciente/P01", "/chamada-paciente?paciente=P01"):
+                self.assertEqual(visitor.get(route).status_code, 200)
+            session = visitor.get("/api/sessao")
+            self.assertEqual(session.json(), {"autenticada": False, "publica": True, "ubs": app.state.ubs})
+            self.assertNotIn("set-cookie", session.headers)
+            self.assertEqual(visitor.get("/api/pacientes").status_code, 200)
+            self.assertEqual(len(visitor.get("/api/vagas").json()["vagas"]), 14)
+            sample = visitor.get("/api/importacoes/territorial/exemplo")
+            upload = visitor.post("/api/importacoes/territorial", content=sample.content, headers={"Content-Type": "text/csv"})
+            self.assertEqual(upload.status_code, 200)
+            self.assertEqual(len(visitor.get("/api/pacientes").json()["pacientes"]), 101)
+            with visitor.websocket_connect("/ws/demo", headers={"Origin": "https://demo.example"}):
+                pass
+            with self.assertRaises(WebSocketDisconnect), visitor.websocket_connect("/ws/demo", headers={"Origin": "https://outro.example"}):
+                pass
+
     def test_hosted_portal_loads_patients_only_from_the_uploaded_sheets(self):
         with patch.dict(os.environ, {
             "PROAPS_HOSTED": "true", "DEMO_USER": "equipe", "DEMO_PASSWORD": "1234",
