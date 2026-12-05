@@ -66,6 +66,14 @@ export type Patient = {
   stratification?: Stratification
 }
 
+export const equityFilters = [
+  { id: 'lacunas', label: 'Investigar lacunas clínicas', matches: (p: Patient) => Boolean(p.stratification?.equidade?.lacunas_clinicas?.length) },
+  { id: 'barreiras', label: 'Revisar barreiras de acesso', matches: (p: Patient) => Boolean(p.accessBarrier) },
+  { id: 'seguimento', label: 'Retomar ou reavaliar seguimento', matches: (p: Patient) => p.interrupted },
+  { id: 'capacidade', label: 'Aguardando capacidade', matches: (p: Patient) =>
+    p.status === 'ESTRATIFICADO' && p.stratification?.elegivel_semana_atual === false },
+]
+
 export type Step = 'D+2' | 'D+7' | 'D+30' | 'D-5'
 
 export const areaLabel = (area: string) => area ? 'Microárea ' + area : 'Microárea não informada'

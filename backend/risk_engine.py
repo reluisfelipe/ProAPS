@@ -111,15 +111,9 @@ def fatores_risco(paciente):
     return fatores
 
 
-def fatores_vinculo(paciente):
+def atraso_seguimento(paciente):
     clinico = paciente["clinico"]
     vinculo = paciente["vinculo"]
-    vulnerabilidade = paciente["vulnerabilidade"]
-    fatores = []
-    faltas = vinculo.get("no_shows_12m") or 0
-    if faltas:
-        fatores.append(fator(f"Faltas em 12 meses ({faltas})", 35 if faltas >= 2 else 20, "Tuan et al. 2025"))
-
     dias_sem_consulta = vinculo.get("dias_sem_consulta_aps") or 0
     acompanhamento_especifico = (
         clinico.get("comorbidades_ciap2") or clinico.get("gestante_semanas")
@@ -127,9 +121,24 @@ def fatores_vinculo(paciente):
         or paciente.get("linha_cuidado") == "Saúde mental"
     )
     if dias_sem_consulta > 180 and acompanhamento_especifico:
-        fatores.append(fator(f"{dias_sem_consulta} dias sem consulta em acompanhamento prioritário", 25, "Guia da Etapa 1"))
+        return fator(f"{dias_sem_consulta} dias sem consulta em acompanhamento prioritário", 25, "Guia da Etapa 1")
     elif dias_sem_consulta > 365:
-        fatores.append(fator(f"{dias_sem_consulta} dias sem consulta na APS", 20, "Guia da Etapa 1"))
+        return fator(f"{dias_sem_consulta} dias sem consulta na APS", 20, "Guia da Etapa 1")
+
+    return None
+
+
+def fatores_vinculo(paciente):
+    vinculo = paciente["vinculo"]
+    vulnerabilidade = paciente["vulnerabilidade"]
+    fatores = []
+    faltas = vinculo.get("no_shows_12m") or 0
+    if faltas:
+        fatores.append(fator(f"Faltas em 12 meses ({faltas})", 35 if faltas >= 2 else 20, "Tuan et al. 2025"))
+
+    interrupcao = atraso_seguimento(paciente)
+    if interrupcao:
+        fatores.append(interrupcao)
 
     espera = vinculo.get("ultimo_lead_time_dias") or 0
     if espera >= 30:

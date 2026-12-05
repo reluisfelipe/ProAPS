@@ -18,6 +18,7 @@ type ReportedPatient = {
   estratificacao?: Stratification | null
   barreira_relatada?: string
   alerta_reavaliacao?: boolean
+  atraso_seguimento?: string | null
   seguimento_sem_resposta?: boolean
   status_fluxo: FlowStatus
   prioridade_equipe: number | null
@@ -102,10 +103,9 @@ function mapPatient(source: ReportedPatient): Patient {
     clinicalReview: source.alerta_revisao_clinica,
     accessBarrier: source.barreira_relatada?.replaceAll('_', ' ') ??
       (source.vulnerabilidade.dificuldade_locomocao ? 'dificuldade de locomoção' : null),
-    interrupted: Boolean(source.seguimento_sem_resposta || source.alerta_reavaliacao ||
+    interrupted: Boolean(source.atraso_seguimento || source.seguimento_sem_resposta || source.alerta_reavaliacao ||
       source.status_fluxo === 'CONSULTA_CANCELADA' || source.status_fluxo === 'FALHA_PROCESSAMENTO' ||
       source.encaminhamento_acs?.motivo.startsWith('Sem resposta')),
-
   }
 }
 

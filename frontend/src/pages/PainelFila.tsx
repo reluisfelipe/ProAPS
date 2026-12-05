@@ -6,8 +6,7 @@ import type { LucideIcon } from 'lucide-react'
 import { Badge, Bond, Empty, FactorList, ImportedDoses, Modal, PageHeading, ReviewActions, Risk } from '../components'
 import { ActionLink, Button, SearchField } from '../controls'
 import { requestJson, useDashboard } from '../data'
-import { areaLabel, canonical, flowLabels, scoredFactors } from '../model'
-
+import { areaLabel, canonical, equityFilters, flowLabels, scoredFactors } from '../model'
 import { useWorkflowResource } from '../workflow'
 
 const careMetrics = {
@@ -43,12 +42,11 @@ export default function PainelFila() {
   const [open, setOpen] = useState('')
   const [showScenarios, setShowScenarios] = useState(false)
   const hasScore = patients.some(p => p.stratification)
+  const activeFilter = equityFilters.find(f => f.id === lens)
   const filtered = patients.filter(p =>
     (!area || p.area === area) && (!line || p.line === line) &&
     (!bond || p.bondStatus === bond) &&
-    (!lens || (lens === 'lacunas' && p.stratification?.equidade?.lacunas_clinicas?.length) ||
-      (lens === 'barreiras' && p.accessBarrier) || (lens === 'seguimento' && p.interrupted) ||
-      (lens === 'capacidade' && p.status === 'ESTRATIFICADO' && p.stratification?.elegivel_semana_atual === false)) &&
+    (!activeFilter || activeFilter.matches(p)) &&
     canonical(p.name + ' ' + p.id + ' ' + p.gap).includes(canonical(search.trim())),
   )
   const resetFilters = () => { setSearch(''); setArea(''); setLine(''); setBond(''); setLens('') }
@@ -75,9 +73,8 @@ export default function PainelFila() {
         <label>Microárea<select value={area} onChange={e => setArea(e.target.value)}><option value="">Todas</option>{areas.map(a => <option key={a} value={a}>{a}</option>)}</select></label>
         <label>Linha de cuidado<select value={line} onChange={e => setLine(e.target.value)}><option value="">Todas</option>{lines.map(option => <option key={option}>{option}</option>)}</select></label>
         <label>Lente de Equidade<select value={lens} onChange={e => setLens(e.target.value)}>
-          <option value="">Toda a fila</option><option value="lacunas">Investigar lacunas clínicas</option>
-          <option value="barreiras">Revisar barreiras de acesso</option><option value="seguimento">Retomar ou reavaliar seguimento</option>
-          <option value="capacidade">Aguardando capacidade</option>
+          <option value="">Toda a fila</option>
+          {equityFilters.map(f => <option key={f.id} value={f.id}>{f.label}</option>)}
         </select></label>
         <label>Vínculo<select value={bond} onChange={e => setBond(e.target.value)}><option value="">Todos</option>{bounds.map(option => <option key={option}>{option}</option>)}</select></label>
       </div>
@@ -106,7 +103,7 @@ export default function PainelFila() {
                     </small>
                   </td>
                   <td data-label="Linha e pendência"><strong>{p.line}</strong><small>{p.gap}</small>
-                    {lens === 'barreiras' && <small>Barreira · {p.accessBarrier}</small>}
+                    {activeFilter && p.accessBarrier && <small>Barreira · {p.accessBarrier}</small>}
                     {lens === 'lacunas' && <small>Conferir · {stratification?.equidade?.lacunas_clinicas?.join(', ')}</small>}
                     {lens === 'capacidade' && <small>Aguarda vaga na fila atual</small>}
                   </td>

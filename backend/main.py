@@ -163,6 +163,8 @@ def create_app(*, db_path=None, credentials=READ_CREDENTIALS, providers=None):
         for patient in patients:
             score = patient["estratificacao"]
             score["equidade"] = equity.lens(patient, score["prioridade_final"])
+            delay = risk_engine.atraso_seguimento(patient)
+            patient["atraso_seguimento"] = delay["fator"] if delay else None
             patient["alerta_revisao_clinica"] = risk_engine.alerta_revisao_clinica(patient)
         equity.decision_ranges(patients, slots)
         return {"ubs": app.state.ubs, "pacientes": patients}
