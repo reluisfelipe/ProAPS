@@ -28,7 +28,17 @@ LEGACY_CATALOG_FINGERPRINTS = frozenset({
 })
 
 
-URGENT_ACS_REASON = "Acompanhamento domiciliar após o alerta de urgência do mensageiro. O SAMU é a primeira orientação."
+URGENT_ACS_REASON = (
+    "Acompanhamento territorial após bloqueio da teleconsulta. O atendimento de urgência tem prioridade."
+)
+
+
+def urgent_acs_reason(destination):
+    if destination == "SAMU":
+        return "Acompanhamento domiciliar após o alerta. A primeira orientação ao paciente é ligar para o SAMU 192."
+    if destination == "UPA":
+        return "Acompanhamento territorial após o alerta. A primeira orientação ao paciente é procurar uma UPA 24h."
+    return URGENT_ACS_REASON
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS pacientes (
@@ -187,8 +197,7 @@ def list_patients(path):
         return load_patients(connection)
 
 
-ACS_REFERRAL = """(f.status_fluxo = 'ENCAMINHADO_ACS'
-                   OR (f.status_fluxo = 'URGENCIA_SAMU_UPA' AND json_extract(c.dados, '$.canal') = 'mensageiro'))"""
+ACS_REFERRAL = "f.status_fluxo IN ('ENCAMINHADO_ACS', 'URGENCIA_SAMU_UPA')"
 
 
 def load_patients(connection):
@@ -234,10 +243,15 @@ def load_patients(connection):
     ):
         if patient_id not in patients:
             continue
+        call = json.loads(summary or "{}")
+        referral = {"id": call_id or f"acs-{patient_id}"}
         if status == "URGENCIA_SAMU_UPA":
-            reason = URGENT_ACS_REASON
+            destination = call.get("destino_urgencia")
+            if destination is None and call.get("canal") == "mensageiro":
+                destination = "SAMU"
+            referral.update(prioridade="urgente", destino_urgencia=destination)
+            reason = urgent_acs_reason(destination)
         else:
-            call = json.loads(summary or "{}")
             reason = call.get("motivo_roteamento") or json.loads(review or "{}").get("justificativa")
             if not reason and call.get("canal") != "mensageiro" and "paciente_respondeu" in call:
                 if not call["paciente_respondeu"]:
@@ -249,7 +263,7 @@ def load_patients(connection):
                 else:
                     reason = "Agendamento não confirmado na ligação."
             reason = reason or "Encaminhado pela equipe."
-        patients[patient_id]["encaminhamento_acs"] = {"id": call_id or f"acs-{patient_id}", "motivo": reason}
+        patients[patient_id]["encaminhamento_acs"] = dict(referral, motivo=reason)
     for patient_id, record in connection.execute("SELECT paciente_id, dados FROM consultas"):
         consultation = json.loads(record)
         if consultation["status"] != "VALIDADO" or patient_id not in patients:
@@ -370,7 +384,7 @@ def list_acs_route(path):
             f"""SELECT e.paciente_id, e.endereco FROM enderecos_ensaio e
                WHERE EXISTS (SELECT 1 FROM visitas_acs v WHERE v.paciente_id = e.paciente_id)
                   OR EXISTS (
-                      SELECT 1 FROM fluxo_paciente f LEFT JOIN chamadas_live c ON c.id = f.chamada_id
+                      SELECT 1 FROM fluxo_paciente f
                       WHERE f.paciente_id = e.paciente_id AND {ACS_REFERRAL}
                   )"""
         )

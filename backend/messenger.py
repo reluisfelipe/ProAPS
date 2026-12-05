@@ -55,6 +55,29 @@ FEAR_CLARIFICATION = (
     "Entendo que você está com medo. Para ajudar, preciso saber se sente algum sinal forte agora, "
     "como aperto no peito ou falta de ar."
 )
+ALARM_QUESTIONS = {
+    "alarme_dor_peito": (
+        "Você relatou dor ou desconforto no peito. É forte, começou de repente ou veio com falta de ar, suor frio ou desmaio?",
+        "Preciso confirmar se há sinal de emergência junto com a dor no peito. Ela é forte, começou de repente "
+        "ou veio com falta de ar, suor frio ou desmaio?",
+    ),
+    "alarme_terceiro": (
+        "Entendi que o relato pode ser sobre outra pessoa. Você está sentindo algum sinal forte agora?",
+        "Confirme como você está neste momento. Se a outra pessoa precisa de ajuda imediata, ligue para o SAMU 192.",
+    ),
+    "alarme_hipotetico": (
+        "Entendi que pode ser uma hipótese. Você está sentindo esse sintoma agora?",
+        "Para seguir, preciso saber se você está sentindo algum sinal forte neste momento.",
+    ),
+    "alarme_passado": (
+        "Você falou de um sintoma anterior. Ele voltou ou você está sentindo algum sinal forte agora?",
+        "Como você está agora? Diga se o sintoma anterior voltou ou se há outro sinal forte.",
+    ),
+    "alarme_incerto": (
+        "Preciso entender melhor o relato. Você está sentindo esse sintoma neste momento?",
+        "Ainda preciso confirmar se o sintoma é seu e está acontecendo agora. Pode esclarecer?",
+    ),
+}
 CLARIFICATIONS = {
     CONSENT: (
         "Você pode esclarecer? Se você é a pessoa da ficha e autoriza conversar, responda «Sim». "
@@ -81,9 +104,9 @@ URGENT_NOTICE = (
     "Ligue para o SAMU 192 imediatamente. Na simulação, o ACS foi encaminhado à residência para acompanhamento. "
     "Não espere a visita para ligar. O agendamento foi bloqueado."
 )
-SAMU_REQUEST = re.compile(
-    r"^(?:eu )?(?:preciso (?:do samu|de ajuda urgente|chamar o samu)|cham(?:e|em) o samu|"
-    r"ligue (?:para )?(?:o )?(?:samu|192))\b"
+UPA_NOTICE = (
+    "Procure uma UPA 24h para avaliação presencial. O agendamento da teleconsulta foi bloqueado. "
+    "Se surgirem sinais de emergência, como dor forte no peito, falta de ar intensa ou desmaio, ligue para o SAMU 192."
 )
 NO_ALARM = re.compile(
     r"(?:nao|(?:nao[, ]+)?(?:(?:estou|to|tudo) bem|me sinto bem|estou me sentindo bem)|sem (?:sinais de alarme|sintomas)|"
@@ -141,7 +164,6 @@ AI_ACKNOWLEDGEMENTS = {
     "nenhuma": "Obrigado por esclarecer.",
     "pedir_horarios": "Vamos conferir os horários disponíveis.",
 }
-CURRENT_SELF_REPORT = re.compile(r"\b(?:estou|to|sinto|senti agora|comigo|comecou agora|perdi)\b")
 UNCERTAIN_REPORT = re.compile(r"\b(?:nao|nem|sem|nunca|se por acaso|por exemplo|hipoteticamente)\b")
 CLEAR_DENIAL = re.compile(r"\b(?:sem sintomas|sem sinal|sem sinais|nao (?:sinto|tenho|tive|estou sentindo) (?:nenhum|nenhuma|nada))\b")
 BOOKING_REQUEST = re.compile(
@@ -236,7 +258,8 @@ def conversation(connection, patient_id, call_id, status, state, initial):
         if state["motivo"] is None and status == contact.ACS:
             state["motivo"] = NO_REPLY
     address = None
-    if status == URGENT and state["opt_in"]:
+    destination = state.get("destino_urgencia", "SAMU") if status == URGENT else None
+    if destination == "SAMU" and state["opt_in"]:
         row = connection.execute("SELECT endereco FROM enderecos_ensaio WHERE paciente_id = ?", (patient_id,)).fetchone()
         address = row[0] if row else None
     messages = state["mensagens"]
@@ -246,9 +269,10 @@ def conversation(connection, patient_id, call_id, status, state, initial):
     return {
         "paciente_id": patient_id, "chamada_id": call_id, "status_fluxo": status, "versao": state["versao"],
         "etapa": state["etapa"], "mensagem_inicial": initial, "mensagens": messages,
-        "triagem_aguarda_detalhe": state["etapa"] == ALARM and await_headache_onset(state),
+        "triagem_aguarda_detalhe": state["etapa"] == ALARM and awaits_alarm_detail(state),
         "vagas": options(connection, state), "vaga_id": state["vaga_id"],
-        "motivo": URGENT_NOTICE if status == URGENT else state["motivo"],
+        "motivo": UPA_NOTICE if destination == "UPA" else URGENT_NOTICE if destination == "SAMU" else state["motivo"],
+        "destino_urgencia": destination,
         "endereco_adscrito_sintetico": address,
     }
 
@@ -277,6 +301,8 @@ def finish(connection, patient_id, call_id, state, status, reason, *, slot=None,
         "motivo_roteamento": reason, "vaga_id": None,
         "resumo_curto_equipe": reason if allowed else None,
     }
+    if status == URGENT:
+        summary["destino_urgencia"] = state["destino_urgencia"]
     if barrier:
         summary["resumo_curto_equipe"] += f' Barreira relatada: {BARRIERS[barrier]}.'
     # A chave interna contém ":" e não pode ser usada nas rotas de conversa da ElevenLabs.
@@ -312,7 +338,8 @@ def denies_alarms(text, normalized, state):
 
 
 def patient_turns_in_stage(state):
-    for message in reversed(state["mensagens"]):
+    start = state.get("inicio_triagem", 0) if state["etapa"] == ALARM else 0
+    for message in reversed(state["mensagens"][start:]):
         if message["autor"] == "ubs" and message["texto"] == PROMPTS[state["etapa"]]:
             break
         if message["autor"] == "paciente":
@@ -335,16 +362,24 @@ def await_headache_onset(state):
     return bool(report and not MILD_HEADACHE.fullmatch(report))
 
 
+def awaits_alarm_detail(state):
+    return state.get("alarme_pendente") == "alarme_dor_peito" or await_headache_onset(state)
+
+
 def clarification(state):
     stage = state["etapa"]
     previous = last_ubs_message(state)
     questions = CLARIFICATIONS[stage]
     if stage == ALARM:
         report = headache_report(state)
-        if previous in HEADACHE_OTHER_SIGNS or MILD_HEADACHE.fullmatch(report):
+        if state.get("alarme_pendente") == "alarme_dor_peito":
+            questions = ALARM_QUESTIONS["alarme_dor_peito"]
+        elif previous in HEADACHE_OTHER_SIGNS or MILD_HEADACHE.fullmatch(report):
             questions = HEADACHE_OTHER_SIGNS
         elif report:
             questions = HEADACHE_ONSET
+        elif state.get("alarme_pendente") in ALARM_QUESTIONS:
+            questions = ALARM_QUESTIONS[state["alarme_pendente"]]
         elif previous == PROMPTS[ALARM]:
             last_reply = next(patient_turns_in_stage(state), "")
             if FEAR_REPORT.fullmatch(safety_router.canonical(last_reply).strip().rstrip(".!")):
@@ -357,10 +392,15 @@ def interpret(text, state, slots=()):
     stage = state["etapa"]
     normalized = safety_router.canonical(text).strip().rstrip(".!?")
     turns = [{"role": "user", "message": text}]
-    if SAMU_REQUEST.search(normalized) or safety_router.has_alarm(turns):
-        return "sinal_alarme", None
+    alarm = safety_router.text_alarm(text)
+    if alarm == "sinal_alarme" or (alarm == "avaliacao_upa" and state["opt_in"]):
+        return alarm, None
     if safety_router.REFUSAL.search(normalized) or (stage == CONSENT and normalized in {"nao", "recuso"}):
         return "recusar", None
+    if alarm:
+        return (alarm if state["opt_in"] else "incompleta"), None
+    if stage == ALARM and state.get("alarme_pendente") == "alarme_dor_peito":
+        return safety_router.answer_chest_question(text), None
     if GREETING.fullmatch(normalized):
         return "saudacao", None
     if stage == CONSENT:
@@ -375,10 +415,14 @@ def interpret(text, state, slots=()):
             return "aceitar", None
     elif stage == ALARM:
         question = last_ubs_message(state)
-        if ("?" not in text and not UNCERTAIN_REPORT.search(normalized)
-                and (HEADACHE_REPORT.match(normalized) or question in HEADACHE_ONSET)
-                and SUDDEN_HEADACHE_ONSET.search(normalized) and STRONG_HEADACHE.search(normalized)):
-            return "sinal_alarme", None
+        if HEADACHE_REPORT.match(normalized) or question in HEADACHE_ONSET:
+            for clause in safety_router.TEXT_CLAUSES.split(safety_router.canonical(text)):
+                onset = SUDDEN_HEADACHE_ONSET.search(clause)
+                strength = STRONG_HEADACHE.search(clause)
+                if onset and strength and not UNCERTAIN_REPORT.search(clause) and safety_router.text_alarm(
+                    clause, evidence=onset[0], answering_about_own_symptom=True,
+                ) == "sinal_alarme":
+                    return "sinal_alarme", None
         if question in HEADACHE_ONSET and "?" not in text:
             if normalized == "sim":
                 return "sinal_alarme", None
@@ -426,13 +470,13 @@ def safe_ai_reply(result, stage, text, local_action, previous):
             return None
         text = previous
         normalized = safety_router.canonical(text)
-    if action == "sinal_alarme" and (
-        "?" in text or not CURRENT_SELF_REPORT.search(normalized) or UNCERTAIN_REPORT.search(normalized)
-        or any(pattern.fullmatch(normalized.strip().rstrip(".!")) for pattern in (
+    if action == "sinal_alarme":
+        if any(pattern.fullmatch(normalized.strip().rstrip(".!")) for pattern in (
             HEADACHE_REPORT, MILD_HEADACHE, FEAR_REPORT,
-        ))
-    ):
-        return None
+        )):
+            return None
+        alarm = safety_router.text_alarm(text, evidence=evidence)
+        return AIReply(alarm) if alarm else None
     if action == "sem_sinal_alarme" and local_action != action and (
         "?" in text or not CLEAR_DENIAL.search(normalized) or re.search(r"\b(?:mas|porem|contudo)\b", normalized)
     ):
@@ -454,7 +498,9 @@ async def converse(path, providers, patient_id, reply):
         if stage not in AI_ACTIONS or not state["opt_in"] or state["versao"] != reply.versao:
             return None
         local_action, _ = interpret(reply.texto, state, options(connection, state))
-        if local_action in {"sinal_alarme", "recusar", "confirmar_vaga", "nao_posso_agendar", "verificar_outros_sinais"}:
+        if local_action in ALARM_QUESTIONS or local_action in {
+            "sinal_alarme", "avaliacao_upa", "recusar", "confirmar_vaga", "nao_posso_agendar", "verificar_outros_sinais",
+        }:
             return None
         (raw,) = connection.execute("SELECT dados FROM pacientes WHERE id = ?", (patient_id,)).fetchone()
     patient = json.loads(raw)
@@ -502,10 +548,19 @@ def advance(connection, patient_id, call_id, state, action, slot_id, *, authored
             "chamada_id": call_id, "canal": "mensageiro",
         })
         return finish(connection, patient_id, call_id, state, contact.ACS, REFUSED, refused=True)
-    if action == "sinal_alarme":
+    if action in {"sinal_alarme", "avaliacao_upa"}:
         if state["opt_in"] or authored is None:
             append(state, "paciente", authored or "Preciso do SAMU.")
-        return finish(connection, patient_id, call_id, state, URGENT, URGENT_NOTICE)
+        state["destino_urgencia"] = "UPA" if action == "avaliacao_upa" else "SAMU"
+        return finish(connection, patient_id, call_id, state, URGENT,
+                      UPA_NOTICE if action == "avaliacao_upa" else URGENT_NOTICE)
+    if action in ALARM_QUESTIONS:
+        if stage != ALARM:
+            state.update(etapa=ALARM, ofertadas=[], inicio_triagem=len(state["mensagens"]))
+        state.update(alarme_pendente=action, esclarecimento=True)
+        append(state, "paciente", authored)
+        append(state, "ubs", clarification(state))
+        return contact.WHATSAPP
     if action == "pedir_horarios" and stage == BOOKING:
         append(state, "paciente", authored or "Quero ver os horários.")
         if ai_text:
@@ -539,6 +594,7 @@ def advance(connection, patient_id, call_id, state, action, slot_id, *, authored
         next_stage = ALARM
     elif stage == ALARM and action == "sem_sinal_alarme":
         append(state, "paciente", authored or "Não tenho sinais de alarme neste cenário.")
+        state.pop("alarme_pendente", None)
         next_stage = BARRIER
     elif stage == BARRIER and (action == "pedir_horarios" or action in BARRIERS):
         append(state, "paciente", authored or QUICK_BARRIER_REPLIES.get(action)
@@ -616,12 +672,14 @@ def respond(path, call_id, action, *, patient_id=None, version=None, slot_id=Non
             offered = set(state["ofertadas"])
             slots = [slot for slot in database.load_slots(connection) if slot["id"] in offered] if offered else []
             action, slot_id = interpret(text, state, slots)
-            if action == "incompleta" and ai_reply and ai_reply.action in AI_ACTIONS.get(state["etapa"], ()):
+            if action == "incompleta" and ai_reply and (
+                ai_reply.action in ALARM_QUESTIONS or ai_reply.action in AI_ACTIONS.get(state["etapa"], ())
+            ):
                 action, used_ai = ai_reply.action, True
             (raw,) = connection.execute("SELECT dados FROM pacientes WHERE id = ?", (patient_id,)).fetchone()
             patient = json.loads(raw)
             authored = sanitize(text, (patient["nome"], patient["primeiro_nome"]))
-        if state["etapa"] == ALARM and action == "sem_sinal_alarme" and await_headache_onset(state):
+        if state["etapa"] == ALARM and action == "sem_sinal_alarme" and awaits_alarm_detail(state):
             action, used_ai = "incompleta", False
         ai_text = AI_ACKNOWLEDGEMENTS.get(action) if ai_reply and ai_reply.action == action else None
         new_status = advance(connection, patient_id, call_id, state, action, slot_id, authored=authored, ai_text=ai_text)
@@ -636,7 +694,9 @@ def respond(path, call_id, action, *, patient_id=None, version=None, slot_id=Non
             contact.save_flow(connection, patient_id, new_status, call_id, priority)
         if new_status == URGENT:
             contact.record_action(connection, patient_id, "ETAPA_3", "REGRA_DETERMINISTICA", "Mensageiro demo",
-                                  "ENCAMINHAMENTO_ACS", {"chamada_id": call_id, "justificativa": database.URGENT_ACS_REASON})
+                                  "ENCAMINHAMENTO_ACS", {"chamada_id": call_id, "prioridade": "urgente",
+                                                         "destino_urgencia": state["destino_urgencia"],
+                                                         "justificativa": database.urgent_acs_reason(state["destino_urgencia"])})
         if used_ai or generated:
             contact.record_action(connection, patient_id, "ETAPA_3", "IA_ASSISTIVA", "AMD Token Lab",
                                   "MENSAGEM_CLASSIFICADA",

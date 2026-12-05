@@ -46,7 +46,7 @@ export type Patient = {
   clinicalReview?: ClinicalReview | null
   status: FlowStatus
   teamPriority: number | null
-  referral?: { id: string; motivo: string }
+  referral?: { id: string; motivo: string; prioridade?: 'urgente'; destino_urgencia?: 'SAMU' | 'UPA' | null }
   id: string
   name: string
   age: number | null

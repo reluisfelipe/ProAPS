@@ -67,6 +67,8 @@ D2_REPLIES = {
     "efeito_colateral": "Registrei o que você relatou para a equipe da UBS revisar.",
     "duvida": "Sua dúvida foi registrada para a equipe da UBS.",
     "urgencia": "Neste cenário, ligue para o SAMU 192 imediatamente. Sua mensagem ficou sinalizada para a equipe da UBS.",
+    "avaliacao_upa": "Procure uma UPA 24h para avaliação presencial. Se surgirem sinais de emergência, como dor forte "
+                     "no peito, falta de ar intensa ou desmaio, ligue para o SAMU 192. A equipe da UBS recebeu o alerta.",
     "recusa": "Sua preferência foi registrada. Encerramos este lembrete.",
 }
 D2_CLARIFY = (
@@ -474,6 +476,8 @@ def reply(path, patient_id, response):
     with database.connect(path) as connection:
         connection.execute("BEGIN IMMEDIATE")
         data, item = marker_data(connection, patient_id, response.marco)
+        if item.get("alarme_dor_peito_pendente"):
+            raise HTTPException(409, "Responda à pergunta sobre a dor no peito antes de concluir o lembrete.")
         if item["status"] == "AGENDADO" or (item["resposta"] and item["resposta"] != response.resposta):
             raise HTTPException(409, "O lembrete precisa estar enviado e sem resposta.")
         changed = item["resposta"] is None
@@ -484,7 +488,8 @@ def reply(path, patient_id, response):
 
 
 def record_reply(connection, data, item, patient_id, answer):
-    item.update(status="RESPONDIDO", resposta=answer, requer_revisao=answer in ALERTS or answer == "urgencia")
+    item.update(status="RESPONDIDO", resposta=answer,
+                requer_revisao=answer in ALERTS or answer in {"urgencia", "avaliacao_upa"})
     if answer == "quero_renovar":
         item["vaga_id"] = book_renewal(connection, data)
         item["requer_revisao"] = item["vaga_id"] is None
@@ -516,11 +521,16 @@ async def followup_message(path, providers, patient_id, message):
     used_ai = False
     failure = None
     history = item.get("mensagens", [])
-    if messenger.SAMU_REQUEST.search(normalized) or safety_router.has_alarm([{"role": "user", "message": message.texto}]):
+    alarm = safety_router.text_alarm(message.texto)
+    if not alarm and item.get("alarme_dor_peito_pendente"):
+        alarm = safety_router.answer_chest_question(message.texto)
+    if alarm == "sinal_alarme":
         action = "urgencia"
+    elif alarm == "avaliacao_upa":
+        action = "avaliacao_upa"
     elif safety_router.REFUSAL.search(normalized):
         action = "recusa"
-    elif not private:
+    elif not private and not alarm:
         actions = ANSWERS[D2] - {"sem_resposta"}
         classified, failure = await messenger.classify_message(providers, D2_PROMPT, {
             "mensagem": text, "historico": history[-6:], "pergunta_ubs": MESSAGES[D2],
@@ -534,6 +544,8 @@ async def followup_message(path, providers, patient_id, message):
                 action, used_ai = candidate, True
     if action:
         response = D2_REPLIES[action]
+    elif alarm:
+        response = messenger.ALARM_QUESTIONS[alarm][0]
     elif private:
         response = "Envie a resposta sem informar endereço ou CEP. " + D2_CLARIFY[0]
     elif failure:
@@ -552,8 +564,11 @@ async def followup_message(path, providers, patient_id, message):
             *history[-22:], {"autor": "paciente", "texto": text}, answer,
         ])
         if action:
+            item.pop("alarme_dor_peito_pendente", None)
             item["resposta_digitada"] = True
             record_reply(connection, data, item, patient_id, action)
+        elif alarm == "alarme_dor_peito":
+            item["alarme_dor_peito_pendente"] = True
         if used_ai:
             contact.record_action(connection, patient_id, "ETAPA_6", "IA_ASSISTIVA", "AMD Token Lab",
                                   "MENSAGEM_LONGITUDINAL_CLASSIFICADA", {"marco": D2, "acao": action}, sanitized=True)

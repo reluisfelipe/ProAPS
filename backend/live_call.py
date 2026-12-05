@@ -218,6 +218,12 @@ def finish_processing(path, patient_id, call_id, status, summary=None, requested
                     "RESUMO_GERADO", {"chamada_id": call_id}, sanitized=True,
                 )
         contact.save_flow(connection, patient_id, status, call_id, priority)
+        if status == "URGENCIA_SAMU_UPA":
+            contact.record_action(
+                connection, patient_id, "ETAPA_4", "REGRA_DETERMINISTICA", "ProAPS",
+                "ENCAMINHAMENTO_ACS", {"chamada_id": call_id, "prioridade": "urgente",
+                                      "justificativa": database.URGENT_ACS_REASON},
+            )
         contact.record_action(
             connection, patient_id, "ETAPA_4", "REGRA_DETERMINISTICA", "ProAPS",
             status, {"chamada_id": call_id},

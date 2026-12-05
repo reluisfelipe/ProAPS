@@ -129,7 +129,7 @@ export default function WhatsAppMobile() {
             {conversation.motivo && <Notice tone={conversation.status_fluxo === 'URGENCIA_SAMU_UPA' ? 'red' : booking ? 'green' : undefined}>
               <div role={conversation.status_fluxo === 'URGENCIA_SAMU_UPA' ? 'alert' : undefined}>
                 <p>{conversation.motivo}</p>
-                {conversation.status_fluxo === 'URGENCIA_SAMU_UPA' && <div className="chat-location">
+                {conversation.status_fluxo === 'URGENCIA_SAMU_UPA' && conversation.destino_urgencia !== 'UPA' && <div className="chat-location">
                   {conversation.endereco_adscrito_sintetico && <p><strong>Endereço cadastrado na UBS (sintético)</strong>
                     <br />{conversation.endereco_adscrito_sintetico}</p>}
                   <p>{conversation.endereco_adscrito_sintetico ? 'Confirme se está nesse endereço. Se estiver em outro local, informe ao SAMU onde está agora e um ponto de referência.' :
@@ -146,7 +146,8 @@ export default function WhatsAppMobile() {
               <RecordedAudio src={marker.audio_url} label="Lembrete em áudio" />
               {marker.resposta === 'sem_resposta' && <small>Sem resposta</small>}
             </div>
-            {marker.mensagens?.map((message, index) => message.autor === 'ubs' && marker.resposta === 'urgencia' &&
+            {marker.mensagens?.map((message, index) => message.autor === 'ubs' &&
+              (marker.resposta === 'urgencia' || marker.resposta === 'avaliacao_upa') &&
               index === (marker.mensagens?.length ?? 0) - 1 ?
               <Notice key={index} tone="red"><p role="alert">{message.texto}</p></Notice> :
               <div className={'bubble ' + (message.autor === 'paciente' ? 'out' : 'in')} key={index}>
