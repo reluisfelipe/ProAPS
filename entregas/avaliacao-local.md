@@ -1,5 +1,7 @@
 # Avaliação local do ProAPS
 
+Esta página preserva o ensaio histórico. A [auditoria da versão para a banca](auditoria-competicao.md) contém as medidas posteriores.
+
 O ensaio usa a implementação integrada de base `9ccccc6` e bancos SQLite temporários. Os 101 registros do CSV de demonstração são sintéticos.
 
 ## Abrir a demonstração
