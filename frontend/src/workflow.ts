@@ -19,6 +19,7 @@ export type Call = {
   vaga_id: string | null
   jitsi_room?: string | null
   teleconsulta_bloqueada: boolean
+  destino_urgencia?: 'SAMU' | 'UPA' | null
   trechos_destacados: { citacao_literal: string; categoria: string }[]
   aviso_ligacao?: { titulo: string; relato: string | null; sugestao_apoio: string } | null
   mensagem_whatsapp?: AudioMessage | null
@@ -32,6 +33,7 @@ export type MessengerConversation = {
   versao: number
   etapa: 'consentimento' | 'sinais' | 'barreira' | 'agendamento' | 'encerrado'
   triagem_aguarda_detalhe?: boolean
+  destino_urgencia?: 'SAMU' | 'UPA' | null
   mensagem_inicial: AudioMessage
   mensagens: { autor: 'ubs' | 'paciente'; texto: string; origem?: 'ia' }[]
   vagas: Slot[]

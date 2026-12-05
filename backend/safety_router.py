@@ -10,6 +10,68 @@ ALARM = re.compile(
     r"pe com pus|sangramento (?:forte|intenso)|piora subita|tontura forte|ferida infeccionada)\b"
 )
 NEGATION = re.compile(r"\b(nao (?:estou|sinto|tenho|tive|ha|to|estava|sentindo|com)(?:\s+\w+){0,3}|sem|nem)\s*$")
+LOW_INTENSITY = r"(?:leve|levinha|frac[ao]|fraquinh[ao])"
+CHEST_INTENSITY = rf"(?:(?:bem |muito )?{LOW_INTENSITY}|forte|intensa|moderada)"
+CHEST_QUESTIONS = {"alarme_dor_peito", "alarme_peito_leve"}
+TEXT_ALARM = re.compile(
+    r"(?P<chest>\b(?:dor toracica|peito (?:tambem )?(?:esta |ta |ficou )?(?:doendo|doi|apertando)|"
+    r"(?:peso|aperto|pressao|opressao) (?:forte )?(?:esmagando|apertando|sobre|no|em) "
+    rf"(?:(?:o |meu |meu proprio )+)?peito|dor (?:{CHEST_INTENSITY} )?(?:no|em meu) peito)\b)|"
+    r"(?P<in_person>\b(?:pe com pus|ferida infeccionada)\b)|"
+    + ALARM.pattern
+    + r"|\b(?:(?:ficando|estou|to|fiquei) sem ar|nao (?:estou|to) conseguindo respirar)\b|"
+    r"^\s*(?:eu )?(?:preciso (?:do samu|de ajuda urgente|chamar o samu)|cham(?:e|em) o samu|"
+    r"ligue (?:para )?(?:o )?(?:samu|192))\b|"
+    r"(?P<vague>\b(?:peito (?:esta |ta )?estranho|(?:algo|uma coisa|um incomodo) (?:estranho )?no peito)\b)"
+)
+LOW_CHEST_REPORT = re.compile(
+    rf"\b(?:dor (?:bem |muito )?{LOW_INTENSITY} (?:no|em meu) peito|"
+    rf"peito (?:e |esta )?(?:bem )?{LOW_INTENSITY}|"
+    r"peito (?:esta |ta )?(?:doendo|doi) (?:so )?um pouco)\b"
+)
+CHEST_SEVERITY = re.compile(
+    r"\b(?:esmagando|de repente|subit[ao](?:mente)?|do nada|"
+    r"(?:dor|pressao|peso|aperto) (?:muito )?(?:forte|intens[ao])|"
+    r"(?:forte|intens[ao]) (?:dor|pressao|peso|aperto)|"
+    r"(?:doendo|doi|apertando) (?:muito|demais)|(?:esta|e) muito forte)\b"
+)
+CHEST_LOCATION = re.compile(r"\b(?:peito|torax|toracic[ao])\b")
+THIRD_PERSON = re.compile(
+    r"\b(?:el[ae]s?|outra pessoa|(?:o meu|a minha|meu|minha|o|a) (?:mae|pai|ir[mn][a-z]+|filh[oa]|av[oa]|"
+    r"marido|esposa|companheir[oa]|amig[oa]|vizinh[oa]|colega|paciente))\b"
+)
+THIRD_PERSON_AFTER_SIGN = re.compile(r"^\s*(?:(?:para|d[oa])\s+|p/\s*)")
+THIRD_PERSON_VERB = re.compile(r"\b(?:esta|ta|sente|tem|teve)\s+(?:com\s+)?$")
+HYPOTHETICAL = re.compile(
+    r"\b(?:se (?:eu |ele |ela )?(?:tiver|tivesse|sentir|sentisse|estiver|estivesse|for|acontecer)|"
+    r"e se|caso (?:eu |ele |ela )?(?:sinta|tenha|esteja|aconteca)|por exemplo|hipoteticamente|"
+    r"o que (?:e|significa)|como (?:sei|saber|reconheco))\b"
+)
+PAST_TIME = re.compile(
+    r"\b(?:ontem|anteontem|no passado|na (?:ultima|outra) (?:semana|segunda|terca|quarta|quinta|sexta)|"
+    r"(?:semana|mes|ano) passad[oa]|ha (?:\d+|um|uma|dois|duas|tres|alguns|algumas) "
+    r"(?:dia|semana|mes|mese|ano)s?|(?:dias|semanas|meses|anos) atras)\b"
+)
+RECENT = re.compile(r"\b(?:agora|neste momento|ha pouco|agorinha|continua|voltou|ainda (?:sinto|estou|tenho))\b")
+CONTINUED = re.compile(r"\b(?:ainda (?:sinto|estou com|tenho)|continua (?:forte|agora)|voltou (?:agora|ha pouco))\b")
+PRESENT_DURATION = re.compile(r"\b(?:estou|to|sinto|tenho|esta doendo)\b.*\b(?:desde|ha)\b|"
+                              r"\b(?:desde|ha)\b.*\b(?:estou|to|sinto|tenho|esta doendo)\b")
+RETURNED = re.compile(r"(?:agora |hoje )?(?:a dor |o sintoma )?voltou(?: agora| hoje| ha pouco)?[.!]?")
+RESOLVED = re.compile(r"\b(?:passou|cessou|sumiu|parou de doer|ja estou bem)\b")
+PAST_VERB = re.compile(r"\b(?:tive|sentia|estava|teve|estava sentindo)\b")
+UNCERTAIN_REPORT = re.compile(r"\b(?:nao sei se|nao sei dizer se|nao tenho certeza se|sera que)\b")
+SELF_REPORT = re.compile(
+    r"\b(?:eu|comigo|estou|to|sinto|senti|tenho|perdi|desmaiei|nao consigo|"
+    r"meu (?:peito|corpo|braco|rosto)|minha (?:respiracao|perna|cabeca))\b"
+)
+TEXT_CLAUSES = re.compile(
+    r"(?<=[.!?;\n])|\b(?:mas|porem|contudo|so que)\b|"
+    r"[, ]+e\s+(?=(?:eu|agora|hoje|sinto|tenho|estou|meu|minha|ele|ela|comecou|veio|voltou)\b)|"
+    r",\s*(?=(?:agora|hoje|eu|meu|minha|ele|ela|estou|to|sinto|tenho|passei|isso|"
+    r"o que (?:eu )?(?:faco|devo|posso)|devo|preciso (?:chamar|ligar)|posso (?:ligar|chamar))\b)"
+)
+NEGATED_COORDINATION = re.compile(r"^\s*(?:,\s*)?(?:nem|e|ou)\s*$|^\s*,\s*$")
+NEGATED_EVIDENCE = re.compile(r"^(?:eu )?nao (?!consigo respirar)")
 REFUSAL = re.compile(
     r"\b(nao autorizo|nao quero (?:falar|conversar|receber|continuar)|nao pode (?:falar|conversar)|"
     r"retiro (?:meu )?consentimento|revogo (?:meu )?consentimento|pare de ligar)\b|"
@@ -88,6 +150,83 @@ def has_alarm(turns):
                 if not NEGATION.search(clause[:match.start()]):
                     return True
     return False
+
+
+def text_alarm(text, *, evidence=None, answering_about_own_symptom=False):
+    """Evaluate the context of each mentioned sign in a synthetic chat."""
+    pattern = TEXT_ALARM if evidence is None else re.compile(re.escape(canonical(evidence)))
+    pending = None
+    for clause in TEXT_CLAUSES.split(canonical(text)):
+        if evidence is None and RETURNED.fullmatch(clause.strip()) and pending == "alarme_passado":
+            pending = "alarme_incerto"
+        last_negated_end = None
+        for match in pattern.finditer(clause):
+            prefix = clause[:match.start()]
+            if UNCERTAIN_REPORT.search(prefix):
+                pending = "alarme_incerto"
+                continue
+            if (NEGATION.search(prefix) or (evidence is not None and (
+                    re.search(r"\bnao\s*$", prefix) or NEGATED_EVIDENCE.match(match[0])))
+                    or (last_negated_end is not None and NEGATED_COORDINATION.fullmatch(
+                        clause[last_negated_end:match.start()]))):
+                last_negated_end = match.end()
+                continue
+            last_negated_end = None
+            suffix = clause[match.end():]
+            recipient = THIRD_PERSON_AFTER_SIGN.match(suffix)
+            if (THIRD_PERSON.search(prefix) or THIRD_PERSON.search(match[0])
+                    or (recipient and THIRD_PERSON.match(suffix, recipient.end()))):
+                pending = "alarme_terceiro"
+            elif HYPOTHETICAL.search(clause) or clause.rstrip().endswith("?"):
+                pending = "alarme_hipotetico"
+            elif (PAST_TIME.search(clause) and not CONTINUED.search(clause)
+                  and not PRESENT_DURATION.search(clause)):
+                pending = "alarme_passado"
+            elif (relief := RESOLVED.search(clause, match.end())) and not (
+                re.search(r"\b(?:nao|nunca)\s+(?:ja\s+)?$", clause[match.end():relief.start()])
+                or CONTINUED.search(clause)
+            ):
+                pending = "alarme_passado"
+            elif PAST_VERB.search(prefix) and not RECENT.search(clause):
+                pending = "alarme_incerto"
+            elif THIRD_PERSON_VERB.search(prefix) and not SELF_REPORT.search(clause):
+                pending = "alarme_incerto"
+            elif evidence is not None and not (answering_about_own_symptom or SELF_REPORT.search(clause)):
+                pending = "alarme_incerto"
+            elif match.lastgroup == "vague":
+                pending = "alarme_incerto"
+            elif match.lastgroup == "in_person":
+                pending = "avaliacao_upa"
+            elif (match.lastgroup == "chest" or (evidence is not None and CHEST_LOCATION.search(match[0]))) \
+                    and not CHEST_SEVERITY.search(clause):
+                pending = "alarme_peito_leve" if LOW_CHEST_REPORT.search(clause) else "alarme_dor_peito"
+            else:
+                return "sinal_alarme"
+    return pending
+
+
+def answer_chest_question(text, *, question="alarme_dor_peito"):
+    answer = canonical(text).strip().rstrip(".!")
+    if "?" in answer:
+        return question
+    if re.fullmatch(r"sim|(?:e|esta) (?:muito )?(?:forte|intensa)|comecou de repente", answer):
+        return "sinal_alarme"
+    for clause in TEXT_CLAUSES.split(answer):
+        severity = CHEST_SEVERITY.search(clause)
+        if severity and not re.search(r"\bnao\b", clause) and text_alarm(
+            clause, evidence=severity[0], answering_about_own_symptom=True,
+        ) == "sinal_alarme":
+            return "sinal_alarme"
+    if re.fullmatch(r"nao|nao[, ]+(?:nenhum desses sinais|nao tenho nenhum desses sinais)", answer):
+        return "avaliacao_upa"
+    if re.match(rf"nao (?:e|esta|ta) (?:bem |muito )?{LOW_INTENSITY}\b", answer):
+        return "alarme_dor_peito"
+    mild = re.match(rf"(?P<negative>nao\s*[,;]\s*)?(?:e|esta|ta) (?:bem |muito )?{LOW_INTENSITY}\b", answer)
+    if mild:
+        if question == "alarme_peito_leve" and mild["negative"] and mild.end() == len(answer):
+            return "avaliacao_upa"
+        return "alarme_peito_leve"
+    return question
 
 
 def booking_confirmed(turns, slot, offered):

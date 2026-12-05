@@ -198,11 +198,27 @@ class LiveFlowTests(unittest.TestCase):
         self.assertEqual(quick.status_code, 200, quick.text)
         self.assertTrue(quick.json()["marco"]["requer_revisao"])
 
+    def test_d2_clarifies_third_person_before_flagging_the_patient(self):
+        message = self.dispatch_d2()
+        path = "/api/longitudinal/P01/mensagem"
+        with patch.object(self.providers, "complete", new=AsyncMock()) as model:
+            third_person = self.client.post(path, json={
+                **message, "texto": "Minha mãe teve dor no peito ontem.",
+            }).raise_for_status().json()["marco"]
+            self.assertEqual(third_person["status"], "ENVIADO")
+            self.assertIn("outra pessoa", third_person["mensagens"][-1]["texto"])
+            current_alarm = self.client.post(path, json={
+                **message, "versao": 1, "texto": "Agora meu peito está doendo muito.",
+            }).raise_for_status().json()["marco"]
+            model.assert_not_awaited()
+        self.assertEqual(current_alarm["resposta"], "urgencia")
+        self.assertTrue(current_alarm["requer_revisao"])
+
     def test_d2_alarm_is_prioritized_without_sending_it_to_the_model(self):
         message = self.dispatch_d2()
         with patch.object(self.providers, "complete", new=AsyncMock()) as model:
             result = self.client.post("/api/longitudinal/P01/mensagem", json={
-                **message, "texto": "Peguei ontem, mas estou com aperto no peito agora.",
+                **message, "texto": "Peguei ontem, mas estou com aperto forte no peito agora.",
             })
             model.assert_not_awaited()
         self.assertEqual(result.status_code, 200, result.text)
@@ -301,6 +317,10 @@ class LiveFlowTests(unittest.TestCase):
         call = self.call("P02")
         self.assertTrue(call["teleconsulta_bloqueada"])
         self.assertIsNone(call["vaga_id"])
+        patients = self.client.get("/api/pacientes").json()["pacientes"]
+        referral = next(patient["encaminhamento_acs"] for patient in patients if patient["id"] == "P02")
+        self.assertEqual(referral["prioridade"], "urgente")
+        self.assertEqual(referral["id"], call["id"])
 
     def test_without_explicit_consent_does_not_publish_the_dialogue(self):
         self.providers.conversation_authorized = AsyncMock(return_value=False)

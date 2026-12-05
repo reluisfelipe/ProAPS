@@ -12,6 +12,22 @@ from backend.providers import AMD_URL, ProviderError, Providers
 from test_live_flow import FakeProviders
 
 
+ALARM_REGRESSION_CASES = (
+    ("Estou com aperto no peito agora.", "sinais", "FALLBACK_WHATSAPP"),
+    ("Não consigo respirar agora.", "encerrado", "URGENCIA_SAMU_UPA"),
+    ("Desmaiei há pouco.", "encerrado", "URGENCIA_SAMU_UPA"),
+    ("Estou com fraqueza de um lado do corpo.", "encerrado", "URGENCIA_SAMU_UPA"),
+    ("Meu peito está doendo muito agora.", "encerrado", "URGENCIA_SAMU_UPA"),
+    ("Parece que tem um peso esmagando o meu peito agora.", "encerrado", "URGENCIA_SAMU_UPA"),
+    ("Minha mãe está com dor no peito, vim perguntar por ela.", "sinais", "FALLBACK_WHATSAPP"),
+    ("Se eu tiver dor no peito, ligo para alguém?", "sinais", "FALLBACK_WHATSAPP"),
+    ("Tive aperto no peito na semana passada; hoje estou bem.", "sinais", "FALLBACK_WHATSAPP"),
+    ("Estou com dor de cabeça e não sei explicar quando começou.", "sinais", "FALLBACK_WHATSAPP"),
+    ("Não, estou tranquilo.", "barreira", "FALLBACK_WHATSAPP"),
+    ("Sem sinais de alarme.", "barreira", "FALLBACK_WHATSAPP"),
+)
+
+
 class MessengerTests(unittest.TestCase):
     def setUp(self):
         folder = self.enterContext(TemporaryDirectory())
@@ -312,6 +328,176 @@ class MessengerTests(unittest.TestCase):
         self.assertNotEqual(still_clarifying["mensagens"][-1]["texto"], clarified["mensagens"][-1]["texto"])
         self.assertEqual(self.answer(patient, still_clarifying, "mensagem", text="Sem sinais de alarme.")["etapa"], "barreira")
 
+    def test_triage_matches_the_review_cases_without_external_service(self):
+        async def unavailable(*args):
+            raise TimeoutError
+
+        self.providers.complete = unavailable
+        sample = self.client.get("/api/importacoes/territorial/exemplo").raise_for_status().content
+        for text, stage, status in ALARM_REGRESSION_CASES:
+            with self.subTest(text=text):
+                self.client.post("/api/demo/reset", json={"confirmar": True}).raise_for_status()
+                self.client.post("/api/importacoes/territorial", content=sample,
+                                 headers={"Content-Type": "text/csv"}).raise_for_status()
+                patient = "P01"
+                consent = self.answer(patient, self.start(patient), "aceitar")
+                result = self.answer(patient, consent, "mensagem", text=text)
+                self.assertEqual((result["etapa"], result["status_fluxo"]), (stage, status))
+                self.assertEqual(result["vagas"], [])
+                self.assertIsNone(result["vaga_id"])
+
+    def test_unclear_alarm_revokes_previous_slot_offer_until_reviewed(self):
+        patient = "P01"
+        offered = self.reach_booking(patient, self.start(patient))
+        slot = offered["vagas"][0]["id"]
+        report = f"Confirmo {slot}, mas tive dor no peito ontem e ainda não sei explicar."
+        triage = self.answer(patient, offered, "mensagem", text=report)
+        self.assertEqual(triage["etapa"], "sinais")
+        self.assertIn("sintoma anterior", triage["mensagens"][-1]["texto"])
+        self.assertEqual(triage["vagas"], [])
+        self.assertEqual(self.get(patient), triage)
+        self.assertEqual(self.submit(patient, offered, "confirmar_vaga", slot).status_code, 409)
+        self.assertEqual(self.submit(patient, triage, "confirmar_vaga", slot).status_code, 409)
+        still_unclear = self.answer(patient, triage, "mensagem", text="Não sei dizer.")
+        self.assertEqual(still_unclear["vagas"], [])
+        self.assertEqual(still_unclear["etapa"], "sinais")
+        urgent = self.answer(patient, still_unclear, "mensagem", text="Agora meu peito está doendo muito de novo.")
+        self.assertEqual(urgent["status_fluxo"], "URGENCIA_SAMU_UPA")
+        self.assertIsNone(urgent["vaga_id"])
+        self.assertFalse(any(item["ocupada"] for item in self.client.get("/api/vagas").json()["vagas"]))
+
+    def test_alarm_about_patient_takes_priority_over_other_context(self):
+        patient = "P02"
+        consent = self.answer(patient, self.start(patient), "aceitar")
+        result = self.answer(patient, consent, "mensagem", text=(
+            "Minha mãe teve dor no peito ontem e meu peito também está doendo muito agora, o que faço?"
+        ))
+        self.assertEqual(result["status_fluxo"], "URGENCIA_SAMU_UPA")
+        self.assertIsNone(result["vaga_id"])
+
+    def test_ai_flag_without_a_clear_subject_reopens_triage_without_escalating(self):
+        patient = "P01"
+        offered = self.reach_booking(patient, self.start(patient))
+
+        async def classify(*args):
+            return {"acao": "sinal_alarme", "trecho": "braço ficou amortecido"}
+
+        self.providers.complete = classify
+        result = self.answer(patient, offered, "mensagem", text="Um braço ficou amortecido, não sei desde quando.")
+        self.assertEqual(result["status_fluxo"], "FALLBACK_WHATSAPP")
+        self.assertEqual(result["etapa"], "sinais")
+        self.assertIn("neste momento", result["mensagens"][-1]["texto"])
+        self.assertEqual(result["vagas"], [])
+
+    def test_samu_request_for_another_person_does_not_route_the_patient(self):
+        patient = "P01"
+        consent = self.answer(patient, self.start(patient), "aceitar")
+        result = self.answer(patient, consent, "mensagem", text="Preciso do SAMU para a minha mãe.")
+        self.assertEqual(result["etapa"], "sinais")
+        self.assertIn("outra pessoa", result["mensagens"][-1]["texto"])
+        self.assertIsNone(result["endereco_adscrito_sintetico"])
+        self.assertIsNone(result["vaga_id"])
+        urgent = self.answer(patient, result, "mensagem", text="Agora não tô conseguindo respirar.")
+        self.assertEqual(urgent["status_fluxo"], "URGENCIA_SAMU_UPA")
+
+    def test_chest_discomfort_without_emergency_still_goes_to_upa_and_alerts_acs(self):
+        patient = "P01"
+        offered = self.reach_booking(patient, self.start(patient))
+        slot = offered["vagas"][0]["id"]
+        pending = self.answer(patient, offered, "mensagem", text="Meu peito está doendo um pouco.")
+        self.assertTrue(pending["triagem_aguarda_detalhe"])
+        self.assertIn("começou de repente", pending["mensagens"][-1]["texto"])
+        self.assertEqual(pending["vagas"], [])
+        self.assertEqual(self.submit(patient, pending, "confirmar_vaga", slot).status_code, 409)
+        pending = self.answer(patient, self.get(patient), "sem_sinal_alarme")
+        self.assertEqual(pending["etapa"], "sinais")
+        result = self.answer(patient, pending, "mensagem", text="Não, é leve.")
+        self.assertEqual(result["destino_urgencia"], "UPA")
+        self.assertEqual(result["status_fluxo"], "URGENCIA_SAMU_UPA")
+        self.assertTrue(result["motivo"].startswith("Procure uma UPA 24h"))
+        self.assertIsNone(result["endereco_adscrito_sintetico"])
+        self.assertEqual(self.get(patient), result)
+        call = self.client.get(f"/api/pacientes/{patient}/chamada").json()["chamada"]
+        self.assertTrue(call["teleconsulta_bloqueada"])
+        self.assertEqual(call["destino_urgencia"], "UPA")
+        self.assertIsNone(call["vaga_id"])
+        patients = self.client.get("/api/pacientes").json()["pacientes"]
+        referral = next(entry["encaminhamento_acs"] for entry in patients if entry["id"] == patient)
+        self.assertEqual((referral["prioridade"], referral["destino_urgencia"]), ("urgente", "UPA"))
+        self.assertEqual(referral["id"], call["id"])
+
+    def test_positive_answer_to_the_specific_chest_question_sends_to_samu(self):
+        patient = "P02"
+        consent = self.answer(patient, self.start(patient), "aceitar")
+        pending = self.answer(patient, consent, "mensagem", text="Aperto no peito agora.")
+        self.assertEqual(pending["etapa"], "sinais")
+        result = self.answer(patient, pending, "mensagem", text="Sim.")
+        self.assertEqual(result["destino_urgencia"], "SAMU")
+        self.assertTrue(result["motivo"].startswith("Ligue para o SAMU 192 imediatamente"))
+        patients = self.client.get("/api/pacientes").json()["pacientes"]
+        referral = next(entry["encaminhamento_acs"] for entry in patients if entry["id"] == patient)
+        self.assertEqual((referral["prioridade"], referral["destino_urgencia"]), ("urgente", "SAMU"))
+
+    def test_weak_chest_pain_in_first_answer_only_asks_about_missing_signs(self):
+        patient = "P01"
+        consent = self.answer(patient, self.start(patient), "aceitar")
+        pending = self.answer(patient, consent, "mensagem", text="forte não, só uma dor fraca no peito")
+        self.assertTrue(pending["triagem_aguarda_detalhe"])
+        self.assertIn("a dor no peito é fraca", pending["mensagens"][-1]["texto"])
+        self.assertNotIn("É forte?", pending["mensagens"][-1]["texto"])
+        self.assertEqual(pending["vagas"], [])
+        upa = self.answer(patient, self.get(patient), "mensagem", text="não")
+        self.assertEqual(upa["destino_urgencia"], "UPA")
+        self.assertIsNone(upa["vaga_id"])
+
+    def test_weak_chest_pain_answer_skips_repeating_the_intensity_question(self):
+        patient = "P03"
+        consent = self.answer(patient, self.start(patient), "aceitar")
+        pending = self.answer(patient, consent, "mensagem", text="Sim, estou com dor no peito")
+        self.assertEqual(pending["etapa"], "sinais")
+        clarified = self.answer(patient, pending, "mensagem", text="Não, é fraca")
+        self.assertEqual(clarified["etapa"], "sinais")
+        self.assertIn("a dor no peito é fraca", clarified["mensagens"][-1]["texto"])
+        self.assertEqual(clarified["vagas"], [])
+        upa = self.answer(patient, clarified, "mensagem", text="Não")
+        self.assertEqual(upa["destino_urgencia"], "UPA")
+        self.assertIsNone(upa["vaga_id"])
+
+    def test_weak_chest_pain_without_a_negative_leaves_onset_and_other_signs_open(self):
+        patient = "P03"
+        consent = self.answer(patient, self.start(patient), "aceitar")
+        pending = self.answer(patient, consent, "mensagem", text="Estou com dor no peito.")
+        details = self.answer(patient, pending, "mensagem", text="É fraquinha.")
+        self.assertTrue(details["triagem_aguarda_detalhe"])
+        self.assertIn("a dor no peito é fraca", details["mensagens"][-1]["texto"])
+        uncertain = self.answer(patient, details, "mensagem", text="Não sei se começou de repente.")
+        self.assertEqual(uncertain["etapa"], "sinais")
+        urgent = self.answer(patient, uncertain, "mensagem", text="Não, é fraca, mas veio com falta de ar.")
+        self.assertEqual(urgent["destino_urgencia"], "SAMU")
+
+    def test_legacy_chat_with_missed_chest_pain_cannot_confirm_an_old_offer(self):
+        patient = "P01"
+        offered = self.reach_booking(patient, self.start(patient))
+        with database.connect(self.path) as connection:
+            (raw,) = connection.execute("SELECT dados FROM conversas_mensageiro WHERE chamada_id = ?",
+                                        (offered["chamada_id"],)).fetchone()
+            state = json.loads(raw)
+            state["mensagens"].insert(2, {"autor": "paciente", "texto": "forte não, só uma dor fraca no peito"})
+            connection.execute("UPDATE conversas_mensageiro SET dados = ? WHERE chamada_id = ?",
+                               (json.dumps(state), offered["chamada_id"]))
+        recovered = self.get(patient)
+        self.assertEqual(recovered["etapa"], "sinais")
+        self.assertEqual(recovered["vagas"], [])
+        self.assertEqual(self.submit(patient, recovered, "confirmar_vaga", offered["vagas"][0]["id"]).status_code, 409)
+        self.assertEqual(self.answer(patient, recovered, "mensagem", text="não")["destino_urgencia"], "UPA")
+
+    def test_coordinated_denial_does_not_flag_a_second_symptom(self):
+        patient = "P03"
+        consent = self.answer(patient, self.start(patient), "aceitar")
+        result = self.answer(patient, consent, "mensagem", text="Não tenho dor no peito e falta de ar.")
+        self.assertEqual(result["etapa"], "sinais")
+        self.assertIsNone(result["vaga_id"])
+
     def test_mild_headache_clarification_continues_with_no_model_configured(self):
         async def complete(prompt, payload):
             provider = Providers(None)
@@ -581,7 +767,7 @@ class MessengerTests(unittest.TestCase):
     def test_calm_response_with_explicit_alarm_still_blocks_booking(self):
         patient = "P02"
         consent = self.answer(patient, self.start(patient), "aceitar")
-        urgent = self.answer(patient, consent, "mensagem", text="Não, estou tranquila, mas sinto aperto no peito agora.")
+        urgent = self.answer(patient, consent, "mensagem", text="Não, estou tranquila, mas sinto aperto forte no peito agora.")
         self.assertEqual(urgent["status_fluxo"], "URGENCIA_SAMU_UPA")
         self.assertIsNone(urgent["vaga_id"])
 

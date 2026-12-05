@@ -10,6 +10,11 @@ import type { Patient } from '../model'
 type Entry = { id: string; patient: Patient; reason: string; visit?: AcsVisit }
 type StreetGroup = { label?: string; entries: Entry[] }
 
+function urgentEntry(entry: Entry) {
+  const referral = entry.patient.referral
+  return referral?.id === entry.id && referral.prioridade === 'urgente' && !entry.visit?.realizada_em
+}
+
 function groupByStreet(entries: Entry[], streets: AcsRoute['logradouros']) {
   const groups = new Map<string, StreetGroup>()
   for (const entry of entries) {
@@ -19,7 +24,9 @@ function groupByStreet(entries: Entry[], streets: AcsRoute['logradouros']) {
     group.entries.push(entry)
     groups.set(key, group)
   }
-  return [...groups].sort(([first], [second]) => {
+  return [...groups].sort(([first, firstGroup], [second, secondGroup]) => {
+    const priority = Number(secondGroup.entries.some(urgentEntry)) - Number(firstGroup.entries.some(urgentEntry))
+    if (priority) return priority
     if (!first || !second) return Number(!first) - Number(!second)
     return first.localeCompare(second, 'pt-BR', { numeric: true })
   })
@@ -69,6 +76,8 @@ export default function PainelACS() {
     }
     return recorded
   }).sort((first, second) => {
+    const priority = Number(urgentEntry(second)) - Number(urgentEntry(first))
+    if (priority) return priority
     const firstTime = first.visit ? first.visit.dia + first.visit.hora : '9999'
     const secondTime = second.visit ? second.visit.dia + second.visit.hora : '9999'
     return firstTime.localeCompare(secondTime)
@@ -77,9 +86,12 @@ export default function PainelACS() {
     canonical(patient.name + ' ' + patient.id).includes(canonical(query.trim())))
   const groups = areas.flatMap(value => {
     const areaEntries = visible.filter(({ patient }) => patient.area === value)
-    return areaEntries.length ? [{ area: value, streets: groupByStreet(areaEntries, route?.logradouros ?? {}) }] : []
-  })
+    return areaEntries.length ? [{
+      area: value, urgent: areaEntries.some(urgentEntry), streets: groupByStreet(areaEntries, route?.logradouros ?? {}),
+    }] : []
+  }).sort((first, second) => Number(second.urgent) - Number(first.urgent))
   const pending = entries.filter(entry => !entry.visit?.realizada_em).length
+  const alerts = entries.filter(urgentEntry).length
 
   function saveVisit(visit: AcsVisit) {
     setRoute(current => current && {
@@ -115,6 +127,7 @@ export default function PainelACS() {
 
   return <>
     <PageHeading title="Busca Ativa ACS" subtitle="Agende as visitas dos casos encaminhados e registre quando forem realizadas.">
+      {route && alerts > 0 && <Badge tone="red">{alerts} {alerts === 1 ? 'alerta de urgência' : 'alertas de urgência'}</Badge>}
       {route && <Badge tone={pending ? 'amber' : 'neutral'}><MapPin size={15} /> {pending} {pending === 1 ? 'visita pendente' : 'visitas pendentes'}</Badge>}
     </PageHeading>
     <section className="surface acs" aria-labelledby="acs-route-title">
@@ -154,6 +167,7 @@ export default function PainelACS() {
               return <article className="visit" key={id}>
                 <div>
                   <Link to={'/paciente/' + patient.id}><strong>{patient.name}</strong> · {patient.id} <ChevronRight size={15} /></Link>
+                  {urgentEntry(entry) && <Badge tone="red">Alerta de urgência{patient.referral?.destino_urgencia ? ' · ' + patient.referral.destino_urgencia : ''}</Badge>}
                   <p><strong>Motivo:</strong> {entry.reason}</p>
                   <p><strong>Pendência:</strong> {patient.gap}</p>
                 </div>

@@ -66,7 +66,8 @@ function Contact({ patient, call, retry, onReclassify }: { patient: Patient; cal
       <button disabled={busy} onClick={() => void act(() => approve(patient.id, 'retomar_ligacao'))}><Phone size={16} /> Retomar ligação</button>
     </div>}
     {(status === 'URGENCIA_SAMU_UPA' || call?.teleconsulta_bloqueada) &&
-      <Notice tone="red">Teleconsulta bloqueada neste cenário de urgência. Siga a orientação de encaminhamento do roteiro SAMU / UPA.</Notice>}
+      <Notice tone="red">Teleconsulta bloqueada. {call?.destino_urgencia === 'UPA' ? 'Orientação para avaliação presencial na UPA.' :
+        call?.destino_urgencia === 'SAMU' ? 'Orientação para ligar ao SAMU 192.' : 'Siga a orientação do fluxo de urgência.'}</Notice>}
     {status === 'URGENCIA_SAMU_UPA' && patient.referral && <div className="action-stack">
       <p>{patient.referral.motivo}</p>
       <Link className="button" to="/acs">Abrir rota do ACS</Link>
