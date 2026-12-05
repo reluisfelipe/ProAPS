@@ -50,6 +50,7 @@ export type CallToken = {
 }
 export type SoapFields = { subjetivo: string | null; objetivo: string | null; avaliacao: string | null; plano: string | null }
 export type Consultation = {
+  origem?: 'equipe'
   id: string
   status: 'RASCUNHO' | 'VALIDADO'
   soap: SoapFields
@@ -135,6 +136,7 @@ export function setVideoRoom(id: string, session: string, state: 'abrir' | 'reno
     body: JSON.stringify({ sessao: session, estado: state }), keepalive: state === 'encerrar', signal,
   })
 }
+export const manualDraft = (id: string) => post<{ consulta: Consultation }>(consultationPath(id) + '/manual', {})
 export const getConsultation = (id: string, signal?: AbortSignal) =>
   requestJson<{ consulta: Consultation | null }>(consultationPath(id) + '/soap', { signal })
 export const prepareAftercare = (id: string) => post<{ consulta: Consultation }>(aftercarePath(id) + '/preparar', {})

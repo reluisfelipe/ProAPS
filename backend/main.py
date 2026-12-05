@@ -330,6 +330,12 @@ def create_app(*, db_path=None, credentials=READ_CREDENTIALS, providers=None):
     def consultation_draft(paciente_id: str):
         return {"consulta": consultation.get(path, paciente_id)}
 
+    @app.post("/api/consultas/{paciente_id}/manual")
+    async def manual_consultation(paciente_id: str):
+        result = consultation.manual_draft(path, paciente_id)
+        await publish_event({"event": "consulta_rascunho_pronto", "paciente_id": paciente_id, "consulta_id": result["id"]})
+        return {"consulta": result}
+
     @app.post("/api/consultas/{paciente_id}/sintetizar")
     async def synthesize_consultation(paciente_id: str, request: Request):
         result = await consultation.synthesize(path, app.state.providers, paciente_id, request)

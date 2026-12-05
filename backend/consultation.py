@@ -247,6 +247,15 @@ def begin_synthesis(path, patient_id, revision):
         return call_id, current, json.loads(patient), json.loads(call)
 
 
+def manual_draft(path, patient_id):
+    call_id, current, _, call = begin_synthesis(path, patient_id, None)
+    if current:
+        return current
+    draft = Draft(soap=Soap(subjetivo=None, objetivo=None, avaliacao=None, plano=None),
+                  codigos_ciap2=[], semaforo_clinico=None).model_dump()
+    return save_draft(path, patient_id, call_id, call["vaga_id"], None, dict(draft, origem="equipe"))
+
+
 def save_draft(path, patient_id, call_id, slot_id, previous, draft, audio=None, mime=None):
     with database.connect(path) as connection:
         connection.execute("BEGIN IMMEDIATE")
@@ -277,10 +286,12 @@ def save_draft(path, patient_id, call_id, slot_id, previous, draft, audio=None, 
                     interpretacao=claim, regra="Rascunho para assinatura profissional",
                     leitura=reading(claim, model=True, quotes=quotes)))
         save(connection, data)
-        contact.record_action(
-            connection, patient_id, "ETAPA_5", "IA_ASSISTIVA", "ElevenLabs Scribe e AMD Token Lab",
-            "RASCUNHO_SOAP_GERADO", {"consulta_id": consultation_id}, sanitized=True,
-        )
+        if draft.get("origem") == "equipe":
+            contact.record_action(connection, patient_id, "ETAPA_5", "PROFISSIONAL_SAUDE", "Equipe da UBS",
+                                  "RASCUNHO_MANUAL_ABERTO", {"consulta_id": consultation_id})
+        else:
+            contact.record_action(connection, patient_id, "ETAPA_5", "IA_ASSISTIVA", "ElevenLabs Scribe e AMD Token Lab",
+                                  "RASCUNHO_SOAP_GERADO", {"consulta_id": consultation_id}, sanitized=True)
         return data
 
 
@@ -441,7 +452,7 @@ def sign(path, patient_id, signature):
                 raise HTTPException(409, "A consulta já foi validada com outro conteúdo.")
             return current, False
 
-        if submitted["soap"]["plano"] != current["soap"]["plano"]:
+        if current.get("origem") != "equipe" and submitted["soap"]["plano"] != current["soap"]["plano"]:
             raise HTTPException(409, "Revise o plano atual antes de assinar a consulta.")
 
         current.update(

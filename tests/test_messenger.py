@@ -1,5 +1,5 @@
 from datetime import datetime
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import json
 from pathlib import Path
@@ -86,6 +86,39 @@ class MessengerTests(unittest.TestCase):
         clear = self.answer(patient, consent, "sem_sinal_alarme")
         invitation = self.answer(patient, clear, "horario_trabalho")
         return self.answer(patient, invitation, "pedir_horarios") if invitation["etapa"] == "convite_consulta" else invitation
+
+    def test_care_cycle_offline_reaches_only_the_explicitly_confirmed_outcome(self):
+        route = "/api/consultas/P01"
+        self.assertEqual(self.client.post(route + "/manual").status_code, 409)
+        booking = self.reach_booking("P01", self.start("P01"))
+        self.answer("P01", booking, "confirmar_vaga", "V01")
+        draft = self.client.post(route + "/manual").raise_for_status().json()["consulta"]
+        self.assertTrue(all(v is None for v in draft["soap"].values()))
+        self.assertEqual(self.client.post(route + "/manual").json()["consulta"]["id"], draft["id"])
+        self.providers.speech = AsyncMock(side_effect=ProviderError("Indisponível"))
+        self.providers.complete = AsyncMock(side_effect=AssertionError("Registro manual independe do modelo"))
+        self.client.post(route + "/validar", json={
+            "consulta_id": draft["id"], "soap": draft["soap"] | {"plano": "Conversar com a equipe no retorno."},
+            "profissional_nome": "Equipe", "profissional_registro": "DEMO", "atendimento_realizado": True,
+            "codigos_ciap2": [],
+        }).raise_for_status()
+        followup = "/api/longitudinal/P01"
+        self.client.post(followup + "/disparar", json={"marco": "D+2"}).raise_for_status()
+        self.client.post(followup + "/resposta", json={"marco": "D+2", "resposta": "sem_resposta"}).raise_for_status()
+        metrics = self.client.get("/api/indicadores").json()
+        for key in ("alcance", "agendamentos_vigentes", "atendimentos_documentados", "planos_validados"):
+            self.assertEqual(metrics[key], 1, key)
+        self.assertEqual(metrics["pessoas_com_resposta_longitudinal"], 0)
+        self.assertEqual(metrics["pendencias_resolvidas"], 0)
+        patient = next(p for p in self.client.get("/api/pacientes").json()["pacientes"] if p["id"] == "P01")
+        self.assertTrue(patient["seguimento_sem_resposta"])
+        self.client.post(followup + "/desfecho", json={
+            "consulta_id": draft["id"], "pendencia": patient["pendencia_resumo"], "versao": 0,
+            "situacao": "resolvida", "justificativa": "Equipe verificou o desfecho em encontro posterior.",
+            "profissional_nome": "Equipe sintética",
+        }).raise_for_status()
+        self.assertEqual(self.client.get("/api/indicadores").json()["pendencias_resolvidas"], 1)
+        self.providers.complete.assert_not_awaited()
 
     def test_expiration_between_offer_and_confirmation(self):
         booking = self.reach_booking("P01", self.start("P01"))
