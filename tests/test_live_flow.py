@@ -277,6 +277,16 @@ class LiveFlowTests(unittest.TestCase):
                 self.assertEqual(draft["soap"], {"subjetivo": "Relato fictício", "objetivo": None})
                 self.assertEqual(draft["codigos_ciap2"], ["T90"])
 
+    def test_grounding_preserves_question_and_negation(self):
+        for transcript, excerpt, expected in (("Tem dor?", "Tem dor", None),
+                                              ("Nego dor.", "dor", None),
+                                              ("Nego dor.", "Nego dor", "Nego dor")):
+            with self.subTest(transcript=transcript, excerpt=excerpt):
+                source = dict(campo="subjetivo", origem="transcricao", trecho=excerpt)
+                draft = dict(soap={"subjetivo": excerpt}, fontes_soap=[source], codigos_ciap2=[])
+                consultation.ground_soap(draft, {"transcricao": transcript, "prontuario": {}})
+                self.assertEqual(draft["soap"]["subjetivo"], expected)
+
     def test_resolution_requires_separate_team_evidence_and_supports_reopening(self):
         fields = self.dispatch_d2()
         self.assertEqual(self.client.get("/api/indicadores").json()["pendencias_resolvidas"], 0)

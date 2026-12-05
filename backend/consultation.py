@@ -360,9 +360,9 @@ def ground_soap(draft, payload):
     statements = set()
     for line in payload["transcricao"].splitlines():
         line = re.sub(r"^speaker_[^: ]+:\s*", "", line.strip())
-        statements.update(part.strip().rstrip(".!?") for part in re.split(r"(?<=[.!?])\s+", line))
+        statements.update(part.strip().removesuffix(".") for part in re.split(r"(?<=[.!?])\s+", line))
     kept = [s for s in sources if s["afirmacao"] == s["trecho"] and
-            (s["origem"] == "prontuario" or s["trecho"].strip().rstrip(".!?") in statements)]
+            (s["origem"] == "prontuario" or s["trecho"].strip().removesuffix(".") in statements)]
     fields = {s["campo"] for s in kept}
     draft["soap"] = {field: value if field in fields else None for field, value in draft["soap"].items()}
     draft["fontes_soap"] = kept
