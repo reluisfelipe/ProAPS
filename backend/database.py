@@ -100,6 +100,10 @@ CREATE TABLE IF NOT EXISTS audit_logs (
     pii_sanitizado_antes_llm INTEGER,
     detalhes_json TEXT
 );
+CREATE TABLE IF NOT EXISTS evidencias_evento (
+    evento_id INTEGER PRIMARY KEY REFERENCES audit_logs(id) ON DELETE CASCADE,
+    dados TEXT NOT NULL
+);
 CREATE INDEX IF NOT EXISTS audit_logs_paciente ON audit_logs (paciente_id, timestamp_utc, id);
 CREATE TABLE IF NOT EXISTS chamadas_live (
     id TEXT PRIMARY KEY REFERENCES fluxo_paciente(chamada_id) ON DELETE CASCADE,

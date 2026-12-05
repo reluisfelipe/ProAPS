@@ -7,7 +7,7 @@ import { bloodPressureLabel, useDashboard } from '../data'
 import { areaLabel, dateLabel, flowLabels, scoredFactors, slotLabel } from '../model'
 import type { Patient } from '../model'
 import { approve, closeCall, errorMessage, getAftercare, getAudit, getCall, getConsultation, markerTitles, prepareAftercare, scheduled, saveOutcome, sendMarker, simulateCall, useWorkflowResource } from '../workflow'
-import type { Call } from '../workflow'
+import type { Call, Outcome } from '../workflow'
 import { Equity, Reasoning, ReviewedReferences } from './Reasoning'
 import ServerConsultation from './ServerConsultation'
 
@@ -95,14 +95,14 @@ function Contact({ patient, call, retry, onReclassify }: { patient: Patient; cal
   </section>
 }
 
-function Followup({ patient, signed }: { patient: Patient; signed: boolean }) {
+function Followup({ patient, signed, desfecho, reload }: { patient: Patient; signed: boolean; desfecho?: Outcome | null; reload: () => Promise<void> }) {
   const resource = useWorkflowResource(signed ? patient.id : undefined, getAftercare)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   if (!signed) return <section className="surface"><Empty title="Aguardando assinatura da consulta" body="A equipe precisa validar o SOAP antes de enviar lembretes." /></section>
   if (resource.error) return <Notice tone="red"><span role="alert">{resource.error}</span><button onClick={() => void resource.retry()}>Tentar novamente</button></Notice>
   if (!resource.data) return <Loading label="Carregando o acompanhamento" />
-  const { plano_pos_consulta: plan, regua, desfecho, consulta_id, acompanhamento_revogado_em } = resource.data
+  const { plano_pos_consulta: plan, regua, consulta_id, acompanhamento_revogado_em } = resource.data
   const outcome = desfecho?.pendencia === patient.gap ? desfecho : null
 
   async function send(marker: Parameters<typeof sendMarker>[1]) {
@@ -144,8 +144,8 @@ function Followup({ patient, signed }: { patient: Patient; signed: boolean }) {
           await saveOutcome(patient.id, consulta_id, { situacao: form.get('result') === 'resolvida' ? 'resolvida' : 'aberta',
             pendencia: patient.gap, versao: desfecho?.versao ?? 0,
             justificativa: String(form.get('evidence')), profissional_nome: String(form.get('professional')) })
-          await resource.retry()
-        } catch (failure) { setError(errorMessage(failure)); await resource.retry() } finally { setBusy(false) }
+          await reload()
+        } catch (failure) { setError(errorMessage(failure)); await reload() } finally { setBusy(false) }
       }}>
         <label>Desfecho verificado<select name="result" defaultValue={outcome?.situacao ?? 'aberta'}>
           <option value="aberta">Pendência em aberto</option><option value="resolvida">Pendência resolvida</option>
@@ -274,7 +274,7 @@ function Case({ patient }: { patient: Patient }) {
             setTab('regua')
             document.getElementById('tab-regua')?.focus()
           }} />}
-          {id === tab && id === 'regua' && <Followup patient={patient} signed={validated} />}
+          {id === tab && id === 'regua' && <Followup patient={patient} signed={validated} desfecho={consultation.data?.consulta?.desfecho} reload={consultation.retry} />}
           {id === tab && id === 'raciocinio' && <Reasoning patient={patient} call={call} consultation={consultation.data?.consulta}/>}
           {id === tab && id === 'auditoria' && <Audit patient={patient} />}
         </div>)}

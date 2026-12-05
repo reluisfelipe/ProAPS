@@ -98,13 +98,25 @@ def save_flow(connection, patient_id, status, call_id, priority):
     )
 
 
+def clinical_details(action, details):
+    keys = {"relato", "evidencias", "leitura", "fonte", "interpretacao_editada"}
+    if action in {"REVISAO_INTERPRETACAO", "REVISAO_PENDENCIA"}:
+        keys.update(("justificativa", "pendencia"))
+    return {k: v for k, v in (details or {}).items() if k in keys}
+
+
 def record_action(connection, patient_id, step, actor_type, actor, action, details, sanitized=None):
-    connection.execute(
+    evidence = clinical_details(action, details)
+    metadata = {k: v for k, v in details.items() if k not in evidence} if details else details
+    event = connection.execute(
         """INSERT INTO audit_logs (paciente_id, etapa, tipo_ator, identificacao_ator, acao,
                                   detalhes_json, pii_sanitizado_antes_llm)
            VALUES (?, ?, ?, ?, ?, ?, ?)""",
-        (patient_id, step, actor_type, actor, action, json.dumps(details, ensure_ascii=False), sanitized),
+        (patient_id, step, actor_type, actor, action, json.dumps(metadata, ensure_ascii=False), sanitized),
     )
+    if any(evidence.values()):
+        connection.execute("INSERT INTO evidencias_evento (evento_id, dados) VALUES (?, ?)",
+                           (event.lastrowid, json.dumps(evidence, ensure_ascii=False)))
 
 
 def can_retry_phone(connection, status, call_id, summary):
@@ -309,6 +321,9 @@ def audit(path, patient_id):
         entries = [dict(row) for row in rows]
     for entry in entries:
         entry["detalhes"] = json.loads(entry.pop("detalhes_json") or "null")
+        if isinstance(entry["detalhes"], dict):
+            for key in clinical_details(entry["acao"], entry["detalhes"]):
+                del entry["detalhes"][key]
         pii = entry["pii_sanitizado_antes_llm"]
         if pii is not None:
             entry["pii_sanitizado_antes_llm"] = bool(pii)

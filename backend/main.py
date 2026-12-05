@@ -373,7 +373,6 @@ def create_app(*, db_path=None, credentials=READ_CREDENTIALS, providers=None):
             "consulta_id": result["id"] if result and result["status"] == "VALIDADO" else None,
             "plano_pos_consulta": consultation.patient_message(path, paciente_id, result),
             "acompanhamento_revogado_em": result.get("acompanhamento_revogado_em") if result else None,
-            "desfecho": result.get("desfecho") if result else None,
             "regua": result.get("regua", []) if result else [],
             "vinculo": result.get("vinculo_pos_consulta") if result else None,
         }

@@ -51,6 +51,7 @@ export type CallToken = {
 export type SoapFields = { subjetivo: string | null; objetivo: string | null; avaliacao: string | null; plano: string | null }
 export type Consultation = {
   origem?: 'equipe'
+  desfecho?: Outcome | null
   id: string
   status: 'RASCUNHO' | 'VALIDADO'
   soap: SoapFields
@@ -79,7 +80,6 @@ export type Marker = {
 export type Outcome = { situacao: 'aberta' | 'resolvida'; pendencia: string; versao: number; justificativa: string; profissional_nome: string }
 export type Aftercare = {
   acompanhamento_revogado_em?: string | null
-  desfecho?: Outcome | null
   consulta_id: string | null
   plano_pos_consulta: { orientacao_simples: string; pergunta_teach_back: string; audio_url: string | null } | null
   regua: Marker[]

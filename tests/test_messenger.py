@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from unittest.mock import AsyncMock, patch
 
@@ -120,6 +121,14 @@ class MessengerTests(unittest.TestCase):
         self.assertEqual(self.client.get("/api/indicadores").json()["pendencias_resolvidas"], 1)
         self.providers.complete.assert_not_awaited()
 
+    def test_two_people_cannot_confirm_the_same_free_slot(self):
+        cases = {pid: self.reach_booking(pid, self.start(pid)) for pid in ("P01", "P02")}
+        with ThreadPoolExecutor(max_workers=2) as workers:
+            requests = [workers.submit(self.submit, pid, state, "confirmar_vaga", "V02") for pid, state in cases.items()]
+            self.assertEqual(sorted(r.result().status_code for r in requests), [200, 409])
+        occupied = [s for s in self.client.get("/api/vagas").json()["vagas"] if s["ocupada"]]
+        self.assertEqual([s["id"] for s in occupied], ["V02"])
+
     def test_expiration_between_offer_and_confirmation(self):
         booking = self.reach_booking("P01", self.start("P01"))
         for minute in (0, 1):
@@ -137,6 +146,10 @@ class MessengerTests(unittest.TestCase):
         item, = self.client.get(path).json()
         self.assertEqual(item["relato"], "Agora não tô conseguindo respirar.")
         self.assertIn("URGENCIA_SAMU_UPA", item["regra"])
+        with database.connect(self.path) as connection:
+            operational = list(connection.execute("SELECT detalhes_json FROM audit_logs"))
+        self.assertNotIn(item["relato"], str(operational))
+        self.assertNotIn(item["relato"], self.client.get("/api/pacientes/P01/auditoria").text)
         decision = dict(item=item["id"], revisao_anterior=0, profissional_nome="Equipe de teste",
                         decisao="aceitar", justificativa="Relato conferido.")
         for action in ("aceitar", "editar", "rejeitar"):

@@ -29,10 +29,12 @@ class Decision(BaseModel):
 def trace(connection, patient_id):
     _, call_id, _ = contact.patient_flow(connection, patient_id)
     items, reviews, rules, snapshots = [], {}, {}, {}
-    for event_id, instant, action, raw in connection.execute(
-        "SELECT id,timestamp_utc,acao,detalhes_json FROM audit_logs WHERE paciente_id=? ORDER BY id", (patient_id,)
+    for event_id, instant, action, raw, evidence in connection.execute(
+        """SELECT a.id, a.timestamp_utc, a.acao, a.detalhes_json, e.dados FROM audit_logs a
+           LEFT JOIN evidencias_evento e ON e.evento_id=a.id WHERE a.paciente_id=? ORDER BY a.id""", (patient_id,)
     ):
         detail = json.loads(raw or "{}") or {}
+        detail.update(json.loads(evidence or "{}"))
         if action == "REVISAO_INTERPRETACAO":
             decision = {key: value for key, value in detail.items() if key != "fonte"}
             reviews.setdefault(detail["item"], []).append(dict(decision, id=event_id, instante=instant))
