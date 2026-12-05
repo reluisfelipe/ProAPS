@@ -12,12 +12,13 @@ ALARM = re.compile(
 NEGATION = re.compile(r"\b(nao (?:estou|sinto|tenho|tive|ha|to|estava|sentindo|com)(?:\s+\w+){0,3}|sem|nem)\s*$")
 LOW_INTENSITY = r"(?:leve|levinha|frac[ao]|fraquinh[ao])"
 CHEST_INTENSITY = rf"(?:(?:bem |muito )?{LOW_INTENSITY}|forte|intensa|moderada)"
-CHEST_QUESTIONS = {"alarme_dor_peito", "alarme_peito_leve"}
+CHEST_QUESTIONS = {"alarme_dor_peito", "alarme_peito_leve", "alarme_peito_associados"}
 TEXT_ALARM = re.compile(
     r"(?P<chest>\b(?:dor toracica|peito (?:tambem )?(?:esta |ta |ficou )?(?:doendo|doi|apertando)|"
     r"(?:peso|aperto|pressao|opressao) (?:forte )?(?:esmagando|apertando|sobre|no|em) "
     rf"(?:(?:o |meu |meu proprio )+)?peito|dor (?:{CHEST_INTENSITY} )?(?:no|em meu) peito)\b)|"
     r"(?P<in_person>\b(?:pe com pus|ferida infeccionada)\b)|"
+    + r"\b(?:perdi os movimentos|nao consigo mexer) (?:do |o |no )(?:braco|lado do corpo)\b|"
     + ALARM.pattern
     + r"|\b(?:(?:ficando|estou|to|fiquei) sem ar|nao (?:estou|to) conseguindo respirar)\b|"
     r"^\s*(?:eu )?(?:preciso (?:do samu|de ajuda urgente|chamar o samu)|cham(?:e|em) o samu|"
@@ -152,10 +153,21 @@ def has_alarm(turns):
     return False
 
 
+GRADUAL_ONSET = re.compile(r"\b(?:aos poucos|(?:comecou|veio|apareceu|foi aparecendo) (?:bem )?(?:devagar|lentamente)|nao comecou de repente)\b")
+
+
+def chest_severity(clause):
+    for match in CHEST_SEVERITY.finditer(clause):
+        if not re.search(r"\b(?:nao|nem|sem)(?: (?:e|foi|comecou|veio|esta|era|uma|dor|ta)){0,3}\s*$", clause[:match.start()]):
+            return True
+    return False
+
+
 def text_alarm(text, *, evidence=None, answering_about_own_symptom=False):
     """Evaluate the context of each mentioned sign in a synthetic chat."""
     pattern = TEXT_ALARM if evidence is None else re.compile(re.escape(canonical(evidence)))
     pending = None
+    personal = None
     for clause in TEXT_CLAUSES.split(canonical(text)):
         if evidence is None and RETURNED.fullmatch(clause.strip()) and pending == "alarme_passado":
             pending = "alarme_incerto"
@@ -165,7 +177,8 @@ def text_alarm(text, *, evidence=None, answering_about_own_symptom=False):
             if UNCERTAIN_REPORT.search(prefix):
                 pending = "alarme_incerto"
                 continue
-            if (NEGATION.search(prefix) or (evidence is not None and (
+            if (NEGATION.search(prefix) or (match[0].startswith("perdi ") and re.search(r"\bnao\s+$", prefix))
+                    or (evidence is not None and (
                     re.search(r"\bnao\s*$", prefix) or NEGATED_EVIDENCE.match(match[0])))
                     or (last_negated_end is not None and NEGATED_COORDINATION.fullmatch(
                         clause[last_negated_end:match.start()]))):
@@ -198,18 +211,41 @@ def text_alarm(text, *, evidence=None, answering_about_own_symptom=False):
             elif match.lastgroup == "in_person":
                 pending = "avaliacao_upa"
             elif (match.lastgroup == "chest" or (evidence is not None and CHEST_LOCATION.search(match[0]))) \
-                    and not CHEST_SEVERITY.search(clause):
+                    and not chest_severity(clause):
                 pending = "alarme_peito_leve" if LOW_CHEST_REPORT.search(clause) else "alarme_dor_peito"
             else:
                 return "sinal_alarme"
+            if pending == "avaliacao_upa" or (pending in CHEST_QUESTIONS and personal != "avaliacao_upa"):
+                personal = pending
+    pending = personal or pending
+    if pending == "alarme_peito_leve" and GRADUAL_ONSET.search(canonical(text)) and not UNCERTAIN_REPORT.search(canonical(text)):
+        return "alarme_peito_associados"
     return pending
+
+
+def clarify_referenced_alarm(text, pending, patient_history):
+    """Resolve a referência sem transformar uma confirmação vaga em diagnóstico."""
+    if pending not in {"alarme_terceiro", "alarme_hipotetico", "alarme_passado", "alarme_incerto"}:
+        return None
+    current = canonical(text).strip()
+    if re.fullmatch(r"(?:sim|isso mesmo|sou eu mesmo|sou eu mesma)[.!]?", current):
+        return "alarme_descrever"
+    if ("?" in current or re.search(r"\b(?:nao|nem|sem|talvez|se|ontem)\b", current)
+            or not re.search(r"\b(?:eu (?:que |tambem |estou|sinto)|comigo|meu caso|voltou|estou sentindo)\b", current)):
+        return None
+    for earlier in patient_history:
+        if text_alarm(earlier) == pending:
+            if CHEST_LOCATION.search(canonical(earlier)):
+                return "alarme_dor_peito"
+            break
+    return "alarme_descrever"
 
 
 def answer_chest_question(text, *, question="alarme_dor_peito"):
     answer = canonical(text).strip().rstrip(".!")
     if "?" in answer:
         return question
-    if re.fullmatch(r"sim|(?:e|esta) (?:muito )?(?:forte|intensa)|comecou de repente", answer):
+    if re.fullmatch(r"sim|(?:agora )?(?:a dor )?(?:e|esta|ficou) (?:muito )?(?:forte|intensa)(?: agora)?|comecou de repente", answer):
         return "sinal_alarme"
     for clause in TEXT_CLAUSES.split(answer):
         severity = CHEST_SEVERITY.search(clause)
@@ -217,10 +253,12 @@ def answer_chest_question(text, *, question="alarme_dor_peito"):
             clause, evidence=severity[0], answering_about_own_symptom=True,
         ) == "sinal_alarme":
             return "sinal_alarme"
-    if re.fullmatch(r"nao|nao[, ]+(?:nenhum desses sinais|nao tenho nenhum desses sinais)", answer):
+    if re.fullmatch(r"(?:nao[, ]+)?(?:nenhum (?:deles|desses(?: sinais)?)|nao tenho nenhum desses sinais)|nao", answer):
         return "avaliacao_upa"
     if re.match(rf"nao (?:e|esta|ta) (?:bem |muito )?{LOW_INTENSITY}\b", answer):
         return "alarme_dor_peito"
+    if question == "alarme_peito_leve" and GRADUAL_ONSET.search(answer) and not UNCERTAIN_REPORT.search(answer):
+        return "alarme_peito_associados"
     mild = re.match(rf"(?P<negative>nao\s*[,;]\s*)?(?:e|esta|ta) (?:bem |muito )?{LOW_INTENSITY}\b", answer)
     if mild:
         if question == "alarme_peito_leve" and mild["negative"] and mild.end() == len(answer):

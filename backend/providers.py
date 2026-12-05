@@ -17,28 +17,43 @@ class ProviderError(Exception):
     pass
 
 
+class ProviderTemporarilyUnavailable(ProviderError):
+    def __init__(self, reason, delay=0.6):
+        super().__init__("O serviço externo está temporariamente indisponível.")
+        self.reason = reason
+        self.delay = delay
+
+
 class ProviderNotConfigured(ProviderError):
     pass
 
 
 class Providers:
-    def __init__(self, client):
+    def __init__(self, client, *, amd_model=None):
         self.client = client
         self.eleven_key = os.getenv("ELEVENLABS_API_KEY")
         self.agent_id = os.getenv("ELEVENLABS_AGENT_ID")
         self.voice_id = os.getenv("ELEVENLABS_VOICE_ID")
         self.scribe_model = os.getenv("ELEVENLABS_SCRIBE_MODEL", "scribe_v1")
         self.amd_key = os.getenv("AMD_API_KEY")
-        self.amd_model = os.getenv("AMD_MODEL")
+        self.amd_model = amd_model or os.getenv("AMD_MODEL")
 
     async def json_request(self, method, url, **options):
         try:
             response = await self.client.request(method, url, **options)
+            if response.status_code in {429, 502, 503, 504}:
+                delay = response.headers.get("Retry-After")
+                raise ProviderTemporarilyUnavailable(
+                    "limite_requisicoes" if response.status_code == 429 else "indisponibilidade_temporaria",
+                    float(delay) if delay and delay.isascii() and delay.isdigit() and len(delay) < 8 else 1.0,
+                )
             response.raise_for_status()
             result = response.json()
             if not isinstance(result, dict):
                 raise ValueError
             return result
+        except httpx.TransportError as error:
+            raise ProviderTemporarilyUnavailable("falha_conexao") from error
         except (httpx.HTTPError, ValueError) as error:
             raise ProviderError("O serviço externo está indisponível ou retornou dados inválidos.") from error
 

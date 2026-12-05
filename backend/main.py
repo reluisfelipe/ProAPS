@@ -85,6 +85,11 @@ def create_app(*, db_path=None, credentials=READ_CREDENTIALS, providers=None):
         app.state.ubs = database.initialize(path)
         async with httpx.AsyncClient(follow_redirects=False) as client:
             app.state.providers = providers if providers is not None else Providers(client)
+            messenger_model = os.getenv("AMD_MESSENGER_MODEL", "").strip()
+            app.state.messenger_providers = (
+                Providers(client, amd_model=messenger_model) if providers is None and messenger_model
+                else app.state.providers
+            )
             pending = await run_in_threadpool(live_call.pending_processing, path)
             recovery = asyncio.create_task(resume_calls(pending))
             try:
@@ -367,8 +372,8 @@ def create_app(*, db_path=None, credentials=READ_CREDENTIALS, providers=None):
 
     @app.post("/api/longitudinal/{paciente_id}/mensagem")
     async def followup_message(paciente_id: str, message: consultation.FollowupMessage):
-        result = await consultation.followup_message(path, app.state.providers, paciente_id, message)
-        await publish_event({"event": "resposta_longitudinal", "paciente_id": paciente_id, "marco": consultation.D2})
+        result = await consultation.followup_message(path, app.state.messenger_providers, paciente_id, message)
+        await publish_event({"event": "resposta_longitudinal", "paciente_id": paciente_id, "marco": message.marco})
         return result
 
     @app.post("/api/demo/reset")
@@ -398,7 +403,7 @@ def create_app(*, db_path=None, credentials=READ_CREDENTIALS, providers=None):
 
     @app.post("/api/mensageiro/{paciente_id}/responder")
     async def messenger_reply(paciente_id: str, reply: messenger.Reply):
-        ai_reply = await messenger.converse(path, app.state.providers, paciente_id, reply)
+        ai_reply = await messenger.converse(path, app.state.messenger_providers, paciente_id, reply)
         async with event_lock:
             result, changed = await run_in_threadpool(
                 messenger.respond, path, reply.chamada_id, reply.acao,

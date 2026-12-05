@@ -37,6 +37,19 @@ class DemoTests(unittest.TestCase):
     def login(client, senha="pequi123"):
         return client.post("/api/login", json={"usuario": "jardimdopequi", "senha": senha})
 
+    def test_messenger_model_override_keeps_the_regular_amd_model(self):
+        with patch.dict(os.environ, {"AMD_MODEL": "modelo-geral", "AMD_MESSENGER_MODEL": "modelo-chat"}):
+            app = create_app(db_path=self.db, credentials=None)
+            with TestClient(app):
+                self.assertEqual(app.state.providers.amd_model, "modelo-geral")
+                self.assertEqual(app.state.messenger_providers.amd_model, "modelo-chat")
+                self.assertIs(app.state.messenger_providers.client, app.state.providers.client)
+
+        with patch.dict(os.environ, {"AMD_MODEL": "modelo-geral", "AMD_MESSENGER_MODEL": " "}):
+            app = create_app(db_path=self.db, credentials=None)
+            with TestClient(app):
+                self.assertIs(app.state.messenger_providers, app.state.providers)
+
     def patients(self):
         return self.client.get("/api/pacientes").json()["pacientes"]
 
