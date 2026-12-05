@@ -345,6 +345,7 @@ def create_app(*, db_path=None, credentials=READ_CREDENTIALS, providers=None):
     def patient_followup(paciente_id: str):
         result = consultation.get(path, paciente_id)
         return {
+            "consulta_id": result["id"] if result and result["status"] == "VALIDADO" else None,
             "plano_pos_consulta": consultation.patient_message(path, paciente_id, result),
             "regua": result.get("regua", []) if result else [],
             "vinculo": result.get("vinculo_pos_consulta") if result else None,
@@ -362,6 +363,12 @@ def create_app(*, db_path=None, credentials=READ_CREDENTIALS, providers=None):
         result, changed = consultation.reply(path, paciente_id, reply)
         if changed:
             await publish_event({"event": "resposta_longitudinal", "paciente_id": paciente_id, "marco": reply.marco})
+        return result
+
+    @app.post("/api/longitudinal/{paciente_id}/mensagem")
+    async def followup_message(paciente_id: str, message: consultation.FollowupMessage):
+        result = await consultation.followup_message(path, app.state.providers, paciente_id, message)
+        await publish_event({"event": "resposta_longitudinal", "paciente_id": paciente_id, "marco": consultation.D2})
         return result
 
     @app.post("/api/demo/reset")
@@ -389,6 +396,15 @@ def create_app(*, db_path=None, credentials=READ_CREDENTIALS, providers=None):
     def conversation(paciente_id: str):
         return {"conversa": messenger.get(path, paciente_id)}
 
+    @app.post("/api/mensageiro/{paciente_id}/ensaiar-sem-vaga")
+    async def start_messenger_rehearsal(paciente_id: str, background: BackgroundTasks):
+        async with event_lock:
+            call, changed = await run_in_threadpool(
+                contact.start_messenger, path, None, app.state.ubs["nome"], patient_id=paciente_id,
+            )
+            await notify_messenger_start(call, changed, background)
+        return {"chamada": call}
+
     @app.post("/api/mensageiro/{paciente_id}/responder")
     async def messenger_reply(paciente_id: str, reply: messenger.Reply):
         ai_reply = await messenger.converse(path, app.state.providers, paciente_id, reply)
@@ -411,12 +427,15 @@ def create_app(*, db_path=None, credentials=READ_CREDENTIALS, providers=None):
                     await publish_call_status(result, "call_status_changed")
                 return await run_in_threadpool(contact.current_call, path, result["paciente_id"])
             call, changed = await run_in_threadpool(contact.start_messenger, path, chamada_id, app.state.ubs["nome"])
-            if changed:
-                await publish_call_status(dict(call, chamada_id=chamada_id), "call_status_changed")
-            message = call["mensagem_whatsapp"]
-            if message and not message["audio_url"]:
-                background.add_task(add_whatsapp_audio, call, message["texto"])
+            await notify_messenger_start(call, changed, background)
         return {"chamada": call}
+
+    async def notify_messenger_start(call, changed, background):
+        if changed:
+            await publish_call_status(dict(call, chamada_id=call["id"]), "call_status_changed")
+        message = call["mensagem_whatsapp"]
+        if message and not message["audio_url"]:
+            background.add_task(add_whatsapp_audio, call, message["texto"])
 
     async def add_whatsapp_audio(call, message):
         media_id, audio = await consultation.prepare_speech(path, app.state.providers, message)

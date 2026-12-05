@@ -6,7 +6,7 @@ import { ActionLink, Button } from '../controls'
 import { bloodPressureLabel, useDashboard } from '../data'
 import { areaLabel, dateLabel, flowLabels, scoredFactors, slotLabel } from '../model'
 import type { Patient } from '../model'
-import { approve, closeCall, errorMessage, getAftercare, getAudit, getCall, getConsultation, markerTitles, prepareAftercare, scheduled, sendMarker, simulateCall, useWorkflowResource } from '../workflow'
+import { approve, closeCall, errorMessage, getAftercare, getAudit, getCall, getConsultation, markerTitles, prepareAftercare, scheduled, sendMarker, simulateCall, startMessengerRehearsal, useWorkflowResource } from '../workflow'
 import type { Call } from '../workflow'
 import ServerConsultation from './ServerConsultation'
 
@@ -44,6 +44,13 @@ function Contact({ patient, call, retry, onReclassify }: { patient: Patient; cal
   return <section className="surface inner-card">
     <div className="card-heading"><span className="tile-icon"><Phone size={20} /></span><div><h2>Contato com o paciente</h2><p>{flowLabels[status]}</p></div></div>
     {status === 'ESTRATIFICADO' && <ReviewActions patient={patient} onReclassify={onReclassify} />}
+    {status === 'ESTRATIFICADO' && !patient.stratification?.elegivel_semana_atual &&
+      <div className="action-stack">
+        <Button variant="demo" disabled={busy} onClick={() => void act(() => startMessengerRehearsal(patient.id))}>
+          <MessageCircle size={16} /> Simular ligação sem resposta
+        </Button>
+        <p className="demo-text">Abre o mensageiro para ensaiar o encaminhamento ao ACS sem ocupar vaga.</p>
+      </div>}
     {call && status === 'APROVADO_DISPARO' && <div className="action-stack">
       <ActionLink variant="demo" to={'/chamada-paciente?paciente=' + patient.id} target="_blank" rel="noopener">Abrir discador demo</ActionLink>
       <Button variant="demo" disabled={busy} onClick={() => void act(() => simulateCall(call, 'nao_atendeu'))}>Simular não atendeu</Button>
@@ -132,7 +139,8 @@ function Followup({ patient, signed }: { patient: Patient; signed: boolean }) {
         <strong>{marker.marco}</strong><h3>{markerTitles[marker.marco]}</h3>
         {marker.previsto_em && <time dateTime={marker.previsto_em}>{marker.previsto_em.split('-').reverse().join('/')}</time>}
         <Badge tone={marker.status === 'RESPONDIDO' ? 'green' : 'neutral'}>{marker.status === 'AGENDADO' ? 'Programado' : marker.status === 'ENVIADO' ? 'Aguardando resposta' : 'Respondido'}</Badge>
-        {marker.requer_revisao && <Badge tone="amber">Requer revisão da equipe</Badge>}
+        {marker.resposta === 'urgencia' ? <Badge tone="red">Urgência relatada</Badge> :
+          marker.requer_revisao && <Badge tone="amber">Requer revisão da equipe</Badge>}
         {marker.vaga_id && <p>Vaga de renovação {marker.vaga_id}</p>}
         <Button variant="demo" disabled={busy || marker.status !== 'AGENDADO'} onClick={() => void send(marker.marco)}>Disparar {marker.marco} agora</Button>
       </article>)}

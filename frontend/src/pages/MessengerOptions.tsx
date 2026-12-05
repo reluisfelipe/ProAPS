@@ -57,11 +57,11 @@ export function MarkerOptions({ marker, busy, answer }: {
   answer: (value: string) => void
 }) {
   const [selected, setSelected] = useState('')
-  const markerAnswers = answers[marker]
+  const markerAnswers = marker === 'D+2' ? answers[marker].filter(([value]) => value !== 'duvida') : answers[marker]
 
   return <div className="chat-replies" role="group" aria-label={'Respostas rápidas · ' + markerTitles[marker]}>
     <p className="chat-reply-label">Respostas rápidas</p>
-    {markerAnswers.length > 2 ? <>
+    {marker !== 'D+2' && markerAnswers.length > 2 ? <>
       <select className="chat-picker" aria-label="Resposta ao lembrete" value={selected} disabled={busy}
         onChange={event => setSelected(event.target.value)}>
         <option value="">Escolha uma resposta</option>
@@ -76,14 +76,12 @@ export function MarkerOptions({ marker, busy, answer }: {
   </div>
 }
 
-export function MessengerComposer({ conversation, busy, sendMessage }: {
-  conversation: MessengerConversation
+export function MessengerComposer({ placeholder = 'Digite sua mensagem', busy, sendMessage }: {
+  placeholder?: string
   busy: boolean
   sendMessage: (text: string) => Promise<boolean>
 }) {
   const [message, setMessage] = useState('')
-  const { etapa, vagas } = conversation
-  if (etapa === 'encerrado') return null
 
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -95,7 +93,7 @@ export function MessengerComposer({ conversation, busy, sendMessage }: {
   return <form className="chat-composer" onSubmit={send}>
     <label>Mensagem
       <textarea rows={2} maxLength={500} value={message} disabled={busy}
-        placeholder={etapa === 'agendamento' && vagas.length ? 'Confirmo ' + vagas[0].id : 'Digite sua mensagem'}
+        placeholder={placeholder}
         onChange={event => setMessage(event.target.value)} />
     </label>
     <button type="submit" className="primary" disabled={busy || !message.trim()}><Send size={16} /> Enviar</button>

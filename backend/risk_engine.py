@@ -158,7 +158,8 @@ def ordenar_fila(pacientes, vagas):
         paciente["estratificacao"] = calcular_estratificacao(paciente)
     pacientes.sort(key=ordem_prioridade)
     capacidade = sum(not vaga.get("ocupada") for vaga in vagas) - sum(
-        paciente.get("status_fluxo") in CONTATOS_EM_CURSO for paciente in pacientes
+        paciente.get("status_fluxo") in CONTATOS_EM_CURSO and not paciente.get("ensaio_sem_vaga")
+        for paciente in pacientes
     )
     for paciente in pacientes:
         elegivel = capacidade > 0 and paciente.get("status_fluxo", "ESTRATIFICADO") == "ESTRATIFICADO"

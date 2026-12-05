@@ -180,10 +180,11 @@ class Reply(BaseModel):
 
 def load_state(connection, call_id):
     row = connection.execute("SELECT dados FROM conversas_mensageiro WHERE chamada_id = ?", (call_id,)).fetchone()
-    return json.loads(row[0]) if row else {
+    return {
         "versao": 0, "etapa": CONSENT, "mensagens": [], "esclarecimento": False,
         "opt_in": False, "barreira": None, "ofertadas": [], "motivo": None, "vaga_id": None,
         "ultima_resposta": None,
+        **(json.loads(row[0]) if row else {}),
     }
 
 
@@ -379,19 +380,25 @@ async def converse(path, providers, patient_id, reply):
     latest_question = last_ubs_message(state)
     if latest_question not in CLARIFICATIONS[stage]:
         latest_question = PROMPTS[stage]
-    try:
-        result = await asyncio.wait_for(providers.complete(CLASSIFY_MESSAGE, {
-            "etapa": stage, "acoes_permitidas": sorted(AI_ACTIONS[stage]), "mensagem": text,
-            "historico": history,
-            "pergunta_ubs": latest_question,
-        }), timeout=10)
-    except ProviderNotConfigured:
-        return AIReply(None, failure="sem_configuracao")
-    except TimeoutError:
-        return AIReply(None, failure="tempo_limite")
-    except ProviderError:
-        return AIReply(None, failure="erro_provedor")
+    result, failure = await classify_message(providers, CLASSIFY_MESSAGE, {
+        "etapa": stage, "acoes_permitidas": sorted(AI_ACTIONS[stage]), "mensagem": text,
+        "historico": history,
+        "pergunta_ubs": latest_question,
+    })
+    if failure:
+        return AIReply(None, failure=failure)
     return safe_ai_reply(result, stage, text, local_action)
+
+
+async def classify_message(providers, prompt, payload):
+    try:
+        return await asyncio.wait_for(providers.complete(prompt, payload), timeout=10), None
+    except ProviderNotConfigured:
+        return None, "sem_configuracao"
+    except TimeoutError:
+        return None, "tempo_limite"
+    except ProviderError:
+        return None, "erro_provedor"
 
 
 def advance(connection, patient_id, call_id, state, action, slot_id, *, authored=None, ai_text=None):
@@ -449,6 +456,9 @@ def advance(connection, patient_id, call_id, state, action, slot_id, *, authored
         elif action in BARRIERS:
             state["barreira"] = action
             state.pop("barreira_mensageiro", None)
+        if state.get("ensaio_sem_vaga"):
+            return finish(connection, patient_id, call_id, state, contact.ACS,
+                          "Neste ensaio, a equipe territorial vai acompanhar o caso.")
         (raw,) = connection.execute("SELECT dados FROM pacientes WHERE id = ?", (patient_id,)).fetchone()
         in_person = safety_router.requires_in_person(json.loads(raw))
         state["ofertadas"] = [

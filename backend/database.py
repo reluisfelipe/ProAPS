@@ -202,7 +202,16 @@ def load_patients(connection):
                LEFT JOIN fluxo_paciente fl ON fl.paciente_id = p.id ORDER BY p.id"""
         )
     }
-    for patient in patients.values():
+    rehearsals = {
+        patient_id for (patient_id,) in connection.execute(
+            """SELECT f.paciente_id FROM fluxo_paciente f
+               JOIN conversas_mensageiro m ON m.chamada_id = f.chamada_id
+               WHERE f.status_fluxo = 'FALLBACK_WHATSAPP' AND json_extract(m.dados, '$.ensaio_sem_vaga')"""
+        )
+    }
+    for patient_id, patient in patients.items():
+        if patient_id in rehearsals:
+            patient["ensaio_sem_vaga"] = True
         patient["vacinas_importadas"].extend(patient["clinico"].get("doses_atrasadas_pec", []))
     for patient_id, vaccine, dose in connection.execute(
         "SELECT paciente_id, imunobiologico, dose FROM vacinas_importadas ORDER BY imunobiologico, dose"
