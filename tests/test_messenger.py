@@ -65,11 +65,15 @@ class MessengerTests(unittest.TestCase):
         clear = self.answer(patient, consent, "sem_sinal_alarme")
         return self.answer(patient, clear, "horario_trabalho")
 
-    def test_rehearsal_with_a_reply_routes_to_acs_without_offering_slots(self):
+    def test_legacy_rehearsal_with_a_reply_routes_to_acs_without_offering_slots(self):
         patient = "P03"
-        result = self.client.post(f"/api/mensageiro/{patient}/ensaiar-sem-vaga", json={})
-        self.assertEqual(result.status_code, 200, result.text)
-        closed = self.reach_booking(patient, self.get(patient))
+        initial = self.start(patient)
+        with database.connect(self.path) as connection:
+            connection.execute(
+                "INSERT INTO conversas_mensageiro (chamada_id, dados) VALUES (?, ?)",
+                (initial["chamada_id"], json.dumps({"ensaio_sem_vaga": True})),
+            )
+        closed = self.reach_booking(patient, initial)
         self.assertEqual((closed["etapa"], closed["status_fluxo"], closed["vagas"]), ("encerrado", "ENCAMINHADO_ACS", []))
         self.assertTrue(all(not slot["ocupada"] for slot in self.client.get("/api/vagas").json()["vagas"]))
 

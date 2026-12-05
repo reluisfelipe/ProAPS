@@ -86,6 +86,7 @@ def record_action(connection, patient_id, step, actor_type, actor, action, detai
 
 def can_retry_phone(connection, status, call_id, summary):
     if status == WHATSAPP:
+        # Ensaios antigos sem vaga continuam sem acesso à ligação até serem concluídos.
         return connection.execute(
             "SELECT 1 FROM conversas_mensageiro WHERE chamada_id = ? AND json_extract(dados, '$.ensaio_sem_vaga')",
             (call_id,),
@@ -214,45 +215,31 @@ def save_whatsapp_audio(path, call_id, message, media_id, audio):
         return bool(changed)
 
 
-def start_messenger(path, call_id, ubs, *, patient_id=None):
+def start_messenger(path, call_id, ubs):
     with connect(path) as connection:
         connection.execute("BEGIN IMMEDIATE")
-        rehearsal = patient_id is not None
-        if rehearsal:
-            status, call_id, priority = patient_flow(connection, patient_id)
-            if status == PENDING:
-                call_id = uuid4().hex
-                save_flow(connection, patient_id, WHATSAPP, call_id, priority)
-            elif status != WHATSAPP or can_retry_phone(connection, status, call_id, {}):
-                raise HTTPException(409, "Inicie este ensaio em um caso aguardando revisão.")
-        else:
-            row = connection.execute(
-                "SELECT paciente_id, status_fluxo FROM fluxo_paciente WHERE chamada_id = ?", (call_id,),
-            ).fetchone()
-            if row is None:
-                raise HTTPException(404, "Chamada da demonstração não encontrada.")
-            patient_id, status = row
-        if not rehearsal and status not in {APPROVED, WHATSAPP}:
+        row = connection.execute(
+            "SELECT paciente_id, status_fluxo FROM fluxo_paciente WHERE chamada_id = ?", (call_id,),
+        ).fetchone()
+        if row is None:
+            raise HTTPException(404, "Chamada da demonstração não encontrada.")
+        patient_id, status = row
+        if status not in {APPROVED, WHATSAPP}:
             raise HTTPException(409, "A simulação não corresponde à etapa atual da chamada.")
 
         text = (ROBOT_INTRO + f"Tentamos ligar há pouco pela {ubs}. "
                 "Você confirma que é a pessoa do caso e autoriza conversar sobre seu acompanhamento por aqui?")
-        changed = status != WHATSAPP
+        changed = status == APPROVED
         if changed:
             connection.execute("UPDATE fluxo_paciente SET status_fluxo = ? WHERE chamada_id = ?", (WHATSAPP, call_id))
             record_action(
                 connection, patient_id, "ETAPA_3", "REGRA_DETERMINISTICA", "Simulação ProAPS",
-                WHATSAPP, {"chamada_id": call_id, "acao_simulada": "nao_atendeu", "ensaio_sem_vaga": rehearsal},
+                WHATSAPP, {"chamada_id": call_id, "acao_simulada": "nao_atendeu"},
             )
             initial = connection.execute(
                 "INSERT OR IGNORE INTO whatsapp_demo (chamada_id, mensagem) VALUES (?, ?)", (call_id, text),
             )
-            if rehearsal:
-                connection.execute(
-                    "INSERT INTO conversas_mensageiro (chamada_id, dados) VALUES (?, ?)",
-                    (call_id, json.dumps({"ensaio_sem_vaga": True})),
-                )
-            elif not initial.rowcount:
+            if not initial.rowcount:
                 row = connection.execute("SELECT dados FROM conversas_mensageiro WHERE chamada_id = ?", (call_id,)).fetchone()
                 if row:
                     history = json.loads(row[0])

@@ -70,7 +70,9 @@ class SusImportTests(unittest.TestCase):
         self.assertTrue(joao["estratificacao"]["elegivel_semana_atual"])
         self.assertFalse(sebastiana["estratificacao"]["elegivel_semana_atual"])
         self.assertEqual(sebastiana["alerta_revisao_clinica"]["pressao"], "172/104")
-        self.assertFalse(luzia["estratificacao"]["elegivel_semana_atual"])
+        self.assertTrue(luzia["estratificacao"]["elegivel_semana_atual"])
+        self.assertEqual(luzia["estratificacao"]["prioridade_final"], 87)
+        self.assertIsNone(luzia["prioridade_equipe"])
         self.assertEqual(luzia["microarea"], "04")
         self.assertIsNone(luzia["clinico"]["pa_ultima"])
         self.assertIsNone(luzia["vinculo"]["ultimo_lead_time_dias"])
@@ -122,24 +124,23 @@ class SusImportTests(unittest.TestCase):
         self.assertIn("[SINTÉTICO]", response.json()["detail"])
         self.assertEqual(self.patients(), [])
 
-    def test_luzia_rehearsal_opens_messenger_and_acs_without_using_capacity(self):
+    def test_luzia_rehearsal_uses_normal_approval_and_reaches_acs_without_booking(self):
         imported = self.client.post(ROUTE, content=ENSAIO.read_bytes(), headers=CONTENT_TYPE)
         self.assertEqual(imported.status_code, 200, imported.text)
         before = self.patients()
-        self.assertFalse(next(p for p in before if p["id"] == "P03")["estratificacao"]["elegivel_semana_atual"])
         eligible = {p["id"] for p in before if p["estratificacao"]["elegivel_semana_atual"]}
         self.assertEqual(len(eligible), 14)
-        route = "/api/mensageiro/P03/ensaiar-sem-vaga"
-        result = self.client.post(route, json={})
-        self.assertEqual(result.status_code, 200, result.text)
-        call_id = result.json()["chamada"]["id"]
-        self.assertEqual(self.client.post(route, json={}).json()["chamada"]["id"], call_id)
-        self.assertEqual(self.client.get("/api/mensageiro/P03").json()["conversa"]["etapa"], "consentimento")
-        self.assertEqual({p["id"] for p in self.patients() if p["estratificacao"]["elegivel_semana_atual"]}, eligible)
-        retry = self.client.post("/api/pacientes/P03/aprovar", json={
-            "acao": "retomar_ligacao", "profissional_nome": "Equipe de teste", "profissional_registro": "DEMO-01",
+        self.assertIn("P03", eligible)
+        self.assertEqual(self.client.post("/api/mensageiro/P03/ensaiar-sem-vaga", json={}).status_code, 404)
+        approved = self.client.post("/api/pacientes/P03/aprovar", json={
+            "acao": "aprovar_ligacao", "profissional_nome": "Equipe de teste", "profissional_registro": "DEMO-01",
         })
-        self.assertEqual(retry.status_code, 409, retry.text)
+        self.assertEqual(approved.status_code, 200, approved.text)
+        call_id = approved.json()["chamada_id"]
+        started = self.client.post(f"/api/chamadas/{call_id}/simular", json={"acao": "nao_atendeu"})
+        self.assertEqual(started.status_code, 200, started.text)
+        self.assertEqual(self.client.get("/api/mensageiro/P03").json()["conversa"]["etapa"], "consentimento")
+        self.assertEqual({p["id"] for p in self.patients() if p["estratificacao"]["elegivel_semana_atual"]}, eligible - {"P03"})
         ended = self.client.post(f"/api/chamadas/{call_id}/simular", json={"acao": "sem_resposta"})
         self.assertEqual(ended.status_code, 200, ended.text)
         self.assertEqual(ended.json()["chamada"]["status_fluxo"], "ENCAMINHADO_ACS")
@@ -150,6 +151,7 @@ class SusImportTests(unittest.TestCase):
             "motivo": ended.json()["chamada"]["motivo_roteamento"], "dia": "2026-12-07", "hora": "10:30",
         })
         self.assertEqual(visit.status_code, 200, visit.text)
+        self.assertEqual(sum(p["estratificacao"]["elegivel_semana_atual"] for p in self.patients()), 14)
         self.assertTrue(all(not slot["ocupada"] for slot in self.client.get("/api/vagas").json()["vagas"]))
 
     def test_raw_sus_normalizes_facts_and_preserves_the_capacity(self):
