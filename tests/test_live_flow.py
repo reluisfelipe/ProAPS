@@ -6,24 +6,40 @@ from pathlib import Path
 from time import monotonic, sleep
 from unittest.mock import AsyncMock, patch
 
+import httpx
 from fastapi.testclient import TestClient
 
 from backend import consultation, contact, database
 from backend.main import create_app
-from backend.providers import ProviderError, ProviderNotConfigured
+from backend.providers import ProviderError, ProviderNotConfigured, Providers
+
+
+def booked_voice_fields(question, answer):
+    return {"data_collection_results": {key: {"value": value} for key, value in {
+        "proaps_agendamento_confirmado": True, "proaps_pergunta_vaga": question,
+        "proaps_aceite_vaga": answer, "proaps_dia_vaga": "04/12", "proaps_hora_vaga": "18:00",
+        "proaps_modalidade_vaga": "teleconsulta",
+    }.items()}}
 
 
 class FakeProviders:
+    async def conversation_authorized(self, conversation_id, started_at=None):
+        return True
+
     async def voice_token(self):
         return {"token": "token-ficticio", "conversation_id": "conv_ficticia"}
 
     async def conversation(self, conversation_id):
+        offer = "Posso marcar a teleconsulta no dia 4 às 18h?"
+        acceptance = "Só posso depois do trabalho. Confirmo a vaga V01."
         return {
             "status": "done",
+            "analysis": booked_voice_fields(offer, acceptance),
             "transcript": [
                 {"role": "agent", "message": "Você é João e autoriza falar do acompanhamento?", "time_in_call_secs": 0},
                 {"role": "user", "message": "Sim, pode conversar.", "time_in_call_secs": 3},
-                {"role": "user", "message": "Só posso depois do trabalho. Confirmo a vaga V01.", "time_in_call_secs": 7},
+                {"role": "agent", "message": offer, "time_in_call_secs": 5},
+                {"role": "user", "message": acceptance, "time_in_call_secs": 7},
             ],
         }
 
@@ -48,6 +64,45 @@ class FakeProviders:
 
     async def speech(self, text):
         return b"ID3-ficticio", "audio/mpeg"
+
+
+class VoiceProviderTests(unittest.IsolatedAsyncioTestCase):
+    async def test_authorization_reads_only_the_requested_flag_for_the_bound_conversation(self):
+        def respond(request):
+            self.assertEqual(request.url.path, "/v1/convai/conversations")
+            self.assertEqual(request.url.params["data_collection_ids"], "proaps_consentimento_final")
+            self.assertEqual(request.url.params["summary_mode"], "exclude")
+            return httpx.Response(200, json={"conversations": [
+                {"agent_id": "agent_demo", "conversation_id": "conv_other", "status": "done",
+                 "data_collection_results": {"proaps_consentimento_final": True}},
+                {"agent_id": "agent_demo", "conversation_id": "conv_target", "status": "done",
+                 "data_collection_results": {"proaps_consentimento_final": False}},
+            ]})
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            provider = Providers(client)
+            provider.agent_id = "agent_demo"
+            provider.eleven_key = "test"
+            self.assertIs(await provider.conversation_authorized("conv_target", 1000), False)
+
+    async def test_an_independent_negative_identity_blocks_positive_permission(self):
+        seen_fields = []
+
+        def respond(request):
+            self.assertEqual(request.url.path, "/v1/convai/conversations")
+            field = request.url.params["data_collection_ids"]
+            seen_fields.append(field)
+            return httpx.Response(200, json={"conversations": [
+                {"agent_id": "agent_demo", "conversation_id": "conv_target", "status": "done",
+                 "data_collection_results": {field: field == "proaps_consentimento_final"}},
+            ]})
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            provider = Providers(client)
+            provider.agent_id = "agent_demo"
+            provider.eleven_key = "test"
+            self.assertIs(await provider.conversation_authorized("conv_target", 1000), False)
+        self.assertEqual(seen_fields, ["proaps_consentimento_final", "proaps_identidade_confirmada"])
 
 
 class LiveFlowTests(unittest.TestCase):
@@ -224,13 +279,9 @@ class LiveFlowTests(unittest.TestCase):
         self.assertIsNone(call["vaga_id"])
 
     def test_without_explicit_consent_does_not_publish_the_dialogue(self):
-        async def ambiguous(conversation_id):
-            return {"status": "done", "transcript": [
-                {"role": "agent", "message": "Você é João e podemos falar do acompanhamento?", "time_in_call_secs": 0},
-                {"role": "user", "message": "Sou eu.", "time_in_call_secs": 2},
-            ]}
-
-        self.providers.conversation = ambiguous
+        self.providers.conversation_authorized = AsyncMock(return_value=False)
+        self.providers.conversation = AsyncMock(side_effect=AssertionError("Não deve buscar a transcrição."))
+        self.providers.conversation_audio = AsyncMock(side_effect=AssertionError("Não deve buscar o áudio."))
         async def must_not_use_model(*args):
             self.fail("Uma confirmação de identidade não autoriza o processamento.")
         self.providers.complete = must_not_use_model
@@ -241,18 +292,28 @@ class LiveFlowTests(unittest.TestCase):
         self.assertEqual(call["transcript"], [])
         self.assertIsNone(call["audio_url"])
         self.assertIsNone(call["vaga_id"])
+        self.providers.conversation.assert_not_awaited()
+        self.providers.conversation_audio.assert_not_awaited()
         patient = next(p for p in self.client.get("/api/pacientes").json()["pacientes"] if p["id"] == "P01")
-        self.assertEqual(patient["encaminhamento_acs"]["motivo"], "Autorização para o acompanhamento não registrada na ligação.")
+        self.assertEqual(patient["encaminhamento_acs"]["motivo"], "Autorização para o acompanhamento não confirmada na ligação.")
 
-    def test_a_transcription_with_only_punctuation_is_not_a_response(self):
-        async def silence(conversation_id):
-            return {"status": "done", "transcript": [{"role": "user", "message": "..."}]}
-
-        self.providers.conversation = silence
+    def test_unavailable_authorization_does_not_download_the_dialogue(self):
+        self.providers.conversation_authorized = AsyncMock(side_effect=ProviderError("Resultado pendente"))
+        self.providers.conversation = AsyncMock(side_effect=AssertionError("Não deve buscar a transcrição."))
         self.assertEqual(self.token().status_code, 200)
         self.assertEqual(self.close_call().status_code, 202)
-        patient = next(p for p in self.client.get("/api/pacientes").json()["pacientes"] if p["id"] == "P01")
-        self.assertEqual(patient["encaminhamento_acs"]["motivo"], "Sem resposta na ligação.")
+        self.assertEqual(self.call()["status_fluxo"], "FALHA_PROCESSAMENTO")
+        self.providers.conversation.assert_not_awaited()
+
+    def test_a_conflicting_final_authorization_is_not_processed(self):
+        self.providers.conversation = AsyncMock(return_value={"analysis": {
+            "data_collection_results": {"proaps_consentimento_final": {"value": False}},
+        }})
+        self.providers.complete = AsyncMock(side_effect=AssertionError("Não deve analisar a transcrição."))
+        self.assertEqual(self.token().status_code, 200)
+        self.assertEqual(self.close_call().status_code, 202)
+        self.assertFalse(self.call()["opt_in_lgpd"])
+        self.providers.complete.assert_not_awaited()
 
     def test_guest_only_receives_room_when_team_admits_and_old_heartbeat_cannot_reopen(self):
         token = self.token().json()
@@ -456,7 +517,7 @@ class LiveFlowTests(unittest.TestCase):
                 ("agent", "Posso marcar para o dia 4 às 18h?"),
                 ("user", "Sim, pode marcar."),
             ]
-            return {"status": "done", "transcript": [
+            return {"status": "done", "analysis": booked_voice_fields(lines[-2][1], lines[-1][1]), "transcript": [
                 {"role": role, "message": text, "time_in_call_secs": i}
                 for i, (role, text) in enumerate(lines)
             ]}
@@ -468,7 +529,7 @@ class LiveFlowTests(unittest.TestCase):
 
     def use_structured_voice(self, offer, reported_vaga="08:30", answer="Pode sim.", *,
                              reported_answer="Pode sim.", authorization="Tá bom.", withdrawn=False,
-                             identity="Sou eu.", refusal=None):
+                             identity="Sou eu.", refusal=None, granted=True, appointment_granted=True):
         async def conversation(conversation_id):
             lines = [
                 ("agent", "Falo com João?"), ("user", identity),
@@ -484,6 +545,7 @@ class LiveFlowTests(unittest.TestCase):
                 "proaps_pergunta_vaga": offer, "proaps_aceite_vaga": reported_answer,
                 "proaps_dia_vaga": "05/12", "proaps_hora_vaga": reported_vaga,
                 "proaps_modalidade_vaga": "presencial",
+                "proaps_agendamento_confirmado": appointment_granted,
             }
             return {"transcript": [{"role": role, "message": text} for role, text in lines],
                     "analysis": {"data_collection_results": {key: {"value": value} for key, value in fields.items()}}}
@@ -495,6 +557,7 @@ class LiveFlowTests(unittest.TestCase):
             return {**result, "modalidade_combinada": "presencial", "vaga_id": "V02"}
 
         self.providers.conversation = conversation
+        self.providers.conversation_authorized = AsyncMock(return_value=granted)
         self.providers.complete = extract
         self.assertEqual(self.token().status_code, 200)
         self.assertEqual(self.close_call().status_code, 202)
@@ -522,6 +585,49 @@ class LiveFlowTests(unittest.TestCase):
         self.assertTrue(call["transcript"])
         self.assertEqual(call["vaga_id"], "V02")
 
+    def test_natural_identity_and_compound_acceptance_reserve_the_slot(self):
+        response = "Claro, pode marcar."
+        self.use_structured_voice("Posso marcar presencial, para o dia cinco às oito e trinta?",
+                                  identity="Aham, sou eu mesmo.", authorization="Pode sim.",
+                                  answer=response, reported_answer=response)
+        call = self.call()
+        self.assertTrue(call["opt_in_lgpd"])
+        self.assertTrue(call["transcript"])
+        self.assertEqual(call["vaga_id"], "V02")
+
+    def test_a_backchannel_alone_does_not_confirm_identity(self):
+        self.use_structured_voice("Posso marcar presencial, para o dia cinco às oito e trinta?",
+                                  identity="Aham.", authorization="Pode sim.", granted=False)
+        self.assertFalse(self.call()["opt_in_lgpd"])
+        self.assertIsNone(self.call()["vaga_id"])
+
+    def test_a_compound_response_with_a_condition_does_not_reserve_the_slot(self):
+        response = "Claro, pode marcar, se for em outro dia."
+        self.use_structured_voice("Posso marcar presencial, para o dia cinco às oito e trinta?",
+                                  answer=response, reported_answer=response)
+        self.assertTrue(self.call()["opt_in_lgpd"])
+        self.assertIsNone(self.call()["vaga_id"])
+
+    def test_a_greeting_and_a_repeated_time_can_complete_the_call(self):
+        response = "Pode sim, cinco às oito e trinta."
+        self.use_structured_voice("Posso marcar presencial, para o dia cinco às oito e trinta?",
+                                  identity="Ééé, olá, sou eu, João.", authorization="Pode sim.",
+                                  answer=response, reported_answer=response)
+        self.assertTrue(self.call()["opt_in_lgpd"])
+        self.assertEqual(self.call()["vaga_id"], "V02")
+
+    def test_a_third_person_reply_does_not_confirm_identity(self):
+        self.use_structured_voice("Posso marcar presencial, para o dia cinco às oito e trinta?",
+                                  identity="Aham, pode falar com ele.", authorization="Pode sim.", granted=False)
+        self.assertFalse(self.call()["opt_in_lgpd"])
+
+    def test_future_confirmation_does_not_confirm_the_slot_now(self):
+        response = "Claro, pode marcar depois que eu confirmar."
+        self.use_structured_voice("Posso marcar presencial, para o dia cinco às oito e trinta?",
+                                  answer=response, reported_answer=response)
+        self.assertTrue(self.call()["opt_in_lgpd"])
+        self.assertIsNone(self.call()["vaga_id"])
+
     def test_repeated_syllable_does_not_hide_an_explicit_no(self):
         self.use_structured_voice("Posso marcar presencial, para o dia cinco às oito e trinta?",
                                   authorization="Sim.", withdrawn=True, refusal="N-não.")
@@ -540,7 +646,7 @@ class LiveFlowTests(unittest.TestCase):
 
     def test_echoing_a_permission_question_does_not_grant_authorization(self):
         self.use_structured_voice("Posso marcar presencial, para o dia cinco às oito e trinta?",
-                                  authorization="Pode?")
+                                  authorization="Pode?", granted=False)
         self.assertFalse(self.call()["opt_in_lgpd"])
         self.assertIsNone(self.call()["vaga_id"])
 
@@ -558,6 +664,25 @@ class LiveFlowTests(unittest.TestCase):
         self.use_structured_voice("Posso marcar presencial, para o dia cinco às oito e trinta?",
                                   answer="Pode marcar?", reported_answer="Pode marcar?")
         self.assertTrue(self.call()["opt_in_lgpd"])
+        self.assertIsNone(self.call()["vaga_id"])
+
+    def test_structured_false_prevents_booking_even_if_words_look_affirmative(self):
+        self.use_structured_voice("Posso marcar presencial, para o dia cinco às oito e trinta?",
+                                  appointment_granted=False)
+        self.assertTrue(self.call()["opt_in_lgpd"])
+        self.assertIsNone(self.call()["vaga_id"])
+
+    def test_true_booking_without_structured_evidence_is_not_reserved(self):
+        original = self.providers.conversation
+
+        async def no_evidence(conversation_id):
+            result = await original(conversation_id)
+            result["analysis"]["data_collection_results"] = {"proaps_agendamento_confirmado": {"value": True}}
+            return result
+
+        self.providers.conversation = no_evidence
+        self.assertEqual(self.token().status_code, 200)
+        self.assertEqual(self.close_call().status_code, 202)
         self.assertIsNone(self.call()["vaga_id"])
 
     def test_structured_voice_accepts_an_affirmative_reply_with_a_short_comment(self):
@@ -583,12 +708,13 @@ class LiveFlowTests(unittest.TestCase):
             self.fail("A detecção local de urgência não deve enviar uma transcrição sem autorização.")
 
         self.providers.conversation = conversation
+        self.providers.conversation_authorized = AsyncMock(return_value=False)
         self.providers.complete = extract
         self.assertEqual(self.token().status_code, 200)
         self.assertEqual(self.close_call().status_code, 202)
         call = self.call()
-        self.assertEqual(call["status_fluxo"], "URGENCIA_SAMU_UPA")
-        self.assertTrue(call["teleconsulta_bloqueada"])
+        self.assertEqual(call["status_fluxo"], "ENCAMINHADO_ACS")
+        self.assertFalse(call["opt_in_lgpd"])
         self.assertIsNone(call["vaga_id"])
 
     def test_preserves_authorized_transcript_and_slot_options_when_analysis_fails(self):

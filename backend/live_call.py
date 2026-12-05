@@ -2,6 +2,7 @@
 
 import json
 from datetime import date
+from time import time
 from typing import Annotated, Literal
 
 from fastapi import HTTPException
@@ -113,7 +114,7 @@ def bind_session(path, request, conversation_id, slots):
         ]
         connection.execute(
             "INSERT INTO chamadas_live (id, conversation_id, dados) VALUES (?, ?, ?)",
-            (call_id, conversation_id, json.dumps({"vagas_ofertadas": offered}, ensure_ascii=False)),
+            (call_id, conversation_id, json.dumps({"vagas_ofertadas": offered, "sessao_iniciada_em": int(time())}, ensure_ascii=False)),
         )
         contact.save_flow(connection, request.paciente_id, IN_CALL, call_id, priority)
         contact.record_action(
@@ -175,7 +176,7 @@ def processing_context(path, patient_id, call_id):
     if row is None:
         return None
     patient_data, call_data = row
-    return json.loads(patient_data), json.loads(call_data or "{}").get("vagas_ofertadas", [])
+    return json.loads(patient_data), json.loads(call_data or "{}")
 
 
 def finish_processing(path, patient_id, call_id, status, summary=None, requested_slot=None, modality=None, audio=None):
@@ -242,13 +243,22 @@ async def process(path, providers, request, call_id):
     context = processing_context(path, request.paciente_id, call_id)
     if context is None:
         return None
-    patient, slots = context
+    patient, call = context
+    slots = call.get("vagas_ofertadas", [])
+    unconfirmed = {"opt_in_lgpd": False, "recusa_explicita": False,
+                   "motivo_roteamento": "Autorização para o acompanhamento não confirmada na ligação."}
     try:
+        allowed = await providers.conversation_authorized(request.conversation_id, call.get("sessao_iniciada_em"))
+        if allowed is not True:
+            return finish_processing(path, request.paciente_id, call_id, contact.ACS, unconfirmed)
         result = await providers.conversation(request.conversation_id)
+        if any(voice_evidence.collected_value(result, key) is False
+               for key in ("proaps_consentimento_final", "proaps_identidade_confirmada")):
+            return finish_processing(path, request.paciente_id, call_id, contact.ACS, unconfirmed)
         turns = extract_turns(result)
-        allowed, refused = safety_router.consent(turns)
+        _, refused = safety_router.consent(turns)
         evidence = voice_evidence.collection(result)
-        allowed = not refused and (allowed or voice_evidence.authorized(turns, evidence))
+        allowed = not refused
         urgent = safety_router.has_alarm(turns)
         names = (patient["nome"], patient["primeiro_nome"])
         safe_turns = [dict(turn, message=sanitize(turn["message"], names)) for turn in turns]
@@ -269,10 +279,10 @@ async def process(path, providers, request, call_id):
         else:
             status, requested_slot, modality = safety_router.choose_route(patient, extraction, urgent, allowed)
             selected = next((slot for slot in slots if slot["id"] == requested_slot and slot["modalidade"] == modality), None)
-            if "proaps_pergunta_vaga" in evidence or "proaps_aceite_vaga" in evidence:
-                confirmed = voice_evidence.booking_matches(turns, evidence, selected, slots)
-            else:
-                confirmed = safety_router.booking_confirmed(turns, selected, slots)
+            confirmed = (
+                voice_evidence.collected_value(result, "proaps_agendamento_confirmado") is True
+                and voice_evidence.booking_matches(turns, evidence, selected, slots)
+            )
             if requested_slot is not None and not confirmed:
                 status, requested_slot, modality = contact.ACS, None, None
 
@@ -291,6 +301,7 @@ async def process(path, providers, request, call_id):
             "paciente_respondeu": bool(speech),
             "barreira_principal": extraction.get("barreira_principal") if allowed else None,
             "ia_usada": bool(extraction), "vagas_ofertadas": slots,
+            "sessao_iniciada_em": call.get("sessao_iniciada_em"),
         }
         if analysis_failed:
             summary["motivo_roteamento"] = "A transcrição foi salva. Tente analisar novamente antes de reservar a vaga."
