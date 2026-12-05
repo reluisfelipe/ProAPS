@@ -77,6 +77,7 @@ export type Marker = {
 }
 export type Outcome = { situacao: 'aberta' | 'resolvida'; pendencia: string; versao: number; justificativa: string; profissional_nome: string }
 export type Aftercare = {
+  acompanhamento_revogado_em?: string | null
   desfecho?: Outcome | null
   consulta_id: string | null
   plano_pos_consulta: { orientacao_simples: string; pergunta_teach_back: string; audio_url: string | null } | null
@@ -148,10 +149,10 @@ export const sendFollowupMessage = (id: string, consultation: string, marco: Ste
   post(aftercarePath(id) + '/mensagem', { consulta_id: consultation, marco, versao: version, texto: text })
 export const resetWorkflow = () => post('/api/demo/reset', { confirmar: true })
 
-export function synthesize(id: string, audio: Blob) {
+export function synthesize(id: string, audio: Blob, authorized: boolean) {
   const form = new FormData()
   form.append('audio', audio, 'consulta.' + (audio.type.split('/')[1]?.split(';')[0] || 'webm'))
-  return requestJson<{ consulta: Consultation }>(consultationPath(id) + '/sintetizar', { method: 'POST', body: form })
+  return requestJson<{ consulta: Consultation }>(consultationPath(id) + '/sintetizar', { method: 'POST', body: form, headers: { 'X-ProAPS-Audio-Autorizado': authorized ? 'sim' : 'nao' } })
 }
 export const revisePlan = (id: string, consultation: string, plano: string) =>
   post<{ consulta: Consultation }>(consultationPath(id) + '/sintetizar', { consulta_id: consultation, plano })

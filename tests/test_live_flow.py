@@ -152,6 +152,7 @@ class LiveFlowTests(unittest.TestCase):
         self.client = self.server.enter_context(TestClient(create_app(
             db_path=self.db_path, credentials=None, providers=self.providers,
         )))
+        self.client.headers["X-ProAPS-Audio-Autorizado"] = "sim"
         response = self.client.post("/api/login", json={"usuario": "jardimdopequi", "senha": "pequi123"})
         self.assertEqual(response.status_code, 200)
         sample = self.client.get("/api/importacoes/territorial/exemplo")
@@ -240,6 +241,29 @@ class LiveFlowTests(unittest.TestCase):
         self.assertEqual(followup["origem"], "Regra local")
         self.assertIn("RESPONDIDO", followup["regra"])
         self.assertEqual(followup["leitura"]["evidencias"], [followup["relato"]])
+
+    def test_recording_requires_explicit_attestation_before_transcription(self):
+        del self.client.headers["X-ProAPS-Audio-Autorizado"]
+        sample = {"audio": ("ensaio.webm", b"\x1a\x45\xdf\xa3ficticio", "audio/webm")}
+        with patch.object(self.providers, "scribe", new=AsyncMock()) as scribe:
+            for headers in ({}, {"X-ProAPS-Audio-Autorizado": "nao"}):
+                with self.subTest(headers=headers):
+                    result = self.client.post("/api/consultas/P01/sintetizar", files=sample, headers=headers)
+                    self.assertEqual(result.status_code, 409)
+            scribe.assert_not_awaited()
+
+    def test_followup_revocation_blocks_other_markers(self):
+        fields = self.dispatch_d2()
+        route = "/api/longitudinal/P01"
+        self.client.post(route + "/disparar", json={"marco": "D+7"}).raise_for_status()
+        with patch.object(self.providers, "complete", new=AsyncMock()) as model:
+            self.client.post(route + "/mensagem", json=dict(fields, marco="D+2", texto="Revogo meu consentimento.")).raise_for_status()
+            for endpoint, payload in (("disparar", {"marco": "D+30"}),
+                                      ("resposta", {"marco": "D+7", "resposta": "bem_tolerado"}),
+                                      ("mensagem", dict(fields, marco="D+7", texto="Boa tarde"))):
+                with self.subTest(endpoint=endpoint):
+                    self.assertEqual(self.client.post(route + "/" + endpoint, json=payload).status_code, 409)
+            model.assert_not_awaited()
 
     def test_draft_suppresses_unsupported_facts_even_with_a_real_quote(self):
         for quote in ("Relato fictício", "Exame que ninguém realizou", None):

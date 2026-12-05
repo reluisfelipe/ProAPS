@@ -40,6 +40,7 @@ class MessengerTests(unittest.TestCase):
         self.client = self.enterContext(TestClient(create_app(
             db_path=self.path, credentials=None, providers=self.providers,
         )))
+        self.client.headers["X-ProAPS-Audio-Autorizado"] = "sim"
         self.login(self.client)
         sample = self.client.get("/api/importacoes/territorial/exemplo").content
         self.assertEqual(self.client.post("/api/importacoes/territorial", content=sample,

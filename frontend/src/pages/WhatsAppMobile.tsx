@@ -26,7 +26,8 @@ export default function WhatsAppMobile() {
   const booking = slots.find(slot => slot.id === conversation?.vaga_id)
   const plan = aftercare.data?.plano_pos_consulta
   const markers = (aftercare.data?.regua ?? []).filter(marker => marker.status !== 'AGENDADO')
-  const pending = markers.filter(marker => marker.status === 'ENVIADO')
+  const revoked = Boolean(aftercare.data?.acompanhamento_revogado_em)
+  const pending = revoked ? [] : markers.filter(marker => marker.status === 'ENVIADO')
   const [selection, setSelection] = useState<Step>()
   const activeMarker = pending.find(marker => marker.marco === selection) ?? pending[0]
   const consultationId = aftercare.data?.consulta_id
@@ -142,6 +143,7 @@ export default function WhatsAppMobile() {
             </Notice>}
           </>}
           {plan && <div className="bubble in"><p>{plan.orientacao_simples}</p><p>{plan.pergunta_teach_back}</p><RecordedAudio src={plan.audio_url} label="Orientação em áudio" /></div>}
+          {revoked && <p role="status">Contato automático interrompido a seu pedido.</p>}
           {markers.map(marker => <Fragment key={marker.marco}>
             <div className="bubble in">
               <strong>{marker.marco} · {markerTitles[marker.marco]}</strong><p>{marker.mensagem}</p>
@@ -156,7 +158,7 @@ export default function WhatsAppMobile() {
                 {message.origem === 'ia' && <small className="chat-ai-label">Resposta predefinida · classificação assistida</small>}
                 <p>{message.texto}</p>
               </div>)}
-            {marker.status === 'ENVIADO' && !marker.triagem_pendente && !marker.alarme_dor_peito_pendente && <MarkerOptions marker={marker.marco} busy={busy}
+            {!revoked && marker.status === 'ENVIADO' && !marker.triagem_pendente && !marker.alarme_dor_peito_pendente && <MarkerOptions marker={marker.marco} busy={busy}
               answer={value => void reply(marker.marco, value)} />}
             {marker.resposta && marker.resposta !== 'sem_resposta' && !marker.resposta_digitada && <div className="bubble out">
               <p>{answers[marker.marco].find(([value]) => value === marker.resposta)?.[1] ?? 'Resposta registrada'}</p>

@@ -102,7 +102,7 @@ function Followup({ patient, signed }: { patient: Patient; signed: boolean }) {
   if (!signed) return <section className="surface"><Empty title="Aguardando assinatura da consulta" body="A equipe precisa validar o SOAP antes de enviar lembretes." /></section>
   if (resource.error) return <Notice tone="red"><span role="alert">{resource.error}</span><button onClick={() => void resource.retry()}>Tentar novamente</button></Notice>
   if (!resource.data) return <Loading label="Carregando o acompanhamento" />
-  const { plano_pos_consulta: plan, regua, desfecho, consulta_id } = resource.data
+  const { plano_pos_consulta: plan, regua, desfecho, consulta_id, acompanhamento_revogado_em } = resource.data
   const outcome = desfecho?.pendencia === patient.gap ? desfecho : null
 
   async function send(marker: Parameters<typeof sendMarker>[1]) {
@@ -160,6 +160,7 @@ function Followup({ patient, signed }: { patient: Patient; signed: boolean }) {
     {(!plan || !plan.audio_url) && <button type="button" disabled={busy}
       onClick={() => void retryPlan()}>{plan ? 'Gerar áudio da orientação' : 'Preparar orientações ao paciente'}</button>}
     {error && <p role="alert">{error}</p>}
+    {acompanhamento_revogado_em && <p>Contato automático interrompido a pedido da pessoa.</p>}
     <div className="steps">
       {regua.map(marker => <article className="step" key={marker.marco}>
         <strong>{marker.marco}</strong><h3>{markerTitles[marker.marco]}</h3>
@@ -168,7 +169,7 @@ function Followup({ patient, signed }: { patient: Patient; signed: boolean }) {
         {marker.resposta === 'urgencia' ? <Badge tone="red">Urgência relatada</Badge> :
           marker.requer_revisao && <Badge tone="amber">Requer revisão da equipe</Badge>}
         {marker.vaga_id && <p>Vaga de renovação {marker.vaga_id}</p>}
-        <Button variant="demo" disabled={busy || marker.status !== 'AGENDADO'} onClick={() => void send(marker.marco)}>Disparar {marker.marco} agora</Button>
+        <Button variant="demo" disabled={busy || Boolean(acompanhamento_revogado_em) || marker.status !== 'AGENDADO'} onClick={() => void send(marker.marco)}>Disparar {marker.marco} agora</Button>
       </article>)}
     </div>
     <div className="action-stack">

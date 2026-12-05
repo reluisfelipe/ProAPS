@@ -259,6 +259,8 @@ def save_draft(path, patient_id, call_id, slot_id, previous, draft, audio=None, 
         previous_audio = current.get("audio_consulta_url") if current else None
         if audio is not None:
             media_id = f"consulta-{consultation_id}-{sha256(audio).hexdigest()[:16]}"
+            contact.record_action(connection, patient_id, "ETAPA_5", "PROFISSIONAL_SAUDE", "Equipe da UBS",
+                                  "AUTORIZACAO_AUDIO_ATESTADA", {"consulta_id": consultation_id})
             database.store_audio(connection, media_id, (audio, mime))
             data["audio_consulta_url"] = f"/api/audio/{media_id}"
         elif previous_audio:
@@ -301,6 +303,8 @@ async def read_input(request: Request):
             raise HTTPException(422, "Informe a consulta e o plano para revisar o semáforo.") from error
     if mime != "multipart/form-data":
         raise HTTPException(415, "Envie o áudio sintético ou uma revisão do plano.")
+    if request.headers.get("X-ProAPS-Audio-Autorizado") != "sim":
+        raise HTTPException(409, "Confirme a autorização de ambos os participantes para processar o áudio sintético.")
     try:
         form = await MultiPartParser(request.headers, body_stream(request, MAX_MEDIA + 4096), max_files=1, max_fields=0).parse()
     except MultiPartException as error:
@@ -342,7 +346,12 @@ def verified_sources(draft, payload):
 def ground_soap(draft, payload):
     sources = verified_sources(draft, payload)
     # A citação sustenta apenas o texto presente na fonte, nunca uma afirmação adicional.
-    kept = [s for s in sources if s["afirmacao"] == s["trecho"]]
+    statements = set()
+    for line in payload["transcricao"].splitlines():
+        line = re.sub(r"^speaker_[^: ]+:\s*", "", line.strip())
+        statements.update(part.strip().rstrip(".!?") for part in re.split(r"(?<=[.!?])\s+", line))
+    kept = [s for s in sources if s["afirmacao"] == s["trecho"] and
+            (s["origem"] == "prontuario" or s["trecho"].strip().rstrip(".!?") in statements)]
     fields = {s["campo"] for s in kept}
     draft["soap"] = {field: value if field in fields else None for field, value in draft["soap"].items()}
     draft["fontes_soap"] = kept
@@ -502,6 +511,8 @@ def marker_data(connection, patient_id, marker):
     data = load_consultation(connection, patient_id)
     if not data or data["status"] != "VALIDADO":
         raise HTTPException(409, "Valide a consulta antes de usar o acompanhamento.")
+    if data.get("acompanhamento_revogado_em"):
+        raise HTTPException(409, "Contato automático interrompido a pedido da pessoa.")
     return data, next(item for item in data["regua"] if item["marco"] == marker)
 
 
@@ -638,11 +649,12 @@ async def followup_message(path, providers, patient_id, message):
         else:
             turns = (entry["texto"] for entry in reversed(history) if entry["autor"] == "paciente")
             alarm = safety_router.clarify_referenced_alarm(message.texto, pending, turns) or pending
+    revoking = bool(safety_router.REFUSAL.search(normalized))
     if alarm == "sinal_alarme":
         action = "urgencia"
     elif alarm == "avaliacao_upa":
         action = "avaliacao_upa"
-    elif safety_router.REFUSAL.search(normalized):
+    elif revoking:
         action = "recusa"
     elif not private and not alarm and not resume:
         previous_markers = [
@@ -713,6 +725,10 @@ async def followup_message(path, providers, patient_id, message):
         connection.execute("BEGIN IMMEDIATE")
         data, item = marker_data(connection, patient_id, message.marco)
         check_followup_message(data, item, message)
+        if revoking:
+            data["acompanhamento_revogado_em"] = timestamp()
+            contact.record_action(connection, patient_id, "ETAPA_6", "PACIENTE", "Paciente sintético",
+                                  "ACOMPANHAMENTO_REVOGADO", {"consulta_id": data["id"], "marco": message.marco})
         answer = {"autor": "ubs", "texto": response}
         if used_ai:
             answer["origem"] = "ia"

@@ -20,6 +20,7 @@ export default function ConsultationAudio({ patientId, withTab, joined, ended, o
   const [preview, setPreview] = useState('')
   const [status, setStatus] = useState('')
   const [error, setError] = useState('')
+  const [authorized, setAuthorized] = useState(false)
   const supported = canRecordConsultation(withTab)
 
   useEffect(() => () => capture.current?.abort(), [])
@@ -34,12 +35,12 @@ export default function ConsultationAudio({ patientId, withTab, joined, ended, o
   }, [audio])
 
   const send = useCallback(async (clip: Blob) => {
-    if (submitting.current) return
+    if (!authorized || submitting.current) return
     submitting.current = true
     setPhase('sending')
     setError('')
     try {
-      const { consulta } = await synthesize(patientId, clip)
+      const { consulta } = await synthesize(patientId, clip, authorized)
       onDraft(consulta)
     } catch (failure) {
       setError(errorMessage(failure))
@@ -48,7 +49,7 @@ export default function ConsultationAudio({ patientId, withTab, joined, ended, o
       submitting.current = false
       setPhase('idle')
     }
-  }, [patientId, onDraft])
+  }, [patientId, onDraft, authorized])
 
   useEffect(() => {
     if (!ended) {
@@ -72,7 +73,7 @@ export default function ConsultationAudio({ patientId, withTab, joined, ended, o
   }, [withTab, ended, send])
 
   async function start() {
-    if (capture.current || submitting.current) return
+    if (!authorized || capture.current || submitting.current) return
     const controller = new AbortController()
     capture.current = controller
     formerRecording.current = null
@@ -118,6 +119,8 @@ export default function ConsultationAudio({ patientId, withTab, joined, ended, o
 
   return <div className="consultation-step">
     <h3><AudioLines size={18} aria-hidden="true" /> Áudio da consulta</h3>
+    <label><input type="checkbox" checked={authorized} disabled={phase !== 'idle'}
+      onChange={e => setAuthorized(e.target.checked)} /> Confirmo que ambos os participantes autorizaram a gravação e o processamento externo deste áudio sintético.</label>
     {withTab && supported && !joined && !ended && phase === 'idle' && !audio &&
       <p>Entre na sala da equipe para gravar as duas vozes ou anexe um áudio da consulta.</p>}
     {joined && supported && phase === 'idle' && !audio &&
@@ -125,10 +128,10 @@ export default function ConsultationAudio({ patientId, withTab, joined, ended, o
     {!supported && <p>{withTab ? 'Para gravar as duas vozes, abra a sala da equipe no Chrome ou Edge em um computador.' :
       'A gravação do microfone está indisponível neste navegador. Anexe um áudio sintético.'}</p>}
     {phase === 'idle' && !audio && (!withTab || joined) && <div className="action-stack">
-      <button type="button" className="primary" disabled={!supported} onClick={() => void start()}>
+      <button type="button" className="primary" disabled={!supported || !authorized} onClick={() => void start()}>
         <Mic size={16} /> {withTab ? 'Iniciar e gravar consulta' : 'Gravar microfone'}
       </button>
-      {withTab && (!supported || error) && <button type="button" onClick={onSkipRecording}>Liberar convidado sem gravar</button>}
+      {withTab && <button type="button" onClick={onSkipRecording}>Liberar convidado sem gravar</button>}
     </div>}
     {phase === 'preparing' && <p role="status">Aguardando a permissão do navegador para gravar…</p>}
     {phase === 'recording' && <p role="status">{withTab ? 'Gravando as duas vozes. Ao encerrar a consulta, o rascunho será gerado automaticamente.' : 'Gravando o microfone…'}</p>}
@@ -164,7 +167,7 @@ export default function ConsultationAudio({ patientId, withTab, joined, ended, o
       </div>
       {audio && preview && <audio controls preload="metadata" aria-label="Prévia do áudio da consulta" src={preview} />}
       <div className="action-stack">
-        <button className="primary" type="button" disabled={!audio}
+        <button className="primary" type="button" disabled={!audio || !authorized}
           onClick={() => { if (audio) void send(audio) }}>Gerar rascunho com o áudio</button>
       </div>
     </>}
