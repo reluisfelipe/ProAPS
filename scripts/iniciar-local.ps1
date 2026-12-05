@@ -21,7 +21,7 @@ try {
     }
     if (Test-Path -LiteralPath '.env' -PathType Leaf) {
         Get-Content -Encoding utf8 -LiteralPath '.env' | ForEach-Object {
-            if ($_ -match '^(ELEVENLABS_(?:API_KEY|AGENT_ID|VOICE_ID|SCRIBE_MODEL)|AMD_(?:API_KEY|MODEL))=(.*)$') {
+            if ($_ -match '^(ELEVENLABS_(?:API_KEY|AGENT_ID|VOICE_ID|SCRIBE_MODEL)|AMD_(?:API_KEY|MODEL|MESSENGER_MODEL))=(.*)$') {
                 $serviceKey = $Matches[1]
                 $serviceValue = $Matches[2].Trim()
                 if ($serviceValue -and -not [Environment]::GetEnvironmentVariable($serviceKey)) {

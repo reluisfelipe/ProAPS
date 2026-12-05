@@ -26,13 +26,15 @@ export default function WhatsAppMobile() {
   const booking = slots.find(slot => slot.id === conversation?.vaga_id)
   const plan = aftercare.data?.plano_pos_consulta
   const markers = (aftercare.data?.regua ?? []).filter(marker => marker.status !== 'AGENDADO')
-  const activeD2 = markers.find(marker => marker.marco === 'D+2' && marker.status === 'ENVIADO')
+  const pending = markers.filter(marker => marker.status === 'ENVIADO')
+  const [selection, setSelection] = useState<Step>()
+  const activeMarker = pending.find(marker => marker.marco === selection) ?? pending[0]
   const consultationId = aftercare.data?.consulta_id
   const bottom = useRef<HTMLDivElement>(null)
   const [busy, setBusy] = useState(false)
   const [sendingText, setSendingText] = useState(false)
   const [error, setError] = useState('')
-  useEffect(() => { bottom.current?.scrollIntoView({ block: 'center' }) }, [id, conversation?.versao, markers.length, activeD2?.versao_chat, sendingText])
+  useEffect(() => { bottom.current?.scrollIntoView({ block: 'center' }) }, [id, conversation?.versao, markers.length, activeMarker?.versao_chat, sendingText])
 
   async function reply(marker: Step, value: string) {
     if (!patient) return
@@ -67,14 +69,14 @@ export default function WhatsAppMobile() {
     }
   }
 
-  async function sendD2(text: string) {
-    if (!patient || !consultationId || !activeD2 || busy) return false
+  async function sendMarkerText(text: string) {
+    if (!patient || !consultationId || !activeMarker || busy) return false
     if (!requested) setParams({ paciente: patient.id }, { replace: true })
     setBusy(true)
     setSendingText(true)
     setError('')
     try {
-      await sendFollowupMessage(patient.id, consultationId, activeD2.versao_chat ?? 0, text)
+      await sendFollowupMessage(patient.id, consultationId, activeMarker.marco, activeMarker.versao_chat ?? 0, text)
       return true
     } catch (failure) {
       setError(errorMessage(failure))
@@ -154,7 +156,7 @@ export default function WhatsAppMobile() {
                 {message.origem === 'ia' && <small className="chat-ai-label">Assistente de IA da UBS</small>}
                 <p>{message.texto}</p>
               </div>)}
-            {marker.status === 'ENVIADO' && <MarkerOptions marker={marker.marco} busy={busy}
+            {marker.status === 'ENVIADO' && !marker.triagem_pendente && !marker.alarme_dor_peito_pendente && <MarkerOptions marker={marker.marco} busy={busy}
               answer={value => void reply(marker.marco, value)} />}
             {marker.resposta && marker.resposta !== 'sem_resposta' && !marker.resposta_digitada && <div className="bubble out">
               <p>{answers[marker.marco].find(([value]) => value === marker.resposta)?.[1] ?? 'Resposta registrada'}</p>
@@ -166,8 +168,17 @@ export default function WhatsAppMobile() {
             answer={(action, slot) => void respond(action, { vaga_id: slot })} />}
         </div>}
     </main>
-    {activeD2 && consultationId ?
-      <MessengerComposer key={consultationId} busy={busy} placeholder="Responda ao lembrete da farmácia" sendMessage={sendD2} /> :
+    {activeMarker && consultationId ?
+      <div>
+        {pending.length > 1 && <label>Responder ao lembrete
+          <select value={activeMarker.marco} disabled={busy}
+            onChange={event => setSelection(event.target.value as Step)}>
+            {pending.map(marker => <option key={marker.marco} value={marker.marco}>{marker.marco} · {markerTitles[marker.marco]}</option>)}
+          </select>
+        </label>}
+        <MessengerComposer key={consultationId + activeMarker.marco} busy={busy}
+          placeholder={'Responder a ' + activeMarker.marco + ' · ' + markerTitles[activeMarker.marco]} sendMessage={sendMarkerText} />
+      </div> :
       conversation && conversation.etapa !== 'encerrado' &&
       <MessengerComposer key={conversation.chamada_id} busy={busy}
         placeholder={conversation.etapa === 'agendamento' && conversation.vagas.length ? 'Confirmo ' + conversation.vagas[0].id : undefined}

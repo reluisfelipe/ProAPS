@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock, patch
 import httpx
 from fastapi.testclient import TestClient
 
-from backend import consultation, contact, database
+from backend import consultation, contact, database, messenger
 from backend.main import create_app
 from backend.providers import ProviderError, ProviderNotConfigured, Providers
 
@@ -64,6 +64,29 @@ class FakeProviders:
 
     async def speech(self, text):
         return b"ID3-ficticio", "audio/mpeg"
+
+
+class MessengerProviderTests(unittest.IsolatedAsyncioTestCase):
+    async def test_classification_retries_a_temporary_failure(self):
+        responses = iter([
+            httpx.Response(503, headers={"Retry-After": "0"}),
+            httpx.Response(200, json={"choices": [{"message": {"content": '{"acao":"incompleta"}'}}]}),
+        ])
+        async with httpx.AsyncClient(transport=httpx.MockTransport(lambda request: next(responses))) as client:
+            provider = Providers(client, amd_model="modelo-ficticio")
+            provider.amd_key = "chave-ficticia"
+            result = await messenger.classify_message(provider, "teste", {"mensagem": "texto sintético"})
+        self.assertEqual(result, ({"acao": "incompleta"}, None))
+
+    async def test_long_rate_limit_keeps_the_turn_open_without_retrying(self):
+        def respond(request):
+            return httpx.Response(429, headers={"Retry-After": "60"})
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            provider = Providers(client, amd_model="modelo-ficticio")
+            provider.amd_key = "chave-ficticia"
+            result = await messenger.classify_message(provider, "teste", {"mensagem": "texto sintético"})
+        self.assertEqual(result, (None, "limite_requisicoes"))
 
 
 class VoiceProviderTests(unittest.IsolatedAsyncioTestCase):
@@ -183,6 +206,75 @@ class LiveFlowTests(unittest.TestCase):
         audit = self.client.get("/api/pacientes/P01/auditoria").json()["audit_logs"]
         self.assertIn("MENSAGEM_LONGITUDINAL_CLASSIFICADA", [event["acao"] for event in audit])
         self.assertFalse(any(text in str(event["detalhes"]) for event in audit))
+
+    def test_followup_preserves_partial_answer_and_current_question_during_timeout(self):
+        fields = self.dispatch_d2()
+        url = "/api/longitudinal/P01/mensagem"
+        text = "Voltei da farmácia com a caixinha."
+        with patch.object(self.providers, "complete", new=AsyncMock(side_effect=[
+            {"acao": "confirmar_uso", "trecho": text}, TimeoutError(), TimeoutError(),
+        ])) as model:
+            first = self.client.post(url, json={**fields, "texto": text}).raise_for_status().json()["marco"]
+            self.assertEqual(first["pergunta_pendente"], "confirmar_uso")
+            first_question = first["mensagens"][-1]["texto"]
+            next_turn = self.client.post(url, json={**fields, "versao": 1, "texto": "Não sei explicar."})
+            self.assertEqual(model.await_args.args[1]["pergunta_ubs"], first_question)
+            self.assertEqual(next_turn.json()["marco"]["status"], "ENVIADO")
+            done = self.client.post(url, json={**fields, "versao": 2, "texto": "Sim, consegui."})
+            self.assertEqual(done.json()["marco"]["resposta"], "retirei")
+
+    def test_followups_are_independent_and_urgency_blocks_renewal(self):
+        fields = self.dispatch_d2()
+        url = "/api/longitudinal/P01"
+        for marker in ("D+7", "D+30", "D-5"):
+            self.client.post(url + "/disparar", json={"marco": marker}).raise_for_status()
+        uncertain = self.client.post(url + "/mensagem", json={
+            **fields, "marco": "D+7", "texto": "Minha mãe teve dor no peito ontem.",
+        }).json()["marco"]
+        self.assertTrue(uncertain["triagem_pendente"])
+        shortcut = self.client.post(url + "/resposta", json={"marco": "D+7", "resposta": "bem_tolerado"})
+        self.assertEqual(shortcut.status_code, 409)
+        redirected = self.client.post(url + "/mensagem", json={
+            **fields, "marco": "D+7", "versao": 1, "texto": "Na verdade é comigo agora.",
+        }).json()["marco"]
+        self.assertEqual(redirected["triagem_pendente"], "alarme_dor_peito")
+        with patch("backend.consultation.book_renewal") as book:
+            renewal = self.client.post(url + "/resposta", json={"marco": "D-5", "resposta": "quero_renovar"})
+            self.assertTrue(renewal.json()["marco"]["requer_revisao"])
+            book.assert_not_called()
+        state = self.client.get(url).json()["regua"]
+        self.assertEqual(next(item for item in state if item["marco"] == "D+30")["status"], "ENVIADO")
+
+    def test_partial_plan_and_renewed_prescription_when_ai_times_out(self):
+        fields = self.dispatch_d2()
+        url = "/api/longitudinal/P01"
+        cases = [
+            ("D+30", "Entre um plantão e outro só dei conta da metade do combinado.", "dificuldade"),
+            ("D-5", "Resolvi isso ontem, a via nova já está comigo.", "ja_renovei"),
+        ]
+        with patch.object(self.providers, "complete", new=AsyncMock(side_effect=TimeoutError)):
+            for marker, text, expected in cases:
+                self.client.post(url + "/disparar", json={"marco": marker}).raise_for_status()
+                item = self.client.post(url + "/mensagem", json={**fields, "marco": marker, "texto": text})
+                self.assertEqual(item.json()["marco"]["resposta"], expected)
+
+    def test_renewal_by_text_requires_explicit_confirmation(self):
+        fields = self.dispatch_d2()
+        url = "/api/longitudinal/P01"
+        self.client.post(url + "/disparar", json={"marco": "D-5"}).raise_for_status()
+        with patch.object(self.providers, "complete", new=AsyncMock(side_effect=[
+            {"acao": "quero_renovar", "trecho": "via nova"},
+            {"acao": "confirmar_pedido", "trecho": "Pode deixar o pedido com a equipe"},
+        ])):
+            for version, text in enumerate(["Queria uma via nova", "Pode deixar o pedido com a equipe"]):
+                item = self.client.post(url + "/mensagem", json={
+                    **fields, "marco": "D-5", "versao": version, "texto": text,
+                }).raise_for_status().json()["marco"]
+                if version == 0:
+                    self.assertEqual(item["status"], "ENVIADO")
+                    self.assertIsNone(item.get("vaga_id"))
+                else:
+                    self.assertEqual(item["resposta"], "quero_renovar")
 
     def test_d2_without_provider_keeps_chat_open_and_preserves_quick_reply(self):
         message = self.dispatch_d2()

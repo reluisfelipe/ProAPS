@@ -68,6 +68,8 @@ export type Marker = {
   resposta: string | null
   requer_revisao?: boolean
   vaga_id?: string | null
+  triagem_pendente?: string
+  alarme_dor_peito_pendente?: string | boolean
   versao_chat?: number
   resposta_digitada?: boolean
   mensagens?: MessengerConversation['mensagens']
@@ -137,8 +139,8 @@ export const getAudit = (id: string, signal?: AbortSignal) =>
   requestJson<{ audit_logs: AuditLog[] }>(patientPath(id) + '/auditoria', { signal })
 export const sendMarker = (id: string, marco: Step) => post(aftercarePath(id) + '/disparar', { marco })
 export const answerMarker = (id: string, marco: Step, resposta: string) => post(aftercarePath(id) + '/resposta', { marco, resposta })
-export const sendFollowupMessage = (id: string, consultation: string, version: number, text: string) =>
-  post(aftercarePath(id) + '/mensagem', { consulta_id: consultation, versao: version, texto: text })
+export const sendFollowupMessage = (id: string, consultation: string, marco: Step, version: number, text: string) =>
+  post(aftercarePath(id) + '/mensagem', { consulta_id: consultation, marco, versao: version, texto: text })
 export const resetWorkflow = () => post('/api/demo/reset', { confirmar: true })
 
 export function synthesize(id: string, audio: Blob) {

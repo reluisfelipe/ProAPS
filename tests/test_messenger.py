@@ -81,6 +81,82 @@ class MessengerTests(unittest.TestCase):
         clear = self.answer(patient, consent, "sem_sinal_alarme")
         return self.answer(patient, clear, "horario_trabalho")
 
+    def test_two_barriers_and_ordinal_answer_survive_reload_and_timeout(self):
+        async def classify(prompt, payload):
+            if "plantão" not in payload["mensagem"]:
+                raise TimeoutError
+            return {"acao": "esclarecer_barreiras", "barreiras": [
+                {"acao": "horario_trabalho", "trecho": "plantão"},
+                {"acao": "transporte", "trecho": "carona"},
+            ]}
+
+        self.providers.complete = classify
+        patient = "P01"
+        conversation = self.answer(patient, self.start(patient), "aceitar")
+        conversation = self.answer(patient, conversation, "sem_sinal_alarme")
+        pending = self.answer(patient, conversation, "mensagem", text="Foi o plantão e também a carona.")
+        self.assertIn("horário de trabalho e dificuldade de transporte", pending["mensagens"][-1]["texto"])
+        self.assertEqual(pending["vagas"], [])
+        offered = self.answer(patient, self.get(patient), "mensagem", text="A segunda pesa mais.")
+        self.assertTrue(offered["vagas"])
+        self.assertIsNone(offered["vaga_id"])
+
+    def test_ambiguous_multi_barrier_is_not_reduced_to_one_by_the_model(self):
+        async def classify(prompt, payload):
+            return {"acao": "transporte", "trecho": "dependo de carona"}
+
+        self.providers.complete = classify
+        patient = "P01"
+        state = self.answer(patient, self.start(patient), "aceitar")
+        state = self.answer(patient, state, "sem_sinal_alarme")
+        state = self.answer(patient, state, "mensagem", text=(
+            "O plantão termina depois que a unidade fecha. Até nos dias de folga dependo de carona."
+        ))
+        self.assertIn("Qual dos dois", state["mensagens"][-1]["texto"])
+        self.assertEqual(state["vagas"], [])
+        state = self.answer(patient, self.get(patient), "mensagem", text="A segunda pesa mais.")
+        self.assertEqual(state["etapa"], "agendamento")
+        self.assertIsNone(state["vaga_id"])
+
+    def test_correction_about_transport_keeps_the_actual_barrier(self):
+        async def unavailable(*args):
+            raise TimeoutError
+
+        self.providers.complete = unavailable
+        patient = "P01"
+        state = self.answer(patient, self.start(patient), "aceitar")
+        state = self.answer(patient, state, "sem_sinal_alarme")
+        state = self.answer(patient, state, "mensagem", text="Não foi o ônibus, mas estava trabalhando.")
+        self.assertEqual(state["etapa"], "agendamento")
+        with database.connect(self.path) as db:
+            state = json.loads(db.execute("SELECT dados FROM conversas_mensageiro WHERE chamada_id = ?",
+                                          (state["chamada_id"],)).fetchone()[0])
+        self.assertEqual(state["barreira"], "horario_trabalho")
+
+    def test_yes_to_personal_symptom_asks_for_description_and_blocks_booking(self):
+        patient = "P01"
+        state = self.answer(patient, self.start(patient), "aceitar")
+        state = self.answer(patient, state, "mensagem", text="E se eu tiver falta de ar?")
+        state = self.answer(patient, state, "mensagem", text="Isso mesmo.")
+        self.assertIn("quando começou", state["mensagens"][-1]["texto"])
+        self.assertTrue(state["triagem_aguarda_detalhe"])
+        state = self.answer(patient, state, "sem_sinal_alarme")
+        self.assertEqual(state["etapa"], "sinais")
+        self.assertEqual(state["vagas"], [])
+
+    def test_other_person_cannot_erase_unresolved_chest_pain(self):
+        patient = "P02"
+        state = self.answer(patient, self.start(patient), "aceitar")
+        for text in ("Tenho dor fraca no peito, mas minha mãe teve dor no peito ontem.",
+                     "Minha mãe também teve dor no peito ontem.", "Queria marcar uma consulta."):
+            state = self.answer(patient, state, "mensagem", text=text)
+            self.assertTrue(state["triagem_aguarda_detalhe"])
+            self.assertEqual(state["vagas"], [])
+        state = self.answer(patient, self.get(patient), "mensagem", text="Foi aparecendo devagar.")
+        self.assertIn("Além da dor", state["mensagens"][-1]["texto"])
+        upa = self.answer(patient, state, "mensagem", text="Nenhum deles.")
+        self.assertEqual(upa["destino_urgencia"], "UPA")
+
     def test_legacy_rehearsal_with_a_reply_routes_to_acs_without_offering_slots(self):
         patient = "P03"
         initial = self.start(patient)
