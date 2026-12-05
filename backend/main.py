@@ -13,7 +13,7 @@ import httpx
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StringConstraints
 
@@ -76,6 +76,7 @@ def valid_credentials(authorization, expected):
 def create_app(*, db_path=None, credentials=READ_CREDENTIALS, providers=None):
     path = Path(db_path or os.getenv("PROAPS_DB_PATH") or DATA_DIR / "proaps.db")
     hosted = hosted_demo()
+    public_demo = os.getenv("PROAPS_DEMO_PUBLIC", "").lower() in {"true", "1"}
     public_origin = os.getenv("PROAPS_PUBLIC_ORIGIN") or None
     if credentials is READ_CREDENTIALS:
         credentials = demo_credentials()
@@ -106,14 +107,15 @@ def create_app(*, db_path=None, credentials=READ_CREDENTIALS, providers=None):
     voice_tokens = {}
     aftercare_locks = {}
 
-    async def socket_access(websocket):
-        basic = credentials and valid_credentials(websocket.headers.get("authorization", ""), credentials)
-        return basic or await run_in_threadpool(ubs_auth.authenticated, path, websocket)
+    async def has_demo_access(connection):
+        if public_demo or (credentials and valid_credentials(connection.headers.get("authorization", ""), credentials)):
+            return True
+        return await run_in_threadpool(ubs_auth.authenticated, path, connection)
 
     async def publish_event(event):
         async def send(websocket):
             try:
-                if not await socket_access(websocket):
+                if not await has_demo_access(websocket):
                     demo_sockets.discard(websocket)
                     await websocket.close(code=1008)
                     return
@@ -123,18 +125,14 @@ def create_app(*, db_path=None, credentials=READ_CREDENTIALS, providers=None):
 
         await asyncio.gather(*(send(websocket) for websocket in tuple(demo_sockets)))
 
-    ubs_auth.register_routes(app, path, credentials, hosted=hosted)
+    ubs_auth.register_routes(app, path, credentials, hosted=hosted, public_demo=public_demo)
 
     @app.middleware("http")
     async def demo_access(request, call_next):
         route = request.url.path
         protected = route.startswith("/api/") and route not in PUBLIC_SESSION_ROUTES
-        if protected and (route != "/api/health" or credentials):
-            basic = credentials and valid_credentials(request.headers.get("authorization", ""), credentials)
-            if not basic and not await run_in_threadpool(ubs_auth.authenticated, path, request):
-                response = JSONResponse({"detail": "Entre com as credenciais da UBS."}, status_code=401)
-            else:
-                response = await call_next(request)
+        if protected and (route != "/api/health" or credentials) and not await has_demo_access(request):
+            response = JSONResponse({"detail": "Entre com as credenciais da UBS."}, status_code=401)
         else:
             response = await call_next(request)
         response.headers["Cache-Control"] = "no-store"
@@ -215,7 +213,7 @@ def create_app(*, db_path=None, credentials=READ_CREDENTIALS, providers=None):
         if origin != expected_origin:
             await websocket.close(code=1008)
             return
-        if not await socket_access(websocket):
+        if not await has_demo_access(websocket):
             await websocket.close(code=1008)
             return
 
@@ -494,6 +492,11 @@ def create_app(*, db_path=None, credentials=READ_CREDENTIALS, providers=None):
 
     @app.get("/")
     @app.get("/login")
+    def portal_entry():
+        if public_demo:
+            return RedirectResponse("/inicio")
+        return panel()
+
     @app.get("/inicio")
     @app.get("/painel")
     @app.get("/acs")

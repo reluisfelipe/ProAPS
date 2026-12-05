@@ -4,7 +4,7 @@ import type { BondStatus, FlowStatus, Metric, Patient, Slot, Stratification, Vac
 
 export type Unit = { nome: string; municipio: string }
 export const bloodPressureLabel = 'Pressão arterial'
-type Session = { autenticada: boolean; ubs: Unit | null }
+export type Session = { autenticada: boolean; publica?: boolean; ubs: Unit | null }
 type SourceBond = 'bom' | 'fragil' | 'em_estabilizacao'
 type ReportedPatient = {
   id: string
