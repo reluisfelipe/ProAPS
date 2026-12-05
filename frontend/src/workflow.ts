@@ -26,12 +26,12 @@ export type Call = {
 }
 export type MessengerAction = 'aceitar' | 'recusar' | 'sinal_alarme' | 'sem_sinal_alarme' | 'incompleta' | 'sem_resposta'
   | 'horario_trabalho' | 'falta_tempo' | 'transporte' | 'efeito_colateral' | 'falta_insumo' | 'duvida_uso' | 'nenhuma'
-  | 'pedir_horarios' | 'confirmar_vaga' | 'sem_vaga' | 'nao_posso_agendar' | 'mensagem'
+  | 'pedir_horarios' | 'adiar_consulta' | 'confirmar_vaga' | 'sem_vaga' | 'nao_posso_agendar' | 'mensagem'
 export type MessengerConversation = {
   chamada_id: string
   status_fluxo: FlowStatus
   versao: number
-  etapa: 'consentimento' | 'sinais' | 'barreira' | 'agendamento' | 'encerrado'
+  etapa: 'consentimento' | 'sinais' | 'barreira' | 'convite_consulta' | 'agendamento' | 'encerrado'
   triagem_aguarda_detalhe?: boolean
   destino_urgencia?: 'SAMU' | 'UPA' | null
   mensagem_inicial: AudioMessage

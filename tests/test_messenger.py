@@ -6,7 +6,7 @@ import unittest
 import httpx
 from fastapi.testclient import TestClient
 
-from backend import database
+from backend import database, messenger
 from backend.main import create_app
 from backend.providers import AMD_URL, ProviderError, Providers
 from test_live_flow import FakeProviders
@@ -79,12 +79,14 @@ class MessengerTests(unittest.TestCase):
     def reach_booking(self, patient, conversation):
         consent = self.answer(patient, conversation, "aceitar")
         clear = self.answer(patient, consent, "sem_sinal_alarme")
-        return self.answer(patient, clear, "horario_trabalho")
+        invitation = self.answer(patient, clear, "horario_trabalho")
+        return self.answer(patient, invitation, "pedir_horarios") if invitation["etapa"] == "convite_consulta" else invitation
 
-    def test_two_barriers_and_ordinal_answer_survive_reload_and_timeout(self):
+    def test_two_barriers_and_ordinal_answer_keep_the_order_after_reload(self):
+        classified = []
+
         async def classify(prompt, payload):
-            if "plantão" not in payload["mensagem"]:
-                raise TimeoutError
+            classified.append(payload["mensagem"])
             return {"acao": "esclarecer_barreiras", "barreiras": [
                 {"acao": "horario_trabalho", "trecho": "plantão"},
                 {"acao": "transporte", "trecho": "carona"},
@@ -98,8 +100,12 @@ class MessengerTests(unittest.TestCase):
         self.assertIn("horário de trabalho e dificuldade de transporte", pending["mensagens"][-1]["texto"])
         self.assertEqual(pending["vagas"], [])
         offered = self.answer(patient, self.get(patient), "mensagem", text="A segunda pesa mais.")
-        self.assertTrue(offered["vagas"])
+        self.assertEqual(offered["etapa"], "convite_consulta")
+        self.assertFalse(offered["vagas"])
         self.assertIsNone(offered["vaga_id"])
+        self.assertEqual(classified, ["Foi o plantão e também a carona."])
+        with database.connect(self.path) as db:
+            self.assertEqual(messenger.load_state(db, offered["chamada_id"])["barreira"], "transporte")
 
     def test_ambiguous_multi_barrier_is_not_reduced_to_one_by_the_model(self):
         async def classify(prompt, payload):
@@ -115,7 +121,7 @@ class MessengerTests(unittest.TestCase):
         self.assertIn("Qual dos dois", state["mensagens"][-1]["texto"])
         self.assertEqual(state["vagas"], [])
         state = self.answer(patient, self.get(patient), "mensagem", text="A segunda pesa mais.")
-        self.assertEqual(state["etapa"], "agendamento")
+        self.assertEqual(state["etapa"], "convite_consulta")
         self.assertIsNone(state["vaga_id"])
 
     def test_correction_about_transport_keeps_the_actual_barrier(self):
@@ -127,7 +133,7 @@ class MessengerTests(unittest.TestCase):
         state = self.answer(patient, self.start(patient), "aceitar")
         state = self.answer(patient, state, "sem_sinal_alarme")
         state = self.answer(patient, state, "mensagem", text="Não foi o ônibus, mas estava trabalhando.")
-        self.assertEqual(state["etapa"], "agendamento")
+        self.assertEqual(state["etapa"], "convite_consulta")
         with database.connect(self.path) as db:
             state = json.loads(db.execute("SELECT dados FROM conversas_mensageiro WHERE chamada_id = ?",
                                           (state["chamada_id"],)).fetchone()[0])
@@ -156,6 +162,136 @@ class MessengerTests(unittest.TestCase):
         self.assertIn("Além da dor", state["mensagens"][-1]["texto"])
         upa = self.answer(patient, state, "mensagem", text="Nenhum deles.")
         self.assertEqual(upa["destino_urgencia"], "UPA")
+
+    def test_work_barrier_is_acknowledged_before_the_invitation_and_any_booking(self):
+        async def classify(_, payload):
+            if payload["etapa"] == "convite_consulta":
+                self.assertEqual(payload["barreira_registrada"], "horario_trabalho")
+                self.assertEqual(payload["pergunta_ubs"], payload["historico"][-1]["texto"])
+                return {"acao": "pedir_horarios", "trecho": payload["mensagem"]}
+            raise TimeoutError
+
+        self.providers.complete = classify
+        patient = "DEMO-P32"
+        convo = self.answer(patient, self.start(patient), "aceitar")
+        convo = self.answer(patient, convo, "mensagem", text="não, estou me sentindo bem")
+        invitation = self.answer(patient, convo, "mensagem", text="Estou trabalhando muito, não tive tempo")
+        self.assertEqual(invitation["etapa"], "convite_consulta")
+        self.assertIn("rotina de trabalho", invitation["mensagens"][-2]["texto"])
+        self.assertIn("Quer ver os horários", invitation["mensagens"][-1]["texto"])
+        self.assertFalse(invitation["vagas"])
+        self.assertEqual(invitation, self.get(patient))
+        self.assertEqual(self.submit(patient, invitation, "confirmar_vaga", "V02").status_code, 409)
+        uncertain = self.answer(patient, invitation, "mensagem", text="Talvez, vou pensar.")
+        self.assertFalse(uncertain["vagas"])
+        deferred = self.answer(patient, uncertain, "adiar_consulta")
+        self.assertIn("continuar por aqui", deferred["mensagens"][-1]["texto"])
+        accepted = self.answer(patient, deferred, "mensagem", text="Me mostra o que vocês têm livre, por favor.")
+        self.assertEqual(accepted["etapa"], "agendamento")
+        self.assertIsNone(accepted["vaga_id"])
+        self.assertTrue(accepted["vagas"])
+        slot = accepted["vagas"][0]["id"]
+        done = self.answer(patient, accepted, "mensagem", text=f"Confirmo a vaga {slot}.")
+        self.assertEqual(done["vaga_id"], slot)
+
+    def test_urgency_interrupts_invitation_before_any_slots_are_offered(self):
+        patient = "P01"
+        consent = self.answer(patient, self.start(patient), "aceitar")
+        clear = self.answer(patient, consent, "sem_sinal_alarme")
+        invited = self.answer(patient, clear, "horario_trabalho")
+        alarm = self.answer(patient, invited, "mensagem",
+                            text="Pode mostrar, mas não consigo respirar agora.")
+        self.assertEqual(alarm["destino_urgencia"], "SAMU")
+        self.assertFalse(alarm["vagas"])
+        self.assertIsNone(alarm["vaga_id"])
+
+    def test_typed_booking_requires_clear_confirmation_of_one_slot(self):
+        patient = "P01"
+        convo = self.reach_booking(patient, self.start(patient))
+        slot = convo["vagas"][0]["id"]
+        for message in (
+            f"Pode ser {slot} se meu filho conseguir me levar.",
+            f"Pode marcar {slot}? Ainda preciso ver.",
+            f"Confirmo {slot}. Só depois que meu filho avisar.",
+            f"Pode ser {slot}?",
+            "Pode marcar dia 4 às 18h se a minha filha puder?",
+        ):
+            convo = self.answer(patient, convo, "mensagem", text=message)
+            self.assertEqual(convo["etapa"], "agendamento")
+            self.assertIsNone(convo["vaga_id"])
+        self.assertFalse(any(v["ocupada"] for v in self.client.get("/api/vagas").json()["vagas"]))
+        done = self.answer(patient, convo, "mensagem", text=f"Sim, confirmo {slot}, por favor.")
+        self.assertEqual(done["vaga_id"], slot)
+
+    def test_quoted_example_does_not_hide_a_separate_personal_alarm(self):
+        patient = "P01"
+        convo = self.answer(patient, self.start(patient), "aceitar")
+        quoted = "Li no grupo: ‘não consigo respirar’. Isso é um exemplo ou uma pergunta sobre mim?"
+        reference = self.answer(patient, convo, "mensagem", text=quoted)
+        self.assertEqual(reference["etapa"], "sinais")
+        self.assertIn("hipótese", reference["mensagens"][-1]["texto"])
+        self.assertIsNone(reference["destino_urgencia"])
+        personal = self.answer(
+            patient, reference, "mensagem",
+            text='Li "dor no peito" no grupo. Eu realmente não consigo respirar agora.',
+        )
+        self.assertEqual(personal["destino_urgencia"], "SAMU")
+
+    def test_timeout_revokes_offer_after_an_unresolved_report_and_requires_retriage(self):
+        async def slow(*_):
+            raise TimeoutError
+
+        self.providers.complete = slow
+        patient = "P01"
+        offered = self.reach_booking(patient, self.start(patient))
+        slot = offered["vagas"][0]["id"]
+        pending = self.answer(
+            patient, offered, "mensagem",
+            text="Talvez eu consiga ir, só que parece que tem um tijolo no meio do meu peito agora.",
+        )
+        self.assertEqual(pending["etapa"], "sinais")
+        self.assertTrue(pending["triagem_aguarda_detalhe"])
+        self.assertEqual(pending["vagas"], [])
+        self.assertEqual(self.submit(patient, offered, "confirmar_vaga", slot).status_code, 409)
+        self.assertEqual(self.submit(patient, self.get(patient), "confirmar_vaga", slot).status_code, 409)
+        attempted = self.answer(patient, pending, "mensagem", text=f"Confirmo {slot}.")
+        self.assertEqual(attempted["etapa"], "sinais")
+        self.assertIsNone(attempted["vaga_id"])
+        self.assertFalse(any(v["ocupada"] for v in self.client.get("/api/vagas").json()["vagas"]))
+
+    def test_unknown_clause_in_booking_text_keeps_slots_blocked_when_provider_fails(self):
+        async def slow(*_):
+            raise TimeoutError
+
+        self.providers.complete = slow
+        patient = "P01"
+        offered = self.reach_booking(patient, self.start(patient))
+        slot = offered["vagas"][0]["id"]
+        pending = self.answer(patient, offered, "mensagem",
+                              text="O horário serve. De repente o mundo pareceu virar de lado.")
+        self.assertEqual(pending["etapa"], "sinais")
+        self.assertEqual(pending["vagas"], [])
+        shortcut = self.answer(patient, pending, "sem_sinal_alarme")
+        self.assertEqual(shortcut["etapa"], "sinais")
+        self.assertEqual(self.submit(patient, shortcut, "confirmar_vaga", slot).status_code, 409)
+        cleared = self.answer(patient, shortcut, "mensagem", text="Neste momento estou sem nenhum sintoma.")
+        self.assertEqual(cleared["etapa"], "barreira")
+        self.assertIsNone(cleared["vaga_id"])
+
+    def test_explicit_current_denial_after_a_past_symptom_reaches_barrier_without_model(self):
+        async def slow(*_):
+            raise TimeoutError
+
+        self.providers.complete = slow
+        patient = "P01"
+        initial = self.answer(patient, self.start(patient), "aceitar")
+        past = self.answer(patient, initial, "mensagem",
+                           text="Ontem parecia ter um peso no peito, hoje não voltou.")
+        self.assertIn("sintoma anterior", past["mensagens"][-1]["texto"])
+        denial = self.answer(patient, past, "mensagem", text="Não voltou. Neste momento estou sem nenhum sintoma.")
+        self.assertEqual(denial["etapa"], "barreira")
+        self.assertEqual(denial["vagas"], [])
+        self.assertIsNone(denial["vaga_id"])
 
     def test_legacy_rehearsal_with_a_reply_routes_to_acs_without_offering_slots(self):
         patient = "P03"
@@ -679,8 +815,8 @@ class MessengerTests(unittest.TestCase):
         clarification = self.answer(patient, barrier, "mensagem", text="Meu plantão sempre vira a noite")
         self.assertEqual(clarification["etapa"], "barreira")
         offered = self.answer(patient, clarification, "mensagem", text="Foi por isso mesmo")
-        self.assertEqual(offered["etapa"], "agendamento")
-        self.assertIn("o trabalho dificultou", offered["mensagens"][-2]["texto"])
+        self.assertEqual(offered["etapa"], "convite_consulta")
+        self.assertIn("rotina de trabalho", offered["mensagens"][-2]["texto"])
         self.assertIsNone(offered["vaga_id"])
 
     def test_urgent_text_works_before_consent_without_storing_the_report(self):
@@ -716,8 +852,9 @@ class MessengerTests(unittest.TestCase):
         consent = self.answer(patient, self.start(patient), "mensagem", text="Sou eu e autorizo conversar.")
         self.assertEqual(consent["etapa"], "sinais")
         no_alarm = self.answer(patient, consent, "mensagem", text="Sem sinais de alarme.")
-        offered = self.answer(patient, no_alarm, "mensagem", text="Trabalho até as 17h.")
-        self.assertEqual(offered["etapa"], "agendamento")
+        invitation = self.answer(patient, no_alarm, "mensagem", text="Trabalho até as 17h.")
+        self.assertEqual(invitation["etapa"], "convite_consulta")
+        offered = self.answer(patient, invitation, "pedir_horarios")
         retry = self.answer(patient, offered, "mensagem", text="V01")
         self.assertIsNone(retry["vaga_id"])
         self.assertEqual(self.submit(patient, retry, "mensagem", text="Confirmo V99").status_code, 409)
@@ -775,11 +912,12 @@ class MessengerTests(unittest.TestCase):
         })
         offered = self.answer(patient, safe, "mensagem", text="O plantão só termina à noite. Meu e-mail é equipe@example.com.")
         self.assertEqual(len(calls), 2)
-        self.assertEqual(offered["etapa"], "agendamento")
+        self.assertEqual(offered["etapa"], "convite_consulta")
         self.assertEqual(offered["mensagens"][-2], {
-            "autor": "ubs", "texto": "Entendi que o trabalho dificultou o acompanhamento.", "origem": "ia",
+            "autor": "ubs", "texto": "Entendi. A rotina de trabalho deixou pouco tempo para o acompanhamento.", "origem": "ia",
         })
         self.assertNotIn("Esta frase vem apenas do provedor.", [item["texto"] for item in offered["mensagens"]])
+        offered = self.answer(patient, offered, "pedir_horarios")
         confirmed = self.answer(patient, offered, "mensagem", text="Pode marcar dia 4 às 18h.")
         self.assertEqual(confirmed["vaga_id"], "V01")
         self.assertEqual(len(calls), 2)
@@ -818,9 +956,9 @@ class MessengerTests(unittest.TestCase):
         barrier = self.answer("P01", consent, "mensagem", text="Não, estou tranquilo")
         self.assertEqual(barrier["etapa"], "barreira")
         offered = self.answer("P01", barrier, "mensagem", text="Estava trabalhando")
-        self.assertEqual(offered["etapa"], "agendamento")
+        self.assertEqual(offered["etapa"], "convite_consulta")
         repeated = self.answer("P01", offered, "mensagem", text="Não tive tempo")
-        self.assertEqual(repeated["etapa"], "agendamento")
+        self.assertEqual(repeated["etapa"], "convite_consulta")
         self.assertEqual(repeated["vagas"], offered["vagas"])
         self.assertIsNone(repeated["vaga_id"])
         self.assertFalse(any(message.get("origem") == "ia" for message in repeated["mensagens"]))
@@ -828,13 +966,14 @@ class MessengerTests(unittest.TestCase):
         consent = self.answer("P02", self.start("P02"), "aceitar")
         barrier = self.answer("P02", consent, "sem_sinal_alarme")
         offered = self.answer("P02", barrier, "mensagem", text="Não tive tempo")
-        self.assertEqual(offered["etapa"], "agendamento")
+        self.assertEqual(offered["etapa"], "convite_consulta")
         history = self.client.get("/api/pacientes/P02/auditoria").json()["audit_logs"]
         self.assertEqual(history[-1]["detalhes"]["acao_simulada"], "falta_tempo")
         with database.connect(self.path) as connection:
             (raw,) = connection.execute("SELECT dados FROM conversas_mensageiro WHERE chamada_id = ?",
                                         (offered["chamada_id"],)).fetchone()
         self.assertIsNone(json.loads(raw)["barreira"])
+        offered = self.answer("P02", offered, "pedir_horarios")
         finished = self.answer("P02", offered, "confirmar_vaga", offered["vagas"][0]["id"])
         self.assertIsNotNone(finished["vaga_id"])
         call = self.client.get("/api/pacientes/P02/chamada").json()["chamada"]
