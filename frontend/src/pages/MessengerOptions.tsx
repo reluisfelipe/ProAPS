@@ -27,7 +27,7 @@ export default function MessengerOptions({ conversation, busy, answer }: {
   answer: (action: MessengerAction, slot?: string) => void
 }) {
   const [selected, setSelected] = useState('')
-  const { etapa, vagas } = conversation
+  const { etapa, vagas, triagem_aguarda_detalhe } = conversation
   if (etapa === 'encerrado') return null
   const availableSelection = vagas.some(slot => slot.id === selected)
   const quickChoice = (action: MessengerAction, label: string) =>
@@ -47,7 +47,9 @@ export default function MessengerOptions({ conversation, busy, answer }: {
         onClick={() => answer('confirmar_vaga', selected)}>Confirmar agendamento</button>
       {quickChoice('nao_posso_agendar', 'Nenhum horário serve')}
     </> : quickChoice('sem_vaga', 'Encaminhar à equipe')) :
-      choices[etapa].map(([action, text]) => quickChoice(action, text))}
+      choices[etapa]
+        .filter(([action]) => !triagem_aguarda_detalhe || action !== 'sem_sinal_alarme')
+        .map(([action, text]) => quickChoice(action, text))}
   </div>
 }
 

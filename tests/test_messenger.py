@@ -350,6 +350,77 @@ class MessengerTests(unittest.TestCase):
         self.assertEqual(still_unclear["vagas"], [])
         self.assertIsNone(still_unclear["vaga_id"])
 
+    def test_demo_p54_asks_about_the_reported_headache_even_when_ai_times_out(self):
+        prompts = []
+
+        async def classify(prompt, payload):
+            prompts.append(payload)
+            if payload["mensagem"] == "Acabei de falar que sim":
+                raise TimeoutError
+            return {"acao": "incompleta", "trecho": payload["mensagem"]}
+
+        self.providers.complete = classify
+        patient = "DEMO-P54"
+        consent = self.answer(patient, self.start(patient), "aceitar")
+        fear = self.answer(patient, consent, "mensagem", text="estou com muito medo")
+        self.assertIn("está com medo", fear["mensagens"][-1]["texto"])
+        headache = self.answer(patient, fear, "mensagem", text="Sim, estou com dor de cabeça")
+        self.assertIn("começou de repente", headache["mensagens"][-1]["texto"])
+        self.assertTrue(headache["triagem_aguarda_detalhe"])
+        clarified = self.answer(patient, self.get(patient), "mensagem", text="Acabei de falar que sim")
+        self.assertEqual(prompts[-1]["pergunta_ubs"], headache["mensagens"][-1]["texto"])
+        self.assertEqual(prompts[-1]["fala_anterior_na_etapa"], "Sim, estou com dor de cabeça")
+        self.assertIn("já falou da dor de cabeça", clarified["mensagens"][-1]["texto"])
+        self.assertEqual(clarified["etapa"], "sinais")
+        self.assertEqual(clarified["vagas"], [])
+        self.assertIsNone(clarified["vaga_id"])
+        logs = self.client.get(f"/api/pacientes/{patient}/auditoria").json()["audit_logs"]
+        self.assertTrue(any(log["acao"] == "IA_INDISPONIVEL" and log["detalhes"]["motivo"] == "tempo_limite"
+                            for log in logs))
+
+        bypass = self.answer(patient, clarified, "sem_sinal_alarme")
+        self.assertEqual(bypass["etapa"], "sinais")
+        self.assertEqual(self.submit(patient, bypass, "confirmar_vaga", "V01").status_code, 409)
+        others = self.answer(patient, bypass, "mensagem", text="Começou aos poucos")
+        self.assertEqual(others["etapa"], "sinais")
+        self.assertIn("Além da dor de cabeça", others["mensagens"][-1]["texto"])
+        self.assertFalse(others["triagem_aguarda_detalhe"])
+        cleared = self.answer(patient, others, "mensagem", text="Não, só a dor de cabeça mesmo")
+        self.assertEqual(cleared["etapa"], "barreira")
+        self.assertEqual(cleared["vagas"], [])
+
+    def test_alarm_confirmation_is_distinct_from_a_reference_to_an_unspecified_headache(self):
+        async def classify(prompt, payload):
+            return {"acao": "sinal_alarme", "trecho": "Sim, estou com dor de cabeça"}
+
+        self.providers.complete = classify
+        patient = "P02"
+        consent = self.answer(patient, self.start(patient), "aceitar")
+        headache = self.answer(patient, consent, "mensagem", text="Sim, estou com dor de cabeça")
+        reference = self.answer(patient, headache, "mensagem", text="Acabei de falar que sim")
+        self.assertEqual(reference["etapa"], "sinais")
+        urgent = self.answer(patient, reference, "mensagem", text="Sim, começou do nada e muito forte")
+        self.assertEqual(urgent["status_fluxo"], "URGENCIA_SAMU_UPA")
+        self.assertIsNone(urgent["vaga_id"])
+
+    def test_ai_can_ground_a_referenced_barrier_in_the_previous_patient_turn(self):
+        async def classify(prompt, payload):
+            return {
+                "acao": "horario_trabalho" if payload["mensagem"] == "Foi por isso mesmo" else "incompleta",
+                "trecho": "Meu plantão sempre vira a noite",
+            }
+
+        self.providers.complete = classify
+        patient = "P01"
+        consent = self.answer(patient, self.start(patient), "aceitar")
+        barrier = self.answer(patient, consent, "sem_sinal_alarme")
+        clarification = self.answer(patient, barrier, "mensagem", text="Meu plantão sempre vira a noite")
+        self.assertEqual(clarification["etapa"], "barreira")
+        offered = self.answer(patient, clarification, "mensagem", text="Foi por isso mesmo")
+        self.assertEqual(offered["etapa"], "agendamento")
+        self.assertIn("o trabalho dificultou", offered["mensagens"][-2]["texto"])
+        self.assertIsNone(offered["vaga_id"])
+
     def test_urgent_text_works_before_consent_without_storing_the_report(self):
         patient = "P01"
         start = self.start(patient)

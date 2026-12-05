@@ -30,6 +30,7 @@ export type MessengerConversation = {
   status_fluxo: FlowStatus
   versao: number
   etapa: 'consentimento' | 'sinais' | 'barreira' | 'agendamento' | 'encerrado'
+  triagem_aguarda_detalhe?: boolean
   mensagem_inicial: AudioMessage
   mensagens: { autor: 'ubs' | 'paciente'; texto: string; origem?: 'ia' }[]
   vagas: Slot[]
