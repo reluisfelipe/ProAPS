@@ -522,6 +522,29 @@ class LiveFlowTests(unittest.TestCase):
         self.assertTrue(call["transcript"])
         self.assertEqual(call["vaga_id"], "V02")
 
+    def test_natural_identity_and_compound_acceptance_reserve_the_slot(self):
+        response = "Claro, pode marcar."
+        self.use_structured_voice("Posso marcar presencial, para o dia cinco às oito e trinta?",
+                                  identity="Aham, sou eu mesmo.", authorization="Pode sim.",
+                                  answer=response, reported_answer=response)
+        call = self.call()
+        self.assertTrue(call["opt_in_lgpd"])
+        self.assertTrue(call["transcript"])
+        self.assertEqual(call["vaga_id"], "V02")
+
+    def test_a_backchannel_alone_does_not_confirm_identity(self):
+        self.use_structured_voice("Posso marcar presencial, para o dia cinco às oito e trinta?",
+                                  identity="Aham.", authorization="Pode sim.")
+        self.assertFalse(self.call()["opt_in_lgpd"])
+        self.assertIsNone(self.call()["vaga_id"])
+
+    def test_a_compound_response_with_a_condition_does_not_reserve_the_slot(self):
+        response = "Claro, pode marcar, se for em outro dia."
+        self.use_structured_voice("Posso marcar presencial, para o dia cinco às oito e trinta?",
+                                  answer=response, reported_answer=response)
+        self.assertTrue(self.call()["opt_in_lgpd"])
+        self.assertIsNone(self.call()["vaga_id"])
+
     def test_repeated_syllable_does_not_hide_an_explicit_no(self):
         self.use_structured_voice("Posso marcar presencial, para o dia cinco às oito e trinta?",
                                   authorization="Sim.", withdrawn=True, refusal="N-não.")

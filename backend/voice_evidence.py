@@ -6,6 +6,10 @@ from datetime import date
 from . import safety_router
 
 
+ACKNOWLEDGMENT_PREFIX = re.compile(r"^(?:(?:aham|uhum|sim|claro|isso mesmo)(?:\s*[,;]\s*|\s+))+")
+QUALIFIED_REPLY = re.compile(r"\b(?:nao|mas|se|so que|cancel\w*|outra pessoa)\b")
+
+
 def collection(conversation):
     analysis = conversation.get("analysis")
     if not isinstance(analysis, dict):
@@ -38,22 +42,28 @@ def exchanges(turns):
 
 def positive(reply):
     reply = safety_router.spoken_reply(reply)
-    return not re.search(r"\bnao\b", reply) and (
-        bool(safety_router.AFFIRMATION.search(reply) or safety_router.IDENTITY_YES.search(reply))
-        or reply in {"ok", "ta bom", "tudo bem", "claro", "aceito", "permito", "combinado", "ta falando com ele", "ta falando com ela"}
+    if QUALIFIED_REPLY.search(reply):
+        return False
+    return any(
+        safety_router.AFFIRMATION.search(phrase) or safety_router.IDENTITY_YES.search(phrase)
+        or phrase in {"ok", "ta bom", "tudo bem", "claro", "aceito", "permito", "combinado", "ta falando com ele", "ta falando com ela"}
+        for phrase in (reply, ACKNOWLEDGMENT_PREFIX.sub("", reply))
     )
 
 
 def booking_positive(reply):
+    if QUALIFIED_REPLY.search(reply):
+        return False
     accepted = {"sim", "pode", "pode sim", "pode ser", "ta bom", "ok", "isso mesmo", "confirmo", "aceito", "combinado"}
     if reply in accepted or reply in {"sim, confirmo", "sim confirmo"}:
         return True
     affirmation, _, comment = reply.partition(", ")
     if affirmation in accepted and comment in {"esse horario e bom", "esse horario serve", "esse horario funciona", "obrigado", "obrigada"}:
         return True
-    return (
-        reply.startswith(("pode marcar", "pode agendar", "sim, pode marcar"))
-        and not re.search(r"\b(?:nao|mas|outro|outra)\b", reply)
+    core = ACKNOWLEDGMENT_PREFIX.sub("", reply)
+    return core in accepted or (
+        re.match(r"^pode (?:marcar|agendar)\b", core) is not None
+        and not re.search(r"\b(?:outro|outra)\b", core)
     )
 
 
