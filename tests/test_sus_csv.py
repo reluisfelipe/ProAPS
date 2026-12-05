@@ -58,11 +58,11 @@ class SusImportTests(unittest.TestCase):
     def test_ensaio_sus_fixture_contains_the_three_demo_cases(self):
         response = self.client.post(ROUTE, content=ENSAIO.read_bytes(), headers=CONTENT_TYPE)
         self.assertEqual(response.status_code, 200, response.text)
-        self.assertEqual(response.json()["novos"], 100)
+        self.assertEqual(response.json()["novos"], 101)
         patients = {patient["id"]: patient for patient in self.patients()}
-        self.assertEqual(len(patients), 100)
+        self.assertEqual(len(patients), 101)
         names = {patient["nome"] for patient in patients.values()}
-        self.assertEqual(len(names), 100)
+        self.assertEqual(len(names), 101)
         self.assertTrue(all(len(name.split()) >= 2 for name in names))
         self.assertEqual(sum(case["estratificacao"]["elegivel_semana_atual"] for case in patients.values()), 14)
         joao, sebastiana, luzia = (patients[patient_id] for patient_id in ("P01", "P02", "P03"))
@@ -75,6 +75,11 @@ class SusImportTests(unittest.TestCase):
         self.assertIsNone(luzia["clinico"]["pa_ultima"])
         self.assertIsNone(luzia["vinculo"]["ultimo_lead_time_dias"])
         self.assertIsNone(luzia["vulnerabilidade"]["dificuldade_locomocao"])
+        luis = patients["DEMO-P00"]
+        self.assertEqual((luis["nome"], luis["idade"]), ("Luis Felipe dos Reis", 29))
+        self.assertEqual(luis["clinico"]["vacinas_atrasadas"], ["dT (Dupla adulto)", "Hepatite B"])
+        self.assertEqual(luis["clinico"]["problemas_ciap2"], [])
+        self.assertEqual(luis["vinculo"]["no_shows_12m"], 1)
 
     def test_acs_route_exposes_only_the_street_of_referred_patients(self):
         with TestClient(self.client.app) as anonymous:
@@ -83,7 +88,7 @@ class SusImportTests(unittest.TestCase):
         response = self.client.post(ROUTE, content=ENSAIO.read_bytes(), headers=CONTENT_TYPE)
         self.assertEqual(response.status_code, 200, response.text)
         patients = self.patients()
-        self.assertEqual(len(patients), 100)
+        self.assertEqual(len(patients), 101)
         self.assertEqual(self.client.get(ACS_ROUTE).json()["logradouros"], {})
 
         for patient in patients:
@@ -95,11 +100,16 @@ class SusImportTests(unittest.TestCase):
         response = self.client.get(ACS_ROUTE)
         self.assertEqual(response.status_code, 200, response.text)
         streets = response.json()["logradouros"]
-        self.assertEqual(set(streets), {patient["id"] for patient in patients})
+        self.assertEqual(set(streets), {patient["id"] for patient in patients} - {"DEMO-P00"})
         self.assertEqual(streets["P01"], "Avenida Comercial do Pequi")
         self.assertEqual(streets["P03"], "Rua das Lobeiras")
         self.assertIn("Rua C-14", streets.values())
-        self.assertEqual(len({(patient["microarea"], streets[patient["id"]]) for patient in patients}), 20)
+        streets_by_microarea = {
+            (patient["microarea"], streets[patient["id"]])
+            for patient in patients
+            if patient["id"] in streets
+        }
+        self.assertEqual(len(streets_by_microarea), 20)
         self.assertNotIn("Qd.", response.text)
         self.assertNotIn("Lt.", response.text)
         self.assertNotIn("Comercial do Pequi", self.client.get("/api/pacientes").text)

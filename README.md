@@ -25,7 +25,7 @@ A demonstração mantém 14 horários fictícios. Após carregar a fila pelo por
 
 A [fila territorial](http://127.0.0.1:8000/painel) consulta pacientes, vagas e doses importadas pela API da mesma origem. A barra lateral oferece **Agenda** e **Opções da demonstração → Reiniciar demo**. Após uma reclassificação na ficha do paciente, a aba **Estratificação auditável** mostra a prioridade registrada pela equipe com a etiqueta **Reclassificada**.
 
-Para o teste de ponta a ponta do [Ebook, página 6](docs/concurso/Ebook%20IA%20Med%20Challenge%202026.pdf#page=6), importe a [extração SUS com 100 casos sintéticos](data/extracao_sus_100_ubs_jardim_do_pequi_ensaio.csv) pelo portal. Use um banco de ensaio vazio para verificar 100 pacientes e 14 elegíveis. Busque a ficha pelo ID sintético.
+Para o teste de ponta a ponta do [Ebook, página 6](docs/concurso/Ebook%20IA%20Med%20Challenge%202026.pdf#page=6), importe a [extração SUS com 101 casos sintéticos](data/extracao_sus_100_ubs_jardim_do_pequi_ensaio.csv) pelo portal. Use um banco de ensaio vazio para verificar 101 pacientes e 14 elegíveis. Busque a ficha pelo ID sintético.
 
 | Cenário | O que simular | Resultado esperado |
 | --- | --- | --- |

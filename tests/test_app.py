@@ -59,7 +59,7 @@ class DemoTests(unittest.TestCase):
 
     def test_demo_reset_clears_imports_and_visits_without_ending_the_session(self):
         self.load_demo_queue()
-        self.assertEqual(len(self.patients()), 100)
+        self.assertEqual(len(self.patients()), 101)
         self.import_csv(self.csv).raise_for_status()
         self.client.post("/api/acs/visitas", json={
             "encaminhamento_id": "visita-luzia-reset", "paciente_id": "P03",
@@ -70,7 +70,7 @@ class DemoTests(unittest.TestCase):
 
         endpoint = "/api/demo/reset"
         self.assertEqual(self.client.post(endpoint, json={"confirmar": False}).status_code, 422)
-        self.assertEqual(len(self.patients()), 100)
+        self.assertEqual(len(self.patients()), 101)
         self.client.post(endpoint, json={"confirmar": True}).raise_for_status()
         self.client.post(endpoint, json={"confirmar": True}).raise_for_status()
 
@@ -89,7 +89,7 @@ class DemoTests(unittest.TestCase):
             self.login(reopened).raise_for_status()
             self.assertEqual(reopened.get("/api/pacientes").json()["pacientes"], [])
         self.load_demo_queue()
-        self.assertEqual(len(self.patients()), 100)
+        self.assertEqual(len(self.patients()), 101)
 
     def load_demo_queue(self):
         sample = self.client.get("/api/importacoes/territorial/exemplo")
@@ -480,8 +480,8 @@ class DemoTests(unittest.TestCase):
         self.assertIn("attachment", sample.headers["content-disposition"])
         first = self.territorial_import(sample.content)
         self.assertEqual(first.status_code, 200, first.text)
-        self.assertEqual(first.json()["pacientes"], 100)
-        self.assertEqual(len(self.patients()), 100)
+        self.assertEqual(first.json()["pacientes"], 101)
+        self.assertEqual(len(self.patients()), 101)
         self.assertEqual(self.territorial_import(self.csv).json()["doses"], 3)
         self.assertEqual(len(self.doses()), 3)
 
@@ -521,7 +521,7 @@ class DemoTests(unittest.TestCase):
                 self.assertEqual(hosted.post(upload, content=changed, headers=headers).status_code, 200)
                 mapper.assert_not_called()
             patients = {patient["id"]: patient for patient in hosted.get("/api/pacientes").json()["pacientes"]}
-            self.assertEqual(len(patients), 101)
+            self.assertEqual(len(patients), 102)
             self.assertEqual(patients["P01"]["pendencia_resumo"], "Texto fora do cadastro")
             self.assertIsNone(patients["DEMO-EXTRA"]["clinico"]["pa_ultima"])
 
