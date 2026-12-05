@@ -61,6 +61,10 @@ ALARM_QUESTIONS = {
         "Preciso confirmar se há sinal de emergência junto com a dor no peito. Ela é forte, começou de repente "
         "ou veio com falta de ar, suor frio ou desmaio?",
     ),
+    "alarme_peito_leve": (
+        "Entendi que a dor no peito é fraca. Ela começou de repente ou veio com falta de ar, suor frio ou desmaio?",
+        "Sobre a dor no peito que você relatou: começou de repente ou veio com algum desses sinais?",
+    ),
     "alarme_terceiro": (
         "Entendi que o relato pode ser sobre outra pessoa. Você está sentindo algum sinal forte agora?",
         "Confirme como você está neste momento. Se a outra pessoa precisa de ajuda imediata, ligue para o SAMU 192.",
@@ -225,12 +229,25 @@ class Reply(BaseModel):
 
 def load_state(connection, call_id):
     row = connection.execute("SELECT dados FROM conversas_mensageiro WHERE chamada_id = ?", (call_id,)).fetchone()
-    return {
+    state = {
         "versao": 0, "etapa": CONSENT, "mensagens": [], "esclarecimento": False,
         "opt_in": False, "barreira": None, "ofertadas": [], "motivo": None, "vaga_id": None,
         "ultima_resposta": None,
         **(json.loads(row[0]) if row else {}),
     }
+    if state["etapa"] in {BARRIER, BOOKING}:
+        for message in reversed(state["mensagens"]):
+            if message["autor"] == "ubs" and message["texto"] == PROMPTS[ALARM]:
+                break
+            if message["autor"] == "paciente":
+                alarm = safety_router.text_alarm(message["texto"])
+                if alarm in safety_router.CHEST_QUESTIONS:
+                    # Reabre a triagem de conversas anteriores que deixaram passar essa queixa.
+                    state.update(etapa=ALARM, ofertadas=[], inicio_triagem=len(state["mensagens"]),
+                                 alarme_pendente=alarm, esclarecimento=True)
+                    append(state, "ubs", ALARM_QUESTIONS[alarm][0])
+                    break
+    return state
 
 
 def append(state, author, text, *, ai=False):
@@ -363,7 +380,7 @@ def await_headache_onset(state):
 
 
 def awaits_alarm_detail(state):
-    return state.get("alarme_pendente") == "alarme_dor_peito" or await_headache_onset(state)
+    return state.get("alarme_pendente") in safety_router.CHEST_QUESTIONS or await_headache_onset(state)
 
 
 def clarification(state):
@@ -372,8 +389,8 @@ def clarification(state):
     questions = CLARIFICATIONS[stage]
     if stage == ALARM:
         report = headache_report(state)
-        if state.get("alarme_pendente") == "alarme_dor_peito":
-            questions = ALARM_QUESTIONS["alarme_dor_peito"]
+        if state.get("alarme_pendente") in safety_router.CHEST_QUESTIONS:
+            questions = ALARM_QUESTIONS[state["alarme_pendente"]]
         elif previous in HEADACHE_OTHER_SIGNS or MILD_HEADACHE.fullmatch(report):
             questions = HEADACHE_OTHER_SIGNS
         elif report:
@@ -399,8 +416,8 @@ def interpret(text, state, slots=()):
         return "recusar", None
     if alarm:
         return (alarm if state["opt_in"] else "incompleta"), None
-    if stage == ALARM and state.get("alarme_pendente") == "alarme_dor_peito":
-        return safety_router.answer_chest_question(text), None
+    if stage == ALARM and state.get("alarme_pendente") in safety_router.CHEST_QUESTIONS:
+        return safety_router.answer_chest_question(text, question=state["alarme_pendente"]), None
     if GREETING.fullmatch(normalized):
         return "saudacao", None
     if stage == CONSENT:

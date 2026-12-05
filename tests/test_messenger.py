@@ -438,6 +438,59 @@ class MessengerTests(unittest.TestCase):
         referral = next(entry["encaminhamento_acs"] for entry in patients if entry["id"] == patient)
         self.assertEqual((referral["prioridade"], referral["destino_urgencia"]), ("urgente", "SAMU"))
 
+    def test_weak_chest_pain_in_first_answer_only_asks_about_missing_signs(self):
+        patient = "P01"
+        consent = self.answer(patient, self.start(patient), "aceitar")
+        pending = self.answer(patient, consent, "mensagem", text="forte não, só uma dor fraca no peito")
+        self.assertTrue(pending["triagem_aguarda_detalhe"])
+        self.assertIn("a dor no peito é fraca", pending["mensagens"][-1]["texto"])
+        self.assertNotIn("É forte?", pending["mensagens"][-1]["texto"])
+        self.assertEqual(pending["vagas"], [])
+        upa = self.answer(patient, self.get(patient), "mensagem", text="não")
+        self.assertEqual(upa["destino_urgencia"], "UPA")
+        self.assertIsNone(upa["vaga_id"])
+
+    def test_weak_chest_pain_answer_skips_repeating_the_intensity_question(self):
+        patient = "P03"
+        consent = self.answer(patient, self.start(patient), "aceitar")
+        pending = self.answer(patient, consent, "mensagem", text="Sim, estou com dor no peito")
+        self.assertEqual(pending["etapa"], "sinais")
+        clarified = self.answer(patient, pending, "mensagem", text="Não, é fraca")
+        self.assertEqual(clarified["etapa"], "sinais")
+        self.assertIn("a dor no peito é fraca", clarified["mensagens"][-1]["texto"])
+        self.assertEqual(clarified["vagas"], [])
+        upa = self.answer(patient, clarified, "mensagem", text="Não")
+        self.assertEqual(upa["destino_urgencia"], "UPA")
+        self.assertIsNone(upa["vaga_id"])
+
+    def test_weak_chest_pain_without_a_negative_leaves_onset_and_other_signs_open(self):
+        patient = "P03"
+        consent = self.answer(patient, self.start(patient), "aceitar")
+        pending = self.answer(patient, consent, "mensagem", text="Estou com dor no peito.")
+        details = self.answer(patient, pending, "mensagem", text="É fraquinha.")
+        self.assertTrue(details["triagem_aguarda_detalhe"])
+        self.assertIn("a dor no peito é fraca", details["mensagens"][-1]["texto"])
+        uncertain = self.answer(patient, details, "mensagem", text="Não sei se começou de repente.")
+        self.assertEqual(uncertain["etapa"], "sinais")
+        urgent = self.answer(patient, uncertain, "mensagem", text="Não, é fraca, mas veio com falta de ar.")
+        self.assertEqual(urgent["destino_urgencia"], "SAMU")
+
+    def test_legacy_chat_with_missed_chest_pain_cannot_confirm_an_old_offer(self):
+        patient = "P01"
+        offered = self.reach_booking(patient, self.start(patient))
+        with database.connect(self.path) as connection:
+            (raw,) = connection.execute("SELECT dados FROM conversas_mensageiro WHERE chamada_id = ?",
+                                        (offered["chamada_id"],)).fetchone()
+            state = json.loads(raw)
+            state["mensagens"].insert(2, {"autor": "paciente", "texto": "forte não, só uma dor fraca no peito"})
+            connection.execute("UPDATE conversas_mensageiro SET dados = ? WHERE chamada_id = ?",
+                               (json.dumps(state), offered["chamada_id"]))
+        recovered = self.get(patient)
+        self.assertEqual(recovered["etapa"], "sinais")
+        self.assertEqual(recovered["vagas"], [])
+        self.assertEqual(self.submit(patient, recovered, "confirmar_vaga", offered["vagas"][0]["id"]).status_code, 409)
+        self.assertEqual(self.answer(patient, recovered, "mensagem", text="não")["destino_urgencia"], "UPA")
+
     def test_coordinated_denial_does_not_flag_a_second_symptom(self):
         patient = "P03"
         consent = self.answer(patient, self.start(patient), "aceitar")

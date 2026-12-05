@@ -522,8 +522,10 @@ async def followup_message(path, providers, patient_id, message):
     failure = None
     history = item.get("mensagens", [])
     alarm = safety_router.text_alarm(message.texto)
-    if not alarm and item.get("alarme_dor_peito_pendente"):
-        alarm = safety_router.answer_chest_question(message.texto)
+    chest_question = item.get("alarme_dor_peito_pendente")
+    if not alarm and chest_question:
+        question = chest_question if chest_question in safety_router.CHEST_QUESTIONS else "alarme_dor_peito"
+        alarm = safety_router.answer_chest_question(message.texto, question=question)
     if alarm == "sinal_alarme":
         action = "urgencia"
     elif alarm == "avaliacao_upa":
@@ -567,8 +569,8 @@ async def followup_message(path, providers, patient_id, message):
             item.pop("alarme_dor_peito_pendente", None)
             item["resposta_digitada"] = True
             record_reply(connection, data, item, patient_id, action)
-        elif alarm == "alarme_dor_peito":
-            item["alarme_dor_peito_pendente"] = True
+        elif alarm in safety_router.CHEST_QUESTIONS:
+            item["alarme_dor_peito_pendente"] = alarm
         if used_ai:
             contact.record_action(connection, patient_id, "ETAPA_6", "IA_ASSISTIVA", "AMD Token Lab",
                                   "MENSAGEM_LONGITUDINAL_CLASSIFICADA", {"marco": D2, "acao": action}, sanitized=True)

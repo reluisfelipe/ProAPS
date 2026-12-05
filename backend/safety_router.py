@@ -10,16 +10,24 @@ ALARM = re.compile(
     r"pe com pus|sangramento (?:forte|intenso)|piora subita|tontura forte|ferida infeccionada)\b"
 )
 NEGATION = re.compile(r"\b(nao (?:estou|sinto|tenho|tive|ha|to|estava|sentindo|com)(?:\s+\w+){0,3}|sem|nem)\s*$")
+LOW_INTENSITY = r"(?:leve|levinha|frac[ao]|fraquinh[ao])"
+CHEST_INTENSITY = rf"(?:(?:bem |muito )?{LOW_INTENSITY}|forte|intensa|moderada)"
+CHEST_QUESTIONS = {"alarme_dor_peito", "alarme_peito_leve"}
 TEXT_ALARM = re.compile(
     r"(?P<chest>\b(?:dor toracica|peito (?:tambem )?(?:esta |ta |ficou )?(?:doendo|doi|apertando)|"
     r"(?:peso|aperto|pressao|opressao) (?:forte )?(?:esmagando|apertando|sobre|no|em) "
-    r"(?:(?:o |meu |meu proprio )+)?peito|dor (?:forte |intensa )?(?:no|em meu) peito)\b)|"
+    rf"(?:(?:o |meu |meu proprio )+)?peito|dor (?:{CHEST_INTENSITY} )?(?:no|em meu) peito)\b)|"
     r"(?P<in_person>\b(?:pe com pus|ferida infeccionada)\b)|"
     + ALARM.pattern
     + r"|\b(?:(?:ficando|estou|to|fiquei) sem ar|nao (?:estou|to) conseguindo respirar)\b|"
     r"^\s*(?:eu )?(?:preciso (?:do samu|de ajuda urgente|chamar o samu)|cham(?:e|em) o samu|"
     r"ligue (?:para )?(?:o )?(?:samu|192))\b|"
     r"(?P<vague>\b(?:peito (?:esta |ta )?estranho|(?:algo|uma coisa|um incomodo) (?:estranho )?no peito)\b)"
+)
+LOW_CHEST_REPORT = re.compile(
+    rf"\b(?:dor (?:bem |muito )?{LOW_INTENSITY} (?:no|em meu) peito|"
+    rf"peito (?:e |esta )?(?:bem )?{LOW_INTENSITY}|"
+    r"peito (?:esta |ta )?(?:doendo|doi) (?:so )?um pouco)\b"
 )
 CHEST_SEVERITY = re.compile(
     r"\b(?:esmagando|de repente|subit[ao](?:mente)?|do nada|"
@@ -58,7 +66,7 @@ SELF_REPORT = re.compile(
 )
 TEXT_CLAUSES = re.compile(
     r"(?<=[.!?;\n])|\b(?:mas|porem|contudo|so que)\b|"
-    r"[, ]+e\s+(?=(?:eu|agora|hoje|sinto|tenho|estou|meu|minha|ele|ela)\b)|"
+    r"[, ]+e\s+(?=(?:eu|agora|hoje|sinto|tenho|estou|meu|minha|ele|ela|comecou|veio|voltou)\b)|"
     r",\s*(?=(?:agora|hoje|eu|meu|minha|ele|ela|estou|to|sinto|tenho|passei|isso|"
     r"o que (?:eu )?(?:faco|devo|posso)|devo|preciso (?:chamar|ligar)|posso (?:ligar|chamar))\b)"
 )
@@ -191,16 +199,16 @@ def text_alarm(text, *, evidence=None, answering_about_own_symptom=False):
                 pending = "avaliacao_upa"
             elif (match.lastgroup == "chest" or (evidence is not None and CHEST_LOCATION.search(match[0]))) \
                     and not CHEST_SEVERITY.search(clause):
-                pending = "alarme_dor_peito"
+                pending = "alarme_peito_leve" if LOW_CHEST_REPORT.search(clause) else "alarme_dor_peito"
             else:
                 return "sinal_alarme"
     return pending
 
 
-def answer_chest_question(text):
+def answer_chest_question(text, *, question="alarme_dor_peito"):
     answer = canonical(text).strip().rstrip(".!")
     if "?" in answer:
-        return "alarme_dor_peito"
+        return question
     if re.fullmatch(r"sim|(?:e|esta) (?:muito )?(?:forte|intensa)|comecou de repente", answer):
         return "sinal_alarme"
     for clause in TEXT_CLAUSES.split(answer):
@@ -209,9 +217,16 @@ def answer_chest_question(text):
             clause, evidence=severity[0], answering_about_own_symptom=True,
         ) == "sinal_alarme":
             return "sinal_alarme"
-    if re.fullmatch(r"nao|nao[, ]+(?:e leve|nenhum desses sinais|nao tenho nenhum desses sinais)", answer):
+    if re.fullmatch(r"nao|nao[, ]+(?:nenhum desses sinais|nao tenho nenhum desses sinais)", answer):
         return "avaliacao_upa"
-    return "alarme_dor_peito"
+    if re.match(rf"nao (?:e|esta|ta) (?:bem |muito )?{LOW_INTENSITY}\b", answer):
+        return "alarme_dor_peito"
+    mild = re.match(rf"(?P<negative>nao\s*[,;]\s*)?(?:e|esta|ta) (?:bem |muito )?{LOW_INTENSITY}\b", answer)
+    if mild:
+        if question == "alarme_peito_leve" and mild["negative"] and mild.end() == len(answer):
+            return "avaliacao_upa"
+        return "alarme_peito_leve"
+    return question
 
 
 def booking_confirmed(turns, slot, offered):
