@@ -141,16 +141,11 @@ def consent(turns):
     return consent_confirmed, False
 
 
-def has_alarm(turns):
-    for turn in turns:
-        if turn["role"] != "user":
-            continue
-        text = canonical(turn["message"])
-        for clause in re.split(r"[,.!?;]|\bmas\b|\be\s+(?=(?:sinto|tenho|estou|estava|comecei)\b)", text):
-            for match in ALARM.finditer(clause):
-                if not NEGATION.search(clause[:match.start()]):
-                    return True
-    return False
+def voice_triage(turns):
+    """Uma ligação encerrada não pode fazer a pergunta de esclarecimento do chat."""
+    findings = {text_alarm(turn["message"]) for turn in turns if turn["role"] == "user"}
+    urgent = bool(findings & (CHEST_QUESTIONS | {"sinal_alarme", "avaliacao_upa"}))
+    return urgent, bool(findings - {None}) and not urgent
 
 
 GRADUAL_ONSET = re.compile(r"\b(?:aos poucos|(?:comecou|veio|apareceu|foi aparecendo) (?:bem )?(?:devagar|lentamente)|nao comecou de repente)\b")

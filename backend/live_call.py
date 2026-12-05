@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field, StrictBool, StringConstraints, Validation
 
 from . import contact, database, safety_router, sus_csv, voice_evidence
 from .pii_sanitizer import sanitize
+from .semantics import literal_quote
 from .providers import ProviderError
 
 
@@ -267,7 +268,7 @@ async def process(path, providers, request, call_id):
         _, refused = safety_router.consent(turns)
         evidence = voice_evidence.collection(result)
         allowed = not refused
-        urgent = safety_router.has_alarm(turns)
+        urgent, pending_triage = safety_router.voice_triage(turns)
         names = (patient["nome"], patient["primeiro_nome"])
         safe_turns = [dict(turn, message=sanitize(turn["message"], names)) for turn in turns]
         extraction = {}
@@ -286,6 +287,8 @@ async def process(path, providers, request, call_id):
             status, requested_slot, modality = PROCESSING_FAILED, None, None
         else:
             status, requested_slot, modality = safety_router.choose_route(patient, extraction, urgent, allowed)
+            if pending_triage and not urgent:
+                status, requested_slot, modality = contact.ACS, None, None
             selected = next((slot for slot in slots if slot["id"] == requested_slot and slot["modalidade"] == modality), None)
             confirmed = (
                 voice_evidence.collected_value(result, "proaps_agendamento_confirmado") is True
@@ -300,17 +303,19 @@ async def process(path, providers, request, call_id):
         ]
         highlights = [
             item for item in extraction.get("trechos_destacados", [])
-            if any(item["citacao_literal"] in turn for turn in speech)
+            if literal_quote(item["citacao_literal"], speech)
         ]
         summary = {
             "opt_in_lgpd": allowed, "recusa_explicita": refused, "transcript": safe_turns if allowed else [],
             "resumo_curto_equipe": sanitize(extraction["resumo_curto_equipe"], names) if allowed and extraction else None,
-            "trechos_destacados": highlights if allowed else [], "teleconsulta_bloqueada": urgent,
+            "trechos_destacados": highlights if allowed else [], "teleconsulta_bloqueada": urgent or pending_triage,
             "paciente_respondeu": bool(speech),
             "barreira_principal": extraction.get("barreira_principal") if allowed else None,
             "ia_usada": bool(extraction), "vagas_ofertadas": slots,
             "sessao_iniciada_em": call.get("sessao_iniciada_em"),
         }
+        if pending_triage and not urgent:
+            summary["motivo_roteamento"] = "Relato da ligação requer esclarecimento pela equipe antes de reservar."
         if analysis_failed:
             summary["motivo_roteamento"] = "A transcrição foi salva. Tente analisar novamente antes de reservar a vaga."
         audio = None

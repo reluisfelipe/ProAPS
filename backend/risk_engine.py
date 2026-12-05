@@ -4,6 +4,14 @@
 CONTATOS_EM_CURSO = {"APROVADO_DISPARO", "EM_LIGACAO_WIFI", "FALLBACK_WHATSAPP", "POS_CONTATO_ANALISE", "FALHA_PROCESSAMENTO"}
 
 
+def ccu_aplicavel(sexo, idade):
+    return sexo == "F" and idade is not None and 25 <= idade <= 64
+
+
+def vacinacao_infantil(idade):
+    return idade is not None and idade < 10
+
+
 def fator(descricao, pontos, fonte):
     return {"fator": descricao, "pontos": pontos, "fonte": fonte}
 
@@ -59,7 +67,7 @@ def fatores_controle(paciente):
             fatores.append(fator(f"PA {pressao} mmHg", 15, "MS CAB 37"))
 
     ccu = clinico.get("ccu_meses_desde_ultimo", clinico.get("ccu_meses_atraso")) or 0
-    if ccu > 36 and paciente.get("sexo") == "F" and idade is not None and 25 <= idade <= 64:
+    if ccu > 36 and ccu_aplicavel(paciente.get("sexo"), idade):
         fatores.append(fator(f"Rastreamento do colo do útero pendente ({ccu} meses)", 25, "Guia da Etapa 1"))
 
     # O texto exato é o indicador da pendência na base sintética da Etapa 0.
@@ -67,7 +75,7 @@ def fatores_controle(paciente):
     if (clinico.get("gestante_semanas") or 0) >= 24 and pre_natal_pendente:
         fatores.append(fator("Pré-natal em atraso a partir de 24 semanas", 35, "Guia da Etapa 1"))
 
-    if clinico.get("vacinas_atrasadas") and idade is not None and idade < 10:
+    if clinico.get("vacinas_atrasadas") and vacinacao_infantil(idade):
         fatores.append(fator("Vacinação infantil atrasada", 20, "PEC Busca Ativa"))
 
     puerperio_pendente = clinico.get("consulta_puerperal_pendente", pendencia == "Retorno pós-parto pendente")
@@ -153,14 +161,19 @@ def calcular_estratificacao(paciente):
     }
 
 
+def capacidade_disponivel(pacientes, vagas):
+    saldo = sum(not vaga.get("ocupada") for vaga in vagas) - sum(
+        paciente.get("status_fluxo") in CONTATOS_EM_CURSO and not paciente.get("ensaio_sem_vaga")
+        for paciente in pacientes
+    )
+    return max(0, saldo)
+
+
 def ordenar_fila(pacientes, vagas):
     for paciente in pacientes:
         paciente["estratificacao"] = calcular_estratificacao(paciente)
     pacientes.sort(key=ordem_prioridade)
-    capacidade = sum(not vaga.get("ocupada") for vaga in vagas) - sum(
-        paciente.get("status_fluxo") in CONTATOS_EM_CURSO and not paciente.get("ensaio_sem_vaga")
-        for paciente in pacientes
-    )
+    capacidade = capacidade_disponivel(pacientes, vagas)
     for paciente in pacientes:
         elegivel = capacidade > 0 and paciente.get("status_fluxo", "ESTRATIFICADO") == "ESTRATIFICADO"
         paciente["estratificacao"]["elegivel_semana_atual"] = elegivel
@@ -172,4 +185,8 @@ def ordem_prioridade(paciente):
     prioridade = paciente.get("prioridade_equipe")
     if prioridade is None:
         prioridade = paciente["estratificacao"]["prioridade_final"]
-    return -prioridade, paciente["id"]
+    return chave_prioridade(paciente["id"], prioridade)
+
+
+def chave_prioridade(identificador, prioridade):
+    return -prioridade, identificador

@@ -1,8 +1,9 @@
 """Sensibilidade da prioridade a lacunas do registro, condicionada às linhas documentadas."""
 
+from bisect import bisect_left
 from itertools import product
 
-from .risk_engine import calcular_estratificacao
+from .risk_engine import calcular_estratificacao, capacidade_disponivel, ccu_aplicavel, chave_prioridade, vacinacao_infantil
 from .territorial_csv import canonical
 
 
@@ -55,10 +56,10 @@ def lens(patient, observed):
             missing("HbA1c", "clinico", "hba1c_ultimo", 9)
         if age >= 18:
             missing("Pressão arterial", "clinico", "pa_ultima", "160/100")
-        if sex == "F" and 25 <= age <= 64:
+        if ccu_aplicavel(sex, age):
             field = "ccu_meses_desde_ultimo" if "ccu_meses_desde_ultimo" in clinical else "ccu_meses_atraso"
             missing("Último rastreamento do colo", "clinico", field, 37)
-        if age < 10 and not clinical.get("vacinas_atrasadas"):
+        if vacinacao_infantil(age) and not clinical.get("vacinas_atrasadas"):
             missing("Situação vacinal", "clinico", "vacinas_atrasadas", ["pendente"],
                     unknown=not clinical.get("situacao_vacinal_informada", False))
         if sex == "F" and age >= 10 and phase == "pré-natal":
@@ -110,3 +111,30 @@ def lens(patient, observed):
     return {"observada": observed, "inferior": lower, "superior": upper, "amplitude": round(upper-lower, 1),
             "lacunas": [{"fator": label, "variacao": value} for label, value in
                         sorted(impacts.items(), key=lambda item: -item[1])]}
+
+
+def decision_ranges(patients, slots):
+    """Posições atingíveis com preenchimentos independentes entre pessoas."""
+    capacity = capacidade_disponivel(patients, slots)
+    bounds = {}
+    for patient in patients:
+        if patient.get("status_fluxo", "ESTRATIFICADO") != "ESTRATIFICADO":
+            continue
+        interval = patient["estratificacao"]["equidade"]
+        fixed = patient.get("prioridade_equipe")
+        bounds[patient["id"]] = ((fixed, fixed) if fixed is not None else
+                                 (interval["inferior"], interval["superior"]))
+    low_keys = sorted(chave_prioridade(pid, low) for pid, (low, high) in bounds.items())
+    high_keys = sorted(chave_prioridade(pid, high) for pid, (low, high) in bounds.items())
+    for patient in patients:
+        pid = patient["id"]
+        result = {"capacidade": capacity, "situacao": "fora_do_fluxo"}
+        if pid in bounds:
+            low, high = bounds[pid]
+            best = 1 + bisect_left(low_keys, chave_prioridade(pid, high))
+            # O próprio cenário alto entra antes do baixo só quando há amplitude.
+            worst = 1 + bisect_left(high_keys, chave_prioridade(pid, low)) - int(high > low)
+            status = "dentro" if worst <= capacity else "fora" if best > capacity else "variavel"
+            result.update(melhor=best, pior=worst, situacao=status,
+                          prioridade_fixada=patient.get("prioridade_equipe") is not None)
+        patient["estratificacao"]["equidade"]["decisao"] = result

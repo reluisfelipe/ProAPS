@@ -89,12 +89,13 @@ function SoapEditor({ patient, initial, onReview, onSign }: {
     {reviewRequired ? <Notice tone="amber">
       <p role="status">Revise o plano atual para atualizar o semáforo e liberar a assinatura.</p>
     </Notice> : signal && <Notice tone={{ verde: 'green', amarelo: 'amber', vermelho: 'red' }[signal.cor]}>
-      <strong>{signal.titulo}</strong><p>{signal.justificativa_ms}</p>
+      <small>Sinalização do modelo para avaliação profissional</small><strong>{signal.titulo}</strong><p>{signal.justificativa_ms}</p>
       {signal.sugestao_apoio && <p>{signal.sugestao_apoio}</p>}
     </Notice>}
     <div className="soap-fields" ref={fieldsRef}>
       {fields.map(([key, label]) => <label key={key}>{label}<textarea rows={4} value={(signed ? initial.soap[key] : soap[key]) ?? ''} readOnly={signed}
-        required={key === 'plano'} maxLength={3000} onChange={event => setSoap(current => ({ ...current, [key]: event.target.value }))} /></label>)}
+        required={key === 'plano'} maxLength={3000} onChange={event => setSoap(current => ({ ...current, [key]: event.target.value }))} />
+        {!soap[key] ? <small>Informação ausente</small> : initial.fontes_soap?.filter(s => s.campo === key && s.afirmacao === soap[key]).map((s, i) => <small key={i}>{s.origem === 'prontuario' ? 'Registro · ' + s.chave : 'Transcrição'} · “{s.trecho}”</small>)}</label>)}
     </div>
     <label>CIAP-2<input readOnly={signed} value={signed ? initial.codigos_ciap2.join(', ') : codes} onChange={event => setCodes(event.target.value)} /></label>
     {validation ? <Badge tone="green">{validation.profissional_nome} · {dateLabel(Date.parse(validation.validado_em))}</Badge> :

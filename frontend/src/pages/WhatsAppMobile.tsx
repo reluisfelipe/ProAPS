@@ -125,7 +125,7 @@ export default function WhatsAppMobile() {
             </div>
             {conversation.mensagens.map((message, index) =>
               <div className={'bubble ' + (message.autor === 'paciente' ? 'out' : 'in')} key={index}>
-                {message.origem === 'ia' && <small className="chat-ai-label">Assistente de IA da UBS</small>}
+                {message.origem === 'ia' && <small className="chat-ai-label">Resposta predefinida · classificação assistida</small>}
                 <p>{message.texto}</p>
               </div>)}
             {conversation.motivo && <Notice tone={conversation.status_fluxo === 'URGENCIA_SAMU_UPA' ? 'red' : booking ? 'green' : undefined}>
@@ -153,7 +153,7 @@ export default function WhatsAppMobile() {
               index === (marker.mensagens?.length ?? 0) - 1 ?
               <Notice key={index} tone="red"><p role="alert">{message.texto}</p></Notice> :
               <div className={'bubble ' + (message.autor === 'paciente' ? 'out' : 'in')} key={index}>
-                {message.origem === 'ia' && <small className="chat-ai-label">Assistente de IA da UBS</small>}
+                {message.origem === 'ia' && <small className="chat-ai-label">Resposta predefinida · classificação assistida</small>}
                 <p>{message.texto}</p>
               </div>)}
             {marker.status === 'ENVIADO' && !marker.triagem_pendente && !marker.alarme_dor_peito_pendente && <MarkerOptions marker={marker.marco} busy={busy}

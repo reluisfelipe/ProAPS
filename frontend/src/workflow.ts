@@ -53,6 +53,7 @@ export type Consultation = {
   id: string
   status: 'RASCUNHO' | 'VALIDADO'
   soap: SoapFields
+  fontes_soap?: { campo: keyof SoapFields; afirmacao: string; origem: string; chave?: string; trecho: string }[]
   codigos_ciap2: string[]
   audio_consulta_url?: string | null
   briefing: string[]

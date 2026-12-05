@@ -8,7 +8,7 @@ import { areaLabel, dateLabel, flowLabels, scoredFactors, slotLabel } from '../m
 import type { Patient } from '../model'
 import { approve, closeCall, errorMessage, getAftercare, getAudit, getCall, getConsultation, markerTitles, prepareAftercare, scheduled, sendMarker, simulateCall, useWorkflowResource } from '../workflow'
 import type { Call } from '../workflow'
-import { Equity, Reasoning } from './Reasoning'
+import { Equity, Reasoning, ReviewedReferences } from './Reasoning'
 import ServerConsultation from './ServerConsultation'
 
 const tabs = [
@@ -244,6 +244,7 @@ function Case({ patient }: { patient: Patient }) {
         </button>)}</div>
         {tabs.map(({ id }) => <div key={id} role="tabpanel" id={'panel-' + id} aria-labelledby={'tab-' + id} hidden={id !== tab} tabIndex={id === tab ? 0 : -1}>
           {id === tab && id === 'contato' && <Contact patient={patient} call={call} retry={callData.retry} onReclassify={() => setSummaryTab('estratificacao')} />}
+          {id === tab && (id === 'consulta' || id === 'regua') && <ReviewedReferences patientId={patient.id}/>}
           {id === 'consulta' && <ServerConsultation patient={patient} call={call} resource={consultation} onSign={() => {
             setTab('regua')
             document.getElementById('tab-regua')?.focus()

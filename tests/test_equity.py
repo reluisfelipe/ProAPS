@@ -3,7 +3,7 @@ import unittest
 from copy import deepcopy
 
 from backend.aftercare_message import safe_message, signed_message
-from backend.equity import lens
+from backend.equity import decision_ranges, lens
 from backend.risk_engine import calcular_estratificacao
 
 
@@ -76,6 +76,37 @@ class EquityTests(unittest.TestCase):
         p.update(idade=None, sexo=None)
         p["clinico"].update(ccu_meses_desde_ultimo=48, vacinas_atrasadas=["dose"])
         self.assertEqual(lens(p, 0)["superior"], 15)
+
+
+class DecisionRangeTests(unittest.TestCase):
+    def test_attainable_ranks_match_every_joint_completion_and_capacity(self):
+        patients = []
+        for key, low, high, fixed, status in [
+            ("A", 5, 15, None, "ESTRATIFICADO"), ("B", 10, 15, None, "ESTRATIFICADO"),
+            ("C", 2, 18, 10, "ESTRATIFICADO"), ("D", 1, 4, None, "ESTRATIFICADO"),
+            ("E", 0, 20, None, "EM_LIGACAO_WIFI"), ("F", 0, 20, None, "AGENDADO_PRESENCIAL"),
+        ]:
+            patients.append(dict(id=key, prioridade_equipe=fixed, status_fluxo=status,
+                                 estratificacao={"equidade": {"inferior": low, "superior": high}}))
+        ranks = {p["id"]: [] for p in patients[:4]}
+        for values in itertools.product(range(5, 16), range(10, 16), [10], range(1, 5)):
+            order = sorted(zip(values, ranks), key=lambda pair: (-pair[0], pair[1]))
+            for rank, (_, key) in enumerate(order, start=1):
+                ranks[key].append(rank)
+        for capacity in range(5):
+            slots = [{"ocupada": True}] + [{"ocupada": False}] * (capacity + 1)
+            decision_ranges(patients, slots)
+            for p in patients:
+                result = p["estratificacao"]["equidade"]["decisao"]
+                self.assertEqual(result["capacidade"], capacity)
+                if p["id"] not in ranks:
+                    self.assertEqual(result["situacao"], "fora_do_fluxo")
+                    continue
+                observed = ranks[p["id"]]
+                self.assertEqual((result["melhor"], result["pior"]), (min(observed), max(observed)))
+                eligible = {rank <= capacity for rank in observed}
+                self.assertEqual(result["situacao"], {frozenset({True}): "dentro", frozenset({False}): "fora",
+                                                       frozenset({False, True}): "variavel"}[frozenset(eligible)])
 
 
 class SignedPlanTests(unittest.TestCase):

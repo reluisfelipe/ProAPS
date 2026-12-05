@@ -8,6 +8,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field, model_validator
 
 from . import contact, database
+from .semantics import Interpretation, reading
 
 
 class Decision(BaseModel):
@@ -27,16 +28,19 @@ class Decision(BaseModel):
 
 def trace(connection, patient_id):
     _, call_id, _ = contact.patient_flow(connection, patient_id)
-    items, reviews, rules = [], {}, {}
+    items, reviews, rules, snapshots = [], {}, {}, {}
     for event_id, instant, action, raw in connection.execute(
         "SELECT id,timestamp_utc,acao,detalhes_json FROM audit_logs WHERE paciente_id=? ORDER BY id", (patient_id,)
     ):
         detail = json.loads(raw or "{}") or {}
         if action == "REVISAO_INTERPRETACAO":
-            reviews[detail["item"]] = dict(detail, id=event_id, instante=instant)
+            decision = {key: value for key, value in detail.items() if key != "fonte"}
+            reviews.setdefault(detail["item"], []).append(dict(decision, id=event_id, instante=instant))
+            if detail.get("fonte"):
+                snapshots[detail["item"]] = detail["fonte"]
         elif detail.get("relato") and detail.get("acao_simulada"):
             items.append(dict(id=f"mensagem-{event_id}", origem=detail["origem"], canal="Mensageiro",
-                              relato=detail["relato"], evidencia=" / ".join(detail.get("evidencias", [])) or detail["relato"],
+                              leitura=detail.get("leitura"), relato=detail["relato"], evidencia=" / ".join(detail.get("evidencias", [])) or detail["relato"],
                               interpretacao=detail.get("interpretacao") or detail["acao_simulada"],
                               regra=f'{detail["etapa_origem"]} → {detail["etapa_resultante"]} · {detail["acao_simulada"]} · {action}'))
         elif detail.get("chamada_id") == call_id and action in {
@@ -56,9 +60,20 @@ def trace(connection, patient_id):
                     interpretation += " · " + call["barreira_principal"]
                 key = hashlib.sha256(json.dumps([call_id, turn, quote, interpretation]).encode()).hexdigest()
                 items.append(dict(id=key, origem="IA de voz e linguagem", canal="Ligação", relato=turn,
-                                  evidencia=quote, interpretacao=interpretation, regra=rules.get(call_id)))
+                                  evidencia=quote, interpretacao=interpretation, regra=rules.get(call_id),
+                                  leitura=Interpretation(fato=interpretation, origem="modelo", evidencias=(quote,),
+                                                         pergunta_pendente=None, acao_sugerida=None).model_dump(mode="json")))
+    consultation = connection.execute("SELECT dados FROM consultas WHERE paciente_id=?", (patient_id,)).fetchone()
+    if consultation:
+        items.extend(json.loads(consultation[0]).get("leituras", []))
+    active = {item["id"] for item in items}
+    items.extend(item for key, item in snapshots.items() if key not in active)
     for item in items:
-        item["revisao"] = reviews.get(item["id"])
+        history = reviews.get(item["id"], [])
+        last = history[-1] if history else None
+        item.update(historico=history, revisao=last, referencia_profissional=None)
+        if last and last["decisao"] != "rejeitar":
+            item["referencia_profissional"] = last["interpretacao_editada"] or item["interpretacao"]
     return items
 
 
@@ -80,5 +95,7 @@ def review(path, patient_id, decision):
             if previous.get("id", 0) != decision.revisao_anterior:
                 raise HTTPException(409, "Outra revisão foi registrada. Atualize a ficha.")
             contact.record_action(connection, patient_id, "REVISAO", "PROFISSIONAL_SAUDE", decision.profissional_nome,
-                                  "REVISAO_INTERPRETACAO", dict(values, fonte={k:v for k,v in item.items() if k != "revisao"}))
+                                  "REVISAO_INTERPRETACAO", dict(values, fonte={k: v for k, v in item.items()
+                                          if k not in {"revisao", "historico", "referencia_profissional"}}
+                                       if item["canal"] == "Ligação" else None))
         return trace(connection, patient_id)

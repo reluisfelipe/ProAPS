@@ -207,6 +207,37 @@ class LiveFlowTests(unittest.TestCase):
         self.assertIn("MENSAGEM_LONGITUDINAL_CLASSIFICADA", [event["acao"] for event in audit])
         self.assertFalse(any(text in str(event["detalhes"]) for event in audit))
 
+    def test_original_draft_and_review_remain_available_after_signature_and_followup(self):
+        fields = self.dispatch_d2()
+        url = "/api/pacientes/P01/raciocinio"
+        original = next(i for i in self.client.get(url).json() if i["canal"].endswith("avaliacao"))
+        decision = dict(item=original["id"], revisao_anterior=0, decisao="editar", profissional_nome="Equipe sintética",
+                        justificativa="Conferência posterior do registro.", interpretacao_editada="Relato a esclarecer.")
+        reviewed = self.client.post(url, json=decision).raise_for_status().json()
+        item = next(i for i in reviewed if i["id"] == original["id"])
+        self.assertEqual(item["interpretacao"], original["interpretacao"])
+        self.assertEqual(item["referencia_profissional"], decision["interpretacao_editada"])
+        soap = self.client.get("/api/consultas/P01/soap").json()["consulta"]["soap"]
+        self.assertEqual(soap["avaliacao"], original["interpretacao"])
+        self.client.post("/api/longitudinal/P01/mensagem",
+                         json=dict(fields, marco="D+2", texto="Agora estou ficando sem ar.")).raise_for_status()
+        followup = self.client.get(url).json()[-1]
+        self.assertEqual(followup["origem"], "Regra local")
+        self.assertIn("RESPONDIDO", followup["regra"])
+        self.assertEqual(followup["leitura"]["evidencias"], [followup["relato"]])
+
+    def test_sources_require_both_a_claim_and_its_original_input(self):
+        draft = dict(soap=dict(objetivo="PA registrada.", subjetivo="Cansaço referido.", avaliacao=None),
+                     fontes_soap=[
+                         dict(campo="objetivo", origem="prontuario", chave="pa_ultima", trecho="120/80"),
+                         dict(campo="subjetivo", origem="transcricao", trecho="cansaço"),
+                         dict(campo="avaliacao", origem="transcricao", trecho="cansaço"),
+                         dict(campo="objetivo", origem="prontuario", chave="pa_ultima", trecho="120"),
+                         dict(campo="subjetivo", origem="transcricao", trecho="sintoma inventado"),
+                     ])
+        sources = consultation.verified_sources(draft, dict(transcricao="Relatou cansaço.", prontuario={"pa_ultima":"120/80"}))
+        self.assertEqual([s["afirmacao"] for s in sources], ["PA registrada.", "Cansaço referido."])
+
     def test_followup_preserves_partial_answer_and_current_question_during_timeout(self):
         fields = self.dispatch_d2()
         url = "/api/longitudinal/P01/mensagem"
