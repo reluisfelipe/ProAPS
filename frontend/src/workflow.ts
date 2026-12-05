@@ -150,6 +150,7 @@ export const answerMarker = (id: string, marco: Step, resposta: string) => post(
 export const sendFollowupMessage = (id: string, consultation: string, marco: Step, version: number, text: string) =>
   post(aftercarePath(id) + '/mensagem', { consulta_id: consultation, marco, versao: version, texto: text })
 export const resetWorkflow = () => post('/api/demo/reset', { confirmar: true })
+export const preparePresentation = () => post<{ gisele_id: string; joao_id: string }>('/api/demo/apresentacao', { confirmar: true })
 
 export function synthesize(id: string, audio: Blob, authorized: boolean) {
   const form = new FormData()

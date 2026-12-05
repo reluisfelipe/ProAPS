@@ -104,6 +104,44 @@ class DemoTests(unittest.TestCase):
         self.load_demo_queue()
         self.assertEqual(len(self.patients()), 101)
 
+    def test_presentation_prepares_a_completed_case_and_a_fresh_call_after_reset(self):
+        self.client.post("/api/demo/reset", json={"confirmar": True}).raise_for_status()
+        ids = self.client.post("/api/demo/apresentacao", json={"confirmar": True}).raise_for_status().json()
+        self.assertEqual(ids, {"joao_id": "P01", "gisele_id": "DEMO-P61"})
+        patients = {patient["id"]: patient for patient in self.patients()}
+        self.assertEqual(set(patients), set(ids.values()))
+        self.assertTrue(patients["DEMO-P61"]["estratificacao"]["elegivel_semana_atual"])
+        self.assertIsNone(self.client.get("/api/pacientes/DEMO-P61/chamada").json()["chamada"])
+
+        call = self.client.get("/api/pacientes/P01/chamada").raise_for_status().json()["chamada"]
+        conversation = self.client.get("/api/mensageiro/P01").raise_for_status().json()["conversa"]
+        self.assertEqual(call["canal"], "mensageiro")
+        self.assertTrue(call["resumo_curto_equipe"])
+        self.assertEqual(call["vaga_id"], conversation["vaga_id"])
+        self.assertTrue(any("Quero marcar" in m["texto"] for m in conversation["mensagens"]))
+        soap = self.client.get("/api/consultas/P01/soap").raise_for_status().json()["consulta"]
+        self.assertEqual(soap["status"], "VALIDADO")
+        self.assertTrue(soap["validacao"] and soap["atendimento_atestado_em"])
+        self.assertLess(soap["consulta_realizada"]["dia"], database.local_now().date().isoformat())
+        followup = self.client.get("/api/longitudinal/P01").raise_for_status().json()
+        self.assertTrue(followup["plano_pos_consulta"]["orientacao_simples"])
+        self.assertEqual([item["marco"] for item in followup["regua"]], ["D+2", "D+7", "D+30", "D-5"])
+
+    def test_presentation_can_be_repeated_without_resetting_other_cases(self):
+        self.load_demo_queue()
+        preserved = self.client.post("/api/pacientes/P03/aprovar", json=APPROVAL).raise_for_status().json()
+        self.client.post("/api/demo/apresentacao", json={"confirmar": True}).raise_for_status()
+        previous = self.client.post("/api/pacientes/DEMO-P61/aprovar", json=APPROVAL).raise_for_status().json()
+        self.client.post("/api/demo/apresentacao", json={"confirmar": True}).raise_for_status()
+
+        self.assertEqual(len(self.patients()), 101)
+        luzia = self.client.get("/api/pacientes/P03/chamada").raise_for_status().json()["chamada"]
+        self.assertEqual(luzia["id"], preserved["chamada_id"])
+        current = self.client.post("/api/pacientes/DEMO-P61/aprovar", json=APPROVAL).raise_for_status().json()
+        self.assertNotEqual(current["chamada_id"], previous["chamada_id"])
+        slots = self.client.get("/api/vagas").raise_for_status().json()["vagas"]
+        self.assertEqual([slot["id"] for slot in slots if slot["ocupada"]], ["APRESENTACAO-JOAO"])
+
     def load_demo_queue(self):
         sample = self.client.get("/api/importacoes/territorial/exemplo")
         response = self.territorial_import(sample.content)

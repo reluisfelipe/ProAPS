@@ -33,8 +33,8 @@ export default function ConsultationContext({ patient, call }: { patient: Patien
     </summary>
     <div className="consultation-context-body">
       <div>
-        <h3>Resumo da ligação de voz</h3>
-        <p>{summary ?? 'Não há resumo de uma ligação de voz para este agendamento.'}</p>
+        <h3>{call.canal === 'mensageiro' ? 'Resumo do mensageiro' : 'Resumo da ligação de voz'}</h3>
+        <p>{summary ?? 'Resumo indisponível para este agendamento.'}</p>
         {call.audio_url?.startsWith('/api/audio/') && <audio controls preload="none" src={call.audio_url} aria-label="Áudio da ligação de voz" />}
       </div>
       <div><h3>Pendências registradas</h3><p>{patient.gap}</p></div>

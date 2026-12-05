@@ -25,6 +25,8 @@ Cada banco novo ou reset explícito gera 14 horários fictícios a partir do dia
 
 ## Ensaio integrado das Frentes 1 e 2
 
+Para ensaiar o pitch, abra **Opções da demonstração → Modo de apresentar**. O botão prepara Gisele Pereira Vieira (`DEMO-P61`) para uma nova ligação e carrega João Silva (`P01`) com conversa no mensageiro, consulta sintética assinada, orientação e régua longitudinal. A preparação funciona após **Reiniciar demo** e substitui o histórico desses dois casos. Os demais casos ficam disponíveis na fila.
+
 A [fila territorial](http://127.0.0.1:8000/painel) consulta pacientes, vagas e doses importadas pela API da mesma origem. A barra lateral oferece **Agenda** e **Opções da demonstração → Reiniciar demo**. Após uma reclassificação na ficha do paciente, a aba **Estratificação auditável** mostra a prioridade registrada pela equipe com a etiqueta **Reclassificada**.
 
 Para o teste de ponta a ponta do [Ebook, página 6](docs/concurso/Ebook%20IA%20Med%20Challenge%202026.pdf#page=6), importe a [extração SUS com 101 casos sintéticos](data/extracao_sus_100_ubs_jardim_do_pequi_ensaio.csv) pelo portal. Use um banco de ensaio vazio para verificar 101 pacientes e 14 elegíveis. Busque a ficha pelo ID sintético.
