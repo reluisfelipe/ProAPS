@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StringConstraints
 
-from . import agenda, consultation, contact, database, equity, live_call, messenger, reasoning, risk_engine, sus_csv, synthetic_csv, teleconference, territorial_csv, ubs_auth
+from . import agenda, consultation, contact, database, equity, live_call, messenger, presentation_demo, reasoning, risk_engine, sus_csv, synthetic_csv, teleconference, territorial_csv, ubs_auth
 from .providers import ProviderError, Providers
 from .settings import CSV_EXAMPLE, DATA_DIR, FRONTEND_DIR, TERRITORIAL_EXAMPLE, demo_credentials, hosted_demo
 
@@ -410,6 +410,15 @@ def create_app(*, db_path=None, credentials=READ_CREDENTIALS, providers=None):
             voice_tokens.clear()
             await publish_event({"event": "demo_reset"})
         return {"status": "ok"}
+
+    @app.post("/api/demo/apresentacao")
+    async def prepare_presentation(request: consultation.Reset):
+        async with event_lock:
+            call_ids = await run_in_threadpool(presentation_demo.prepare, path, app.state.ubs["nome"])
+            for call_id in call_ids:
+                voice_tokens.pop(call_id, None)
+            await publish_event({"event": "modo_apresentacao"})
+        return {"gisele_id": presentation_demo.GISELE, "joao_id": presentation_demo.JOAO}
 
     async def publish_call_status(call, event):
         await publish_event({

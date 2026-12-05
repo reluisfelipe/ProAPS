@@ -400,8 +400,8 @@ async def synthesize(path, providers, patient_id, request):
     return save_draft(path, patient_id, call_id, call["vaga_id"], previous, draft, audio, mime)
 
 
-def schedule(renewal):
-    today = local_date()
+def schedule(renewal, *, base_date=None):
+    today = base_date or local_date()
     dates = {"D+2": today + timedelta(days=2), "D+7": today + timedelta(days=7), "D+30": today + timedelta(days=30),
              "D-5": renewal - timedelta(days=5) if renewal else None}
     return [

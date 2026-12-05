@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link, matchPath, Outlet, useLocation } from 'react-router-dom'
-import { Activity, CalendarDays, Check, ChevronRight, ClipboardList, HeartPulse, House, Info, LogOut, MapPinned, MessageCircle, Phone, RotateCcw, ShieldAlert, Users, X } from 'lucide-react'
+import { Activity, CalendarDays, Check, ChevronRight, ClipboardList, HeartPulse, House, Info, LogOut, MapPinned, MessageCircle, Phone, Presentation, RotateCcw, ShieldAlert, Users, X } from 'lucide-react'
 import { useDashboard } from './data'
-import { approve, errorMessage, resetWorkflow, review } from './workflow'
+import { approve, errorMessage, preparePresentation, resetWorkflow, review } from './workflow'
 import { MAX_PRIORITY } from './model'
 import type { Metric, Patient, VaccineDose } from './model'
 import { ThemeToggle } from './theme'
@@ -39,9 +39,10 @@ export function Shell({ onLogout }: { onLogout?: () => Promise<void> }) {
   const { unit, patients, slots, refresh } = useDashboard()
   const { pathname } = useLocation()
   const inPatientRecord = matchPath('/paciente/:id', pathname) !== null
-  const [resetOpen, setResetOpen] = useState(false)
-  const [resetting, setResetting] = useState(false)
-  const [resetError, setResetError] = useState('')
+  const [demoAction, setDemoAction] = useState<'present' | 'reset' | null>(null)
+  const [demoBusy, setDemoBusy] = useState(false)
+  const [demoError, setDemoError] = useState('')
+  const [presentation, setPresentation] = useState<{ gisele_id: string; joao_id: string } | null>(null)
   const [signingOut, setSigningOut] = useState(false)
   const [notice, setNotice] = useState<{ text: string; error?: boolean; demo?: boolean } | null>(null)
   useEffect(() => {
@@ -57,18 +58,26 @@ export function Shell({ onLogout }: { onLogout?: () => Promise<void> }) {
     { title: 'Pendências importadas', value: imported, note: 'Doses registradas no servidor', icon: ClipboardList, tone: 'green', demoNote: false },
     { title: 'Contatos em andamento', value: patients.filter(p => ['APROVADO_DISPARO', 'EM_LIGACAO_WIFI', 'FALLBACK_WHATSAPP', 'POS_CONTATO_ANALISE'].includes(p.status)).length, note: 'Acompanhados no servidor', icon: MessageCircle, tone: 'neutral', demoNote: false },
   ]
-  async function reset() {
-    setResetting(true)
-    setResetError('')
+  function openDemoAction(action: 'present' | 'reset') {
+    setDemoError('')
+    setDemoAction(action)
+  }
+  async function runDemoAction() {
+    setDemoBusy(true)
+    setDemoError('')
     try {
-      await resetWorkflow()
+      if (demoAction === 'present') {
+        setPresentation(await preparePresentation())
+      } else {
+        await resetWorkflow()
+        setNotice({ text: 'Demonstração reiniciada.', demo: true })
+      }
       await refresh()
-      setResetOpen(false)
-      setNotice({ text: 'Demonstração reiniciada.', demo: true })
+      setDemoAction(null)
     } catch (error) {
-      setResetError(errorMessage(error))
+      setDemoError(errorMessage(error))
     } finally {
-      setResetting(false)
+      setDemoBusy(false)
     }
   }
   async function signOut() {
@@ -102,7 +111,8 @@ export function Shell({ onLogout }: { onLogout?: () => Promise<void> }) {
             </nav>
             <details className="demo-tools">
               <summary>Opções da demonstração</summary>
-              <Button variant="demo" onClick={() => { setResetError(''); setResetOpen(true) }}><RotateCcw size={16} aria-hidden="true" /> Reiniciar demo</Button>
+              <Button variant="demo" onClick={() => openDemoAction('present')}><Presentation size={16} aria-hidden="true" /> Modo de apresentar</Button>
+              <Button variant="demo" onClick={() => openDemoAction('reset')}><RotateCcw size={16} aria-hidden="true" /> Reiniciar demo</Button>
             </details>
             <div className="header-actions">
               <ThemeToggle />
@@ -122,10 +132,24 @@ export function Shell({ onLogout }: { onLogout?: () => Promise<void> }) {
         </footer>
       </div>
       {notice && <div className={'toast' + (notice.error ? ' error' : notice.demo ? ' demo' : '')} role={notice.error ? 'alert' : 'status'}>{notice.error ? <ShieldAlert size={18} /> : <Check size={18} />} {notice.text}<button className="icon-button" aria-label="Dispensar aviso" onClick={() => setNotice(null)}><X size={16} /></button></div>}
-      {resetOpen && <Modal title="Reiniciar demonstração" className="demo-dialog" close={() => { if (!resetting) setResetOpen(false) }}>
-        <p>Apaga os pacientes e as planilhas importadas, além dos contatos, consultas, lembretes e visitas do ACS. A fila volta a ficar vazia e todas as vagas da agenda são liberadas.</p>
-        {resetError && <p role="alert">{resetError}</p>}
-        <div className="dialog-actions"><Button disabled={resetting} onClick={() => setResetOpen(false)}>Cancelar</Button><Button variant="demo" disabled={resetting} onClick={() => void reset()}>Reiniciar demo</Button></div>
+      {demoAction && <Modal title={demoAction === 'present' ? 'Modo de apresentar' : 'Reiniciar demonstração'} className="demo-dialog" close={() => { if (!demoBusy) setDemoAction(null) }}>
+        <p>{demoAction === 'present'
+          ? 'Reinicia o atendimento da Gisele para uma nova ligação e carrega o João com conversa no mensageiro, SOAP assinado e acompanhamento prontos.'
+          : 'Apaga os pacientes e as planilhas importadas, além dos contatos, consultas, lembretes e visitas do ACS. A fila volta a ficar vazia e todas as vagas da agenda são liberadas.'}</p>
+        {demoError && <p role="alert">{demoError}</p>}
+        <div className="dialog-actions">
+          <Button disabled={demoBusy} onClick={() => setDemoAction(null)}>Cancelar</Button>
+          <Button variant="demo" disabled={demoBusy} onClick={() => void runDemoAction()}>
+            {demoAction === 'present' ? 'Preparar apresentação' : 'Reiniciar demo'}
+          </Button>
+        </div>
+      </Modal>}
+      {!demoAction && presentation && <Modal title="Apresentação pronta" className="demo-dialog" close={() => setPresentation(null)}>
+        <p>Gisele está pronta para a ligação. O João já tem o prontuário assinado e a régua longitudinal liberada.</p>
+        <div className="dialog-actions">
+          <Link className="button" to={'/paciente/' + presentation.joao_id} onClick={() => setPresentation(null)}>Ficha do João</Link>
+          <Link className="button primary" to={'/paciente/' + presentation.gisele_id} onClick={() => setPresentation(null)}>Ficha da Gisele</Link>
+        </div>
       </Modal>}
     </div>
   </>
