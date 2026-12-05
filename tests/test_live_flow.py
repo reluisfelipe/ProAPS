@@ -4,13 +4,13 @@ from contextlib import ExitStack
 from datetime import date
 from pathlib import Path
 from time import monotonic, sleep
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
 
 from backend import consultation, contact, database
 from backend.main import create_app
-from backend.providers import ProviderError
+from backend.providers import ProviderError, ProviderNotConfigured
 
 
 class FakeProviders:
@@ -80,6 +80,81 @@ class LiveFlowTests(unittest.TestCase):
 
     def call(self, patient="P01"):
         return self.client.get(f"/api/pacientes/{patient}/chamada").json()["chamada"]
+
+    def dispatch_d2(self):
+        self.assertEqual(self.token().status_code, 200)
+        self.assertEqual(self.close_call().status_code, 202)
+        response = self.client.post("/api/consultas/P01/sintetizar", files={
+            "audio": ("consulta.webm", b"\x1a\x45\xdf\xa3audio-ficticio", "audio/webm"),
+        })
+        self.assertEqual(response.status_code, 200, response.text)
+        draft = response.json()["consulta"]
+        sign = self.client.post("/api/consultas/P01/validar", json={
+            "consulta_id": draft["id"], "soap": draft["soap"], "codigos_ciap2": ["T90"],
+            "profissional_nome": "Médico demo", "profissional_registro": "DEMO-01",
+        })
+        self.assertEqual(sign.status_code, 200, sign.text)
+        result = self.client.post("/api/longitudinal/P01/disparar", json={"marco": "D+2"})
+        self.assertEqual(result.status_code, 200, result.text)
+        return {"consulta_id": draft["id"], "versao": 0}
+
+    def test_d2_text_clarifies_then_classifies_and_persists_a_typed_reply(self):
+        message = self.dispatch_d2()
+        route = "/api/longitudinal/P01/mensagem"
+        text = "Consegui buscar ontem e já estou seguindo o combinado."
+        with patch.object(self.providers, "complete", new=AsyncMock(side_effect=[
+            {"acao": "retirei", "trecho": "citação inventada"},
+            {"acao": "retirei", "trecho": text},
+        ])) as model:
+            first = self.client.post(route, json={**message, "texto": "João Silva, ainda estou vendo isso."})
+            self.assertEqual(first.status_code, 200, first.text)
+            pending = first.json()["marco"]
+            self.assertEqual((pending["status"], pending["versao_chat"]), ("ENVIADO", 1))
+            self.assertIn("[PACIENTE]", model.await_args.args[1]["mensagem"])
+            self.assertNotIn("João Silva", first.text)
+            stale = self.client.post(route, json={**message, "texto": text})
+            self.assertEqual(stale.status_code, 409, stale.text)
+            second = self.client.post(route, json={**message, "versao": 1, "texto": text})
+            self.assertEqual(second.status_code, 200, second.text)
+            self.assertEqual(model.await_count, 2)
+            self.assertEqual(model.await_args.args[1]["historico"], pending["mensagens"])
+        answer = second.json()
+        self.assertEqual(answer["vinculo"], "em_estabilizacao")
+        self.assertEqual(answer["marco"]["resposta"], "retirei")
+        self.assertEqual(answer["marco"]["mensagens"][-1]["origem"], "ia")
+        state = self.client.get("/api/longitudinal/P01").json()
+        self.assertEqual(state["consulta_id"], message["consulta_id"])
+        self.assertEqual(state["regua"][0], answer["marco"])
+        audit = self.client.get("/api/pacientes/P01/auditoria").json()["audit_logs"]
+        self.assertIn("MENSAGEM_LONGITUDINAL_CLASSIFICADA", [event["acao"] for event in audit])
+        self.assertFalse(any(text in str(event["detalhes"]) for event in audit))
+
+    def test_d2_without_provider_keeps_chat_open_and_preserves_quick_reply(self):
+        message = self.dispatch_d2()
+        with patch.object(self.providers, "complete", new=AsyncMock(side_effect=ProviderNotConfigured("teste"))):
+            result = self.client.post("/api/longitudinal/P01/mensagem", json={
+                **message, "texto": "Não consegui entender a orientação.",
+            })
+        self.assertEqual(result.status_code, 200, result.text)
+        marker = result.json()["marco"]
+        self.assertEqual(marker["status"], "ENVIADO")
+        self.assertIn("indisponível", marker["mensagens"][-1]["texto"])
+        quick = self.client.post("/api/longitudinal/P01/resposta", json={"marco": "D+2", "resposta": "duvida"})
+        self.assertEqual(quick.status_code, 200, quick.text)
+        self.assertTrue(quick.json()["marco"]["requer_revisao"])
+
+    def test_d2_alarm_is_prioritized_without_sending_it_to_the_model(self):
+        message = self.dispatch_d2()
+        with patch.object(self.providers, "complete", new=AsyncMock()) as model:
+            result = self.client.post("/api/longitudinal/P01/mensagem", json={
+                **message, "texto": "Peguei ontem, mas estou com aperto no peito agora.",
+            })
+            model.assert_not_awaited()
+        self.assertEqual(result.status_code, 200, result.text)
+        marker = result.json()["marco"]
+        self.assertEqual(marker["resposta"], "urgencia")
+        self.assertTrue(marker["requer_revisao"])
+        self.assertIsNone(result.json()["vinculo"])
 
     def test_token_is_bound_to_the_approved_patient_and_reservation_is_idempotent(self):
         call_id = self.approve()

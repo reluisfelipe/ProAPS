@@ -112,6 +112,36 @@ class SusImportTests(unittest.TestCase):
         self.assertIn("[SINTÉTICO]", response.json()["detail"])
         self.assertEqual(self.patients(), [])
 
+    def test_luzia_rehearsal_opens_messenger_and_acs_without_using_capacity(self):
+        imported = self.client.post(ROUTE, content=ENSAIO.read_bytes(), headers=CONTENT_TYPE)
+        self.assertEqual(imported.status_code, 200, imported.text)
+        before = self.patients()
+        self.assertFalse(next(p for p in before if p["id"] == "P03")["estratificacao"]["elegivel_semana_atual"])
+        eligible = {p["id"] for p in before if p["estratificacao"]["elegivel_semana_atual"]}
+        self.assertEqual(len(eligible), 14)
+        route = "/api/mensageiro/P03/ensaiar-sem-vaga"
+        result = self.client.post(route, json={})
+        self.assertEqual(result.status_code, 200, result.text)
+        call_id = result.json()["chamada"]["id"]
+        self.assertEqual(self.client.post(route, json={}).json()["chamada"]["id"], call_id)
+        self.assertEqual(self.client.get("/api/mensageiro/P03").json()["conversa"]["etapa"], "consentimento")
+        self.assertEqual({p["id"] for p in self.patients() if p["estratificacao"]["elegivel_semana_atual"]}, eligible)
+        retry = self.client.post("/api/pacientes/P03/aprovar", json={
+            "acao": "retomar_ligacao", "profissional_nome": "Equipe de teste", "profissional_registro": "DEMO-01",
+        })
+        self.assertEqual(retry.status_code, 409, retry.text)
+        ended = self.client.post(f"/api/chamadas/{call_id}/simular", json={"acao": "sem_resposta"})
+        self.assertEqual(ended.status_code, 200, ended.text)
+        self.assertEqual(ended.json()["chamada"]["status_fluxo"], "ENCAMINHADO_ACS")
+        acs_route = self.client.get(ACS_ROUTE).json()
+        self.assertEqual(acs_route["logradouros"]["P03"], "Rua das Lobeiras")
+        visit = self.client.post("/api/acs/visitas", json={
+            "encaminhamento_id": call_id, "paciente_id": "P03",
+            "motivo": ended.json()["chamada"]["motivo_roteamento"], "dia": "2026-12-07", "hora": "10:30",
+        })
+        self.assertEqual(visit.status_code, 200, visit.text)
+        self.assertTrue(all(not slot["ocupada"] for slot in self.client.get("/api/vagas").json()["vagas"]))
+
     def test_raw_sus_normalizes_facts_and_preserves_the_capacity(self):
         names = ("Alpha", "Beta", "Gama", "Delta", "Epsilon", "Zeta", "Eta", "Teta", "Iota", "Kapa")
         records = [record(f"P{index + 20:02}", names[index % len(names)]) for index in range(100)]

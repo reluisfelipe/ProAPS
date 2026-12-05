@@ -64,8 +64,12 @@ export type Marker = {
   resposta: string | null
   requer_revisao?: boolean
   vaga_id?: string | null
+  versao_chat?: number
+  resposta_digitada?: boolean
+  mensagens?: MessengerConversation['mensagens']
 }
 export type Aftercare = {
+  consulta_id: string | null
   plano_pos_consulta: { orientacao_simples: string; pergunta_teach_back: string; audio_url: string | null } | null
   regua: Marker[]
 }
@@ -108,6 +112,7 @@ export const reopenCall = (call: Call, conversation: string) =>
 export const simulateCall = (call: Call, acao: 'nao_atendeu' | 'sem_resposta') =>
   post<{ chamada: Call }>('/api/chamadas/' + encodeURIComponent(call.id) + '/simular', { acao })
 const messengerPath = (id: string) => '/api/mensageiro/' + encodeURIComponent(id)
+export const startMessengerRehearsal = (id: string) => post(messengerPath(id) + '/ensaiar-sem-vaga', {})
 export const getMessenger = (id: string, signal?: AbortSignal) =>
   requestJson<{ conversa: MessengerConversation | null }>(messengerPath(id), { signal })
 export const answerMessenger = (id: string, conversation: MessengerConversation, acao: MessengerAction,
@@ -129,6 +134,8 @@ export const getAudit = (id: string, signal?: AbortSignal) =>
   requestJson<{ audit_logs: AuditLog[] }>(patientPath(id) + '/auditoria', { signal })
 export const sendMarker = (id: string, marco: Step) => post(aftercarePath(id) + '/disparar', { marco })
 export const answerMarker = (id: string, marco: Step, resposta: string) => post(aftercarePath(id) + '/resposta', { marco, resposta })
+export const sendFollowupMessage = (id: string, consultation: string, version: number, text: string) =>
+  post(aftercarePath(id) + '/mensagem', { consulta_id: consultation, versao: version, texto: text })
 export const resetWorkflow = () => post('/api/demo/reset', { confirmar: true })
 
 export function synthesize(id: string, audio: Blob) {

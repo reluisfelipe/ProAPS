@@ -65,6 +65,14 @@ class MessengerTests(unittest.TestCase):
         clear = self.answer(patient, consent, "sem_sinal_alarme")
         return self.answer(patient, clear, "horario_trabalho")
 
+    def test_rehearsal_with_a_reply_routes_to_acs_without_offering_slots(self):
+        patient = "P03"
+        result = self.client.post(f"/api/mensageiro/{patient}/ensaiar-sem-vaga", json={})
+        self.assertEqual(result.status_code, 200, result.text)
+        closed = self.reach_booking(patient, self.get(patient))
+        self.assertEqual((closed["etapa"], closed["status_fluxo"], closed["vagas"]), ("encerrado", "ENCAMINHADO_ACS", []))
+        self.assertTrue(all(not slot["ocupada"] for slot in self.client.get("/api/vagas").json()["vagas"]))
+
     def test_booking_uses_shared_agenda_and_unlocks_soap_only_after_confirmation(self):
         patient = "P01"
         initial = self.start(patient)
