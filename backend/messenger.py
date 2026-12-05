@@ -524,6 +524,8 @@ def interpret(text, state, slots=()):
     if GREETING.fullmatch(normalized):
         return "saudacao", None
     if stage == CONSENT:
+        if "?" in text:
+            return "incompleta", None
         answer = re.sub(r"^(?:oi|ola|bom dia|boa tarde|boa noite)[,.! ]+\s*", "", normalized)
         if CONSENT_YES.fullmatch(answer):
             return "aceitar", None
@@ -884,10 +886,12 @@ def respond(path, call_id, action, *, patient_id=None, version=None, slot_id=Non
                         and not (ai_reply and ai_reply.barriers)):
                     state["barreiras_pendentes"] = [key for key in BARRIERS if key in matching]
                     action, used_ai = "incompleta", False
-            if (state["etapa"] == BOOKING and action == "incompleta" and ai_reply and ai_reply.failure
-                    and any(not SCHEDULING_CONTEXT.search(clause) for clause in
-                            safety_router.TEXT_CLAUSES.split(safety_router.canonical(text)) if clause.strip(".!?; "))):
-                action = "alarme_reavaliar"
+            if state["etapa"] == BOOKING and action == "incompleta":
+                normalized = safety_router.canonical(text)
+                clauses = [c for c in safety_router.TEXT_CLAUSES.split(normalized) if c.strip(".!?; ")]
+                unrelated = [not SCHEDULING_CONTEXT.search(c) for c in clauses]
+                if unrelated and (all(unrelated) or (ai_reply and ai_reply.failure and any(unrelated))):
+                    action = "alarme_reavaliar"
             (raw,) = connection.execute("SELECT dados FROM pacientes WHERE id = ?", (patient_id,)).fetchone()
             patient = json.loads(raw)
             authored = sanitize(text, (patient["nome"], patient["primeiro_nome"]))

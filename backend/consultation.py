@@ -8,7 +8,7 @@ from typing import Literal
 from uuid import uuid4
 
 from fastapi import HTTPException, Request
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, StrictBool, ValidationError
 from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
 
@@ -143,7 +143,7 @@ class Signature(BaseModel):
     profissional_nome: contact.Name
     profissional_registro: contact.Name
     receita_vence_em: date | None = None
-    atendimento_realizado: bool = False
+    atendimento_realizado: StrictBool = False
 
 
 class Outcome(BaseModel):
@@ -448,6 +448,7 @@ def sign(path, patient_id, signature):
             original = current["validacao"]
             unchanged = all(original[key] == submitted[key] for key in ("profissional_nome", "profissional_registro"))
             unchanged &= all(current[key] == submitted[key] for key in ("soap", "codigos_ciap2", "receita_vence_em"))
+            unchanged &= bool(current.get("atendimento_atestado_em")) == signature.atendimento_realizado
             if not unchanged:
                 raise HTTPException(409, "A consulta já foi validada com outro conteúdo.")
             return current, False
@@ -788,4 +789,4 @@ def reset(path):
             "fila_territorial", "pacientes", "vagas",
         ):
             connection.execute(f"DELETE FROM {table}")
-        database.seed_slots(connection)
+        database.seed_slots(connection, database.demo_unit())

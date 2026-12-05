@@ -162,8 +162,11 @@ def local_now():
     return datetime.now(zone)
 
 
-def seed_slots(connection):
-    template = json.loads((DATA_DIR / "ubs_jardim_do_pequi.json").read_text(encoding="utf-8"))
+def demo_unit():
+    return json.loads((DATA_DIR / "ubs_jardim_do_pequi.json").read_text(encoding="utf-8"))
+
+
+def seed_slots(connection, template):
     slots = template["vagas_ociosas_semana"]
     first = min(date.fromisoformat(slot["dia"]) for slot in slots)
     offset = local_now().date() + timedelta(days=1) - first
@@ -174,7 +177,7 @@ def seed_slots(connection):
 
 
 def initialize(path):
-    unit = json.loads((DATA_DIR / "ubs_jardim_do_pequi.json").read_text(encoding="utf-8"))
+    unit = demo_unit()
     path.parent.mkdir(parents=True, exist_ok=True)
     with connect(path) as connection:
         tables = {
@@ -199,7 +202,7 @@ def initialize(path):
                    UNION SELECT paciente_id FROM audit_logs"""
             )
         if connection.execute("SELECT 1 FROM vagas LIMIT 1").fetchone() is None:
-            seed_slots(connection)
+            seed_slots(connection, unit)
         connection.execute(
             "INSERT OR IGNORE INTO fila_territorial (paciente_id) SELECT DISTINCT paciente_id FROM vacinas_importadas"
         )
@@ -311,7 +314,7 @@ def load_patients(connection):
         )
         outcome = consultation.get("desfecho")
         if outcome and outcome["pendencia"] == patient["pendencia_resumo"]:
-            patient["desfecho"] = outcome
+            patient["pendencia_resolvida"] = outcome["situacao"] == "resolvida"
         patient["vinculo_pos_consulta"] = consultation.get("vinculo_pos_consulta")
         patient["alerta_reavaliacao"] = any(item.get("requer_revisao") for item in consultation["regua"])
     return list(patients.values())
@@ -400,7 +403,7 @@ def indicators(path):
         "pessoas_com_resposta_longitudinal": sum(any(
             m.get("resposta") not in {None, "sem_resposta", "recusa"} for m in items
         ) for items in followups),
-        "pendencias_resolvidas": sum(p.get("desfecho", {}).get("situacao") == "resolvida" for p in patients),
+        "pendencias_resolvidas": sum(bool(p.get("pendencia_resolvida")) for p in patients),
         "retornos_d2_confirmados": returned,
         "vagas_reservadas": sum(slot["ocupada"] for slot in slots),
         "vagas_disponiveis": sum(not slot["ocupada"] for slot in slots),

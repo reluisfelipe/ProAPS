@@ -129,6 +129,23 @@ class MessengerTests(unittest.TestCase):
         occupied = [s for s in self.client.get("/api/vagas").json()["vagas"] if s["ocupada"]]
         self.assertEqual([s["id"] for s in occupied], ["V02"])
 
+    def test_confirmation_questions_keep_consent_pending(self):
+        state = self.start("P01")
+        self.providers.complete = AsyncMock(side_effect=AssertionError("Sem autorização"))
+        for text in ("Sim?", "Autorizo a conversa?", "Pode falar?"):
+            with self.subTest(text=text):
+                state = self.answer("P01", state, "mensagem", text=text)
+                self.assertEqual(state["etapa"], "consentimento")
+        self.providers.complete.assert_not_awaited()
+
+    def test_invalid_model_output_during_booking_reopens_clarification(self):
+        state = self.reach_booking("P01", self.start("P01"))
+        self.providers.complete = AsyncMock(return_value={"acao": ["incompleta"]})
+        updated = self.answer("P01", state, "mensagem", text="Aconteceu uma coisa bem estranha comigo agora.")
+        self.assertEqual(updated["etapa"], "sinais")
+        self.assertEqual(updated["vagas"], [])
+        self.assertEqual(self.submit("P01", updated, "confirmar_vaga", "V02").status_code, 409)
+
     def test_expiration_between_offer_and_confirmation(self):
         booking = self.reach_booking("P01", self.start("P01"))
         for minute in (0, 1):

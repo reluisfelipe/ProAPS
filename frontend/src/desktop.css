@@ -166,7 +166,7 @@
 
   .app-shell .section-head { padding: var(--card-padding) var(--card-padding) var(--card-heading-gap); }
   .app-shell .filters {
-    grid-template-columns: minmax(175px, 1.45fr) minmax(100px, .75fr) minmax(143px, 1fr) minmax(110px, .85fr);
+    grid-template-columns: minmax(145px, 1.2fr) minmax(84px, .65fr) minmax(110px, 1fr) minmax(155px, 1.2fr) minmax(100px, .85fr);
     align-items: end;
     gap: var(--space-3);
     padding: 0 var(--card-padding) var(--card-heading-gap);
