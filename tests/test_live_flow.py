@@ -1,7 +1,7 @@
 import tempfile
 import unittest
 from contextlib import ExitStack
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from time import monotonic, sleep
 from unittest.mock import AsyncMock, patch
@@ -47,6 +47,11 @@ class FakeProviders:
         if "briefing" in prompt:
             return {
                 "soap": {"subjetivo": "Relato fictício", "objetivo": None, "avaliacao": "Para revisão", "plano": "Retorno à equipe"},
+                "fontes_soap": [
+                    {"campo": field, "origem": "transcricao", "trecho": quote}
+                    for field, quote in (("subjetivo", "Relato fictício"), ("avaliacao", "Para revisão"),
+                                         ("plano", "Retorno à equipe"))
+                ],
                 "codigos_ciap2": ["T90"], "briefing": ["Revisar barreiras."],
                 "semaforo_clinico": {"cor": "amarelo", "titulo": "Revisar histórico", "justificativa_ms": "Teste", "sugestao_apoio": None},
             }
@@ -60,7 +65,7 @@ class FakeProviders:
         }
 
     async def scribe(self, audio, mime):
-        return "speaker_1: Relato fictício."
+        return "speaker_1: Relato fictício.\nspeaker_2: Para revisão. Retorno à equipe."
 
     async def speech(self, text):
         return b"ID3-ficticio", "audio/mpeg"
@@ -90,6 +95,15 @@ class MessengerProviderTests(unittest.IsolatedAsyncioTestCase):
 
 
 class VoiceProviderTests(unittest.IsolatedAsyncioTestCase):
+    async def test_malformed_transcription_fails_cleanly(self):
+        provider = Providers(None)
+        provider.eleven_key = "fictício"
+        for words in ("formato inválido", [None], [{"text": 17}], [{"text": "", "speaker_id": "A"}]):
+            with self.subTest(words=words):
+                provider.json_request = AsyncMock(return_value={"words": words})
+                with self.assertRaises(ProviderError):
+                    await provider.scribe(b"ensaio", "audio/webm")
+
     async def test_authorization_reads_only_the_requested_flag_for_the_bound_conversation(self):
         def respond(request):
             self.assertEqual(request.url.path, "/v1/convai/conversations")
@@ -130,6 +144,7 @@ class VoiceProviderTests(unittest.IsolatedAsyncioTestCase):
 
 class LiveFlowTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch("backend.database.local_now", return_value=datetime(2026, 12, 3, 9)))
         work = self.enterContext(tempfile.TemporaryDirectory())
         self.db_path = Path(work) / "demo.db"
         self.providers = FakeProviders()
@@ -137,6 +152,7 @@ class LiveFlowTests(unittest.TestCase):
         self.client = self.server.enter_context(TestClient(create_app(
             db_path=self.db_path, credentials=None, providers=self.providers,
         )))
+        self.client.headers["X-ProAPS-Audio-Autorizado"] = "sim"
         response = self.client.post("/api/login", json={"usuario": "jardimdopequi", "senha": "pequi123"})
         self.assertEqual(response.status_code, 200)
         sample = self.client.get("/api/importacoes/territorial/exemplo")
@@ -207,6 +223,98 @@ class LiveFlowTests(unittest.TestCase):
         self.assertIn("MENSAGEM_LONGITUDINAL_CLASSIFICADA", [event["acao"] for event in audit])
         self.assertFalse(any(text in str(event["detalhes"]) for event in audit))
 
+    def test_original_draft_and_review_remain_available_after_signature_and_followup(self):
+        fields = self.dispatch_d2()
+        url = "/api/pacientes/P01/raciocinio"
+        original = next(i for i in self.client.get(url).json() if i["canal"].endswith("avaliacao"))
+        decision = dict(item=original["id"], revisao_anterior=0, decisao="editar", profissional_nome="Equipe sintética",
+                        justificativa="Conferência posterior do registro.", interpretacao_editada="Relato a esclarecer.")
+        reviewed = self.client.post(url, json=decision).raise_for_status().json()
+        item = next(i for i in reviewed if i["id"] == original["id"])
+        self.assertEqual(item["interpretacao"], original["interpretacao"])
+        self.assertEqual(item["referencia_profissional"], decision["interpretacao_editada"])
+        soap = self.client.get("/api/consultas/P01/soap").json()["consulta"]["soap"]
+        self.assertEqual(soap["avaliacao"], original["interpretacao"])
+        self.client.post("/api/longitudinal/P01/mensagem",
+                         json=dict(fields, marco="D+2", texto="Agora estou ficando sem ar.")).raise_for_status()
+        followup = self.client.get(url).json()[-1]
+        self.assertEqual(followup["origem"], "Regra local")
+        self.assertIn("RESPONDIDO", followup["regra"])
+        self.assertEqual(followup["leitura"]["evidencias"], [followup["relato"]])
+
+    def test_recording_requires_explicit_attestation_before_transcription(self):
+        del self.client.headers["X-ProAPS-Audio-Autorizado"]
+        sample = {"audio": ("ensaio.webm", b"\x1a\x45\xdf\xa3ficticio", "audio/webm")}
+        with patch.object(self.providers, "scribe", new=AsyncMock()) as scribe:
+            for headers in ({}, {"X-ProAPS-Audio-Autorizado": "nao"}):
+                with self.subTest(headers=headers):
+                    result = self.client.post("/api/consultas/P01/sintetizar", files=sample, headers=headers)
+                    self.assertEqual(result.status_code, 409)
+            scribe.assert_not_awaited()
+
+    def test_followup_revocation_blocks_other_markers(self):
+        fields = self.dispatch_d2()
+        route = "/api/longitudinal/P01"
+        self.client.post(route + "/disparar", json={"marco": "D+7"}).raise_for_status()
+        with patch.object(self.providers, "complete", new=AsyncMock()) as model:
+            self.client.post(route + "/mensagem", json=dict(fields, marco="D+2", texto="Revogo meu consentimento.")).raise_for_status()
+            for endpoint, payload in (("disparar", {"marco": "D+30"}),
+                                      ("resposta", {"marco": "D+7", "resposta": "bem_tolerado"}),
+                                      ("mensagem", dict(fields, marco="D+7", texto="Boa tarde"))):
+                with self.subTest(endpoint=endpoint):
+                    self.assertEqual(self.client.post(route + "/" + endpoint, json=payload).status_code, 409)
+            model.assert_not_awaited()
+
+    def test_draft_suppresses_unsupported_facts_even_with_a_real_quote(self):
+        for quote in ("Relato fictício", "Exame que ninguém realizou", None):
+            with self.subTest(quote=quote):
+                draft = {"soap": {"subjetivo": "Relato fictício", "objetivo": "Resultado inventado"},
+                         "fontes_soap": [{"campo": "subjetivo", "origem": "transcricao", "trecho": "Relato fictício"}],
+                         "codigos_ciap2": ["T90", "X99"]}
+                if quote:
+                    draft["fontes_soap"].append({"campo": "objetivo", "origem": "transcricao", "trecho": quote})
+                consultation.ground_soap(draft, {"transcricao": "Relato fictício", "prontuario": {"problemas_ciap2": ["T90"]}})
+                self.assertEqual(draft["soap"], {"subjetivo": "Relato fictício", "objetivo": None})
+                self.assertEqual(draft["codigos_ciap2"], ["T90"])
+
+    def test_grounding_preserves_question_and_negation(self):
+        for transcript, excerpt, expected in (("Tem dor?", "Tem dor", None),
+                                              ("Nego dor.", "dor", None),
+                                              ("Nego dor.", "Nego dor", "Nego dor")):
+            with self.subTest(transcript=transcript, excerpt=excerpt):
+                source = dict(campo="subjetivo", origem="transcricao", trecho=excerpt)
+                draft = dict(soap={"subjetivo": excerpt}, fontes_soap=[source], codigos_ciap2=[])
+                consultation.ground_soap(draft, {"transcricao": transcript, "prontuario": {}})
+                self.assertEqual(draft["soap"]["subjetivo"], expected)
+
+    def test_resolution_requires_separate_team_evidence_and_supports_reopening(self):
+        fields = self.dispatch_d2()
+        self.assertEqual(self.client.get("/api/indicadores").json()["pendencias_resolvidas"], 0)
+        patient = next(p for p in self.client.get("/api/pacientes").json()["pacientes"] if p["id"] == "P01")
+        url = "/api/longitudinal/P01/desfecho"
+        request = dict(consulta_id=fields["consulta_id"], pendencia=patient["pendencia_resumo"], versao=0,
+                       situacao="resolvida", justificativa="Verificação sintética pela equipe.", profissional_nome="Equipe")
+        for change in (dict(consulta_id="outra"), dict(pendencia="outra"), dict(versao=9)):
+            with self.subTest(change=change):
+                self.assertEqual(self.client.post(url, json=request | change).status_code, 409)
+        saved = self.client.post(url, json=request).raise_for_status().json()
+        self.assertEqual(self.client.post(url, json=request).json(), saved)
+        self.assertEqual(self.client.get("/api/indicadores").json()["pendencias_resolvidas"], 1)
+        self.client.post(url, json=request | dict(versao=1, situacao="aberta")).raise_for_status()
+        self.assertEqual(self.client.get("/api/indicadores").json()["pendencias_resolvidas"], 0)
+
+    def test_sources_require_both_a_claim_and_its_original_input(self):
+        draft = dict(soap=dict(objetivo="PA registrada.", subjetivo="Cansaço referido.", avaliacao=None),
+                     fontes_soap=[
+                         dict(campo="objetivo", origem="prontuario", chave="pa_ultima", trecho="120/80"),
+                         dict(campo="subjetivo", origem="transcricao", trecho="cansaço"),
+                         dict(campo="avaliacao", origem="transcricao", trecho="cansaço"),
+                         dict(campo="objetivo", origem="prontuario", chave="pa_ultima", trecho="120"),
+                         dict(campo="subjetivo", origem="transcricao", trecho="sintoma inventado"),
+                     ])
+        sources = consultation.verified_sources(draft, dict(transcricao="Relatou cansaço.", prontuario={"pa_ultima":"120/80"}))
+        self.assertEqual([s["afirmacao"] for s in sources], ["PA registrada.", "Cansaço referido."])
+
     def test_followup_preserves_partial_answer_and_current_question_during_timeout(self):
         fields = self.dispatch_d2()
         url = "/api/longitudinal/P01/mensagem"
@@ -238,10 +346,9 @@ class LiveFlowTests(unittest.TestCase):
             **fields, "marco": "D+7", "versao": 1, "texto": "Na verdade é comigo agora.",
         }).json()["marco"]
         self.assertEqual(redirected["triagem_pendente"], "alarme_dor_peito")
-        with patch("backend.consultation.book_renewal") as book:
-            renewal = self.client.post(url + "/resposta", json={"marco": "D-5", "resposta": "quero_renovar"})
-            self.assertTrue(renewal.json()["marco"]["requer_revisao"])
-            book.assert_not_called()
+        renewal = self.client.post(url + "/resposta", json={"marco": "D-5", "resposta": "quero_renovar"})
+        self.assertTrue(renewal.json()["marco"]["requer_revisao"])
+        self.assertIsNone(renewal.json()["marco"].get("vaga_id"))
         state = self.client.get(url).json()["regua"]
         self.assertEqual(next(item for item in state if item["marco"] == "D+30")["status"], "ENVIADO")
 
@@ -516,10 +623,10 @@ class LiveFlowTests(unittest.TestCase):
         self.assertEqual(self.client.post("/api/longitudinal/P01/disparar", json={"marco": "D-5"}).status_code, 200)
         with patch("backend.consultation.local_date", return_value=date(2026, 12, 4)):
             renewal = self.client.post("/api/longitudinal/P01/resposta", json={"marco": "D-5", "resposta": "quero_renovar"})
-        self.assertEqual(renewal.json()["marco"]["vaga_id"], "V06")
-        renewal_slot = next(slot for slot in self.client.get("/api/vagas").json()["vagas"] if slot["id"] == "V06")
-        self.assertTrue(renewal_slot["ocupada"])
-        self.assertEqual(renewal_slot["paciente_id"], "P01")
+        self.assertIsNone(renewal.json()["marco"].get("vaga_id"))
+        self.assertTrue(renewal.json()["marco"]["requer_revisao"])
+        occupied = [v["id"] for v in self.client.get("/api/vagas").json()["vagas"] if v["ocupada"]]
+        self.assertEqual(occupied, ["V01"])
         self.assertEqual(self.client.post("/api/demo/reset", json={"confirmar": True}).status_code, 200)
         self.assertEqual(self.client.get("/api/pacientes/P01/chamada").status_code, 404)
         self.assertEqual(self.client.get("/api/consultas/P01/soap").status_code, 404)
@@ -601,33 +708,12 @@ class LiveFlowTests(unittest.TestCase):
 
         current = self.client.get("/api/longitudinal/P01").json()
         self.assertIsNone(current["plano_pos_consulta"])
-        accepted_source = "Renovar receita. Retorno presencial em 09/12 às 08h."
-
-        async def repeats_old_visit(prompt, payload):
-            self.assertEqual(payload["plano_assinado"], accepted_source)
-            self.assertEqual(payload["consulta_realizada"]["hora"], "18:00")
-            return {
-                "orientacao_simples": accepted_source,
-                "pergunta_teach_back": "Qual é o próximo passo?",
-                "script_audio_tts": "Compareça à teleconsulta em 04/12 às 18h.",
-            }
-
-        with (
-            patch.object(self.providers, "complete", side_effect=repeats_old_visit),
-            patch.object(self.providers, "speech", wraps=self.providers.speech) as speech,
-        ):
-            prepared = self.client.post("/api/longitudinal/P01/preparar", json={})
-        self.assertEqual(prepared.status_code, 200, prepared.text)
-        speech.assert_awaited_once_with(contact.ROBOT_INTRO + accepted_source)
-        repaired = prepared.json()["consulta"]
-        self.assertEqual(repaired["soap"], soap)
-        self.assertEqual(repaired["validacao"], old["validacao"])
-        self.assertEqual(repaired["regua"], old["regua"])
-        plan = self.client.get("/api/longitudinal/P01").json()["plano_pos_consulta"]
-        self.assertEqual(plan["orientacao_simples"], contact.ROBOT_INTRO + accepted_source)
-        self.assertNotIn("04/12", plan["script_audio_tts"])
-        self.assertNotEqual(plan["audio_url"], old["plano_pos_consulta"]["audio_url"])
-        self.assertEqual(self.client.get(plan["audio_url"]).status_code, 200)
+        with patch.object(self.providers, "speech") as speech:
+            repaired = self.client.post("/api/longitudinal/P01/preparar", json={}).json()["consulta"]
+        speech.assert_not_called()
+        self.assertIsNone(repaired["plano_pos_consulta"])
+        for key in ("soap", "validacao", "regua"):
+            self.assertEqual(repaired[key], old[key])
 
     def test_model_cannot_book_without_a_confirmed_slot(self):
         original = self.providers.conversation

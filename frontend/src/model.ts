@@ -14,6 +14,8 @@ export type Slot = {
 export type VaccineDose = { imunobiologico: string; dose: string }
 type ScoredFactor = { fator: string; pontos: number; fonte: string }
 export type Stratification = {
+  equidade?: { lacunas_clinicas?: string[]; decisao?: { capacidade: number; melhor?: number; pior?: number; situacao: 'dentro' | 'fora' | 'variavel' | 'fora_do_fluxo'; prioridade_fixada?: boolean }; observada: number; inferior: number; superior: number; amplitude: number; lacunas: { fator: string; variacao: number }[] }
+  intersecao_critica: boolean
   score_clinico: number
   score_vinculo: number
   classe_risco: 'baixo' | 'moderado' | 'alto'
@@ -43,6 +45,8 @@ export const flowLabels: Record<FlowStatus, string> = {
 export type ClinicalReview = { codigo: 'PA_ELEVADA_REGISTRADA'; pressao: string }
 
 export type Patient = {
+  accessBarrier: string | null
+  interrupted: boolean
   clinicalReview?: ClinicalReview | null
   status: FlowStatus
   teamPriority: number | null
@@ -61,6 +65,14 @@ export type Patient = {
   ciap: string[]
   stratification?: Stratification
 }
+
+export const equityFilters = [
+  { id: 'lacunas', label: 'Investigar lacunas clínicas', matches: (p: Patient) => Boolean(p.stratification?.equidade?.lacunas_clinicas?.length) },
+  { id: 'barreiras', label: 'Revisar barreiras de acesso', matches: (p: Patient) => Boolean(p.accessBarrier) },
+  { id: 'seguimento', label: 'Retomar ou reavaliar seguimento', matches: (p: Patient) => p.interrupted },
+  { id: 'capacidade', label: 'Aguardando capacidade', matches: (p: Patient) =>
+    p.status === 'ESTRATIFICADO' && p.stratification?.elegivel_semana_atual === false },
+]
 
 export type Step = 'D+2' | 'D+7' | 'D+30' | 'D-5'
 

@@ -6,14 +6,16 @@ import { ActionLink, Button } from '../controls'
 import { bloodPressureLabel, useDashboard } from '../data'
 import { areaLabel, dateLabel, flowLabels, scoredFactors, slotLabel } from '../model'
 import type { Patient } from '../model'
-import { approve, closeCall, errorMessage, getAftercare, getAudit, getCall, getConsultation, markerTitles, prepareAftercare, scheduled, sendMarker, simulateCall, useWorkflowResource } from '../workflow'
-import type { Call } from '../workflow'
+import { approve, closeCall, errorMessage, getAftercare, getAudit, getCall, getConsultation, markerTitles, prepareAftercare, scheduled, saveOutcome, sendMarker, simulateCall, useWorkflowResource } from '../workflow'
+import type { Call, Outcome } from '../workflow'
+import { Equity, Reasoning, ReviewedReferences } from './Reasoning'
 import ServerConsultation from './ServerConsultation'
 
 const tabs = [
   { id: 'contato', name: 'Contato e ligação', icon: Phone },
   { id: 'consulta', name: 'Consulta e SOAP', icon: FileText },
   { id: 'regua', name: 'Régua longitudinal', icon: CalendarClock },
+  { id: 'raciocinio', name: 'Raciocínio assistencial', icon: ClipboardList },
   { id: 'auditoria', name: 'Auditoria e LGPD', icon: ShieldCheck },
 ] as const
 
@@ -93,14 +95,15 @@ function Contact({ patient, call, retry, onReclassify }: { patient: Patient; cal
   </section>
 }
 
-function Followup({ patient, signed }: { patient: Patient; signed: boolean }) {
+function Followup({ patient, signed, desfecho, reload }: { patient: Patient; signed: boolean; desfecho?: Outcome | null; reload: () => Promise<void> }) {
   const resource = useWorkflowResource(signed ? patient.id : undefined, getAftercare)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   if (!signed) return <section className="surface"><Empty title="Aguardando assinatura da consulta" body="A equipe precisa validar o SOAP antes de enviar lembretes." /></section>
   if (resource.error) return <Notice tone="red"><span role="alert">{resource.error}</span><button onClick={() => void resource.retry()}>Tentar novamente</button></Notice>
   if (!resource.data) return <Loading label="Carregando o acompanhamento" />
-  const { plano_pos_consulta: plan, regua } = resource.data
+  const { plano_pos_consulta: plan, regua, consulta_id, acompanhamento_revogado_em } = resource.data
+  const outcome = desfecho?.pendencia === patient.gap ? desfecho : null
 
   async function send(marker: Parameters<typeof sendMarker>[1]) {
     setBusy(true)
@@ -129,19 +132,44 @@ function Followup({ patient, signed }: { patient: Patient; signed: boolean }) {
 
   return <section className="surface inner-card">
     <div className="card-heading"><span className="tile-icon"><CalendarClock size={20} /></span><div><h2>Linha do tempo longitudinal</h2><p className="demo-text">Simule um disparo e responda no mensageiro.</p></div></div>
+    <details className="inner-card"><summary>Pendência · {outcome?.situacao === 'resolvida' ? 'resolução confirmada' : 'em aberto'}</summary>
+      <p>{patient.gap}</p>
+      {outcome && <p>{outcome.profissional_nome} · {outcome.justificativa}</p>}
+      <form onSubmit={async event => {
+        event.preventDefault()
+        if (!consulta_id || busy) return
+        const form = new FormData(event.currentTarget)
+        setBusy(true); setError('')
+        try {
+          await saveOutcome(patient.id, consulta_id, { situacao: form.get('result') === 'resolvida' ? 'resolvida' : 'aberta',
+            pendencia: patient.gap, versao: desfecho?.versao ?? 0,
+            justificativa: String(form.get('evidence')), profissional_nome: String(form.get('professional')) })
+          await reload()
+        } catch (failure) { setError(errorMessage(failure)); await reload() } finally { setBusy(false) }
+      }}>
+        <label>Desfecho verificado<select name="result" defaultValue={outcome?.situacao ?? 'aberta'}>
+          <option value="aberta">Pendência em aberto</option><option value="resolvida">Pendência resolvida</option>
+        </select></label>
+        <label>O que foi verificado?<textarea name="evidence" required maxLength={500}/></label>
+        <label>Profissional responsável<input name="professional" required maxLength={120}/></label>
+        <button disabled={busy}>Registrar desfecho</button>
+      </form>
+    </details>
     {plan && <div className="inner-card"><h3>Orientação após a consulta</h3><p>{plan.orientacao_simples}</p><p>{plan.pergunta_teach_back}</p><RecordedAudio src={plan.audio_url} label="Orientação em áudio" /></div>}
+    {!plan && <p>Revise o plano assinado com a equipe antes de orientar o paciente.</p>}
     {(!plan || !plan.audio_url) && <button type="button" disabled={busy}
       onClick={() => void retryPlan()}>{plan ? 'Gerar áudio da orientação' : 'Preparar orientações ao paciente'}</button>}
     {error && <p role="alert">{error}</p>}
+    {acompanhamento_revogado_em && <p>Contato automático interrompido a pedido da pessoa.</p>}
     <div className="steps">
       {regua.map(marker => <article className="step" key={marker.marco}>
         <strong>{marker.marco}</strong><h3>{markerTitles[marker.marco]}</h3>
         {marker.previsto_em && <time dateTime={marker.previsto_em}>{marker.previsto_em.split('-').reverse().join('/')}</time>}
-        <Badge tone={marker.status === 'RESPONDIDO' ? 'green' : 'neutral'}>{marker.status === 'AGENDADO' ? 'Programado' : marker.status === 'ENVIADO' ? 'Aguardando resposta' : 'Respondido'}</Badge>
+        <Badge tone={marker.resposta === 'sem_resposta' ? 'amber' : marker.status === 'RESPONDIDO' ? 'green' : 'neutral'}>{marker.status === 'AGENDADO' ? 'Programado' : marker.status === 'ENVIADO' ? 'Aguardando resposta' : marker.resposta === 'sem_resposta' ? 'Sem resposta' : 'Respondido'}</Badge>
         {marker.resposta === 'urgencia' ? <Badge tone="red">Urgência relatada</Badge> :
           marker.requer_revisao && <Badge tone="amber">Requer revisão da equipe</Badge>}
         {marker.vaga_id && <p>Vaga de renovação {marker.vaga_id}</p>}
-        <Button variant="demo" disabled={busy || marker.status !== 'AGENDADO'} onClick={() => void send(marker.marco)}>Disparar {marker.marco} agora</Button>
+        <Button variant="demo" disabled={busy || Boolean(acompanhamento_revogado_em) || marker.status !== 'AGENDADO'} onClick={() => void send(marker.marco)}>Disparar {marker.marco} agora</Button>
       </article>)}
     </div>
     <div className="action-stack">
@@ -196,6 +224,7 @@ function PatientSummary({ patient, tab, setTab }: { patient: Patient; tab: Summa
       })}</dl>}
     </div>
     <div className="inner-card" role="tabpanel" id="summary-panel-estratificacao" aria-labelledby="summary-tab-estratificacao" hidden={tab !== 'estratificacao'} tabIndex={0}>
+      {score?.equidade && <Equity lens={score.equidade}/>}
       <dl className="aside-scores">
         <div><dt>Risco clínico</dt><dd><Risk patient={patient} /></dd></div>
         <div><dt>Vínculo</dt><dd><Bond patient={patient} /></dd></div>
@@ -240,11 +269,13 @@ function Case({ patient }: { patient: Patient }) {
         </button>)}</div>
         {tabs.map(({ id }) => <div key={id} role="tabpanel" id={'panel-' + id} aria-labelledby={'tab-' + id} hidden={id !== tab} tabIndex={id === tab ? 0 : -1}>
           {id === tab && id === 'contato' && <Contact patient={patient} call={call} retry={callData.retry} onReclassify={() => setSummaryTab('estratificacao')} />}
+          {id === tab && (id === 'consulta' || id === 'regua') && <ReviewedReferences patientId={patient.id}/>}
           {id === 'consulta' && <ServerConsultation patient={patient} call={call} resource={consultation} onSign={() => {
             setTab('regua')
             document.getElementById('tab-regua')?.focus()
           }} />}
-          {id === tab && id === 'regua' && <Followup patient={patient} signed={validated} />}
+          {id === tab && id === 'regua' && <Followup patient={patient} signed={validated} desfecho={consultation.data?.consulta?.desfecho} reload={consultation.retry} />}
+          {id === tab && id === 'raciocinio' && <Reasoning patient={patient} call={call} consultation={consultation.data?.consulta}/>}
           {id === tab && id === 'auditoria' && <Audit patient={patient} />}
         </div>)}
       </div>

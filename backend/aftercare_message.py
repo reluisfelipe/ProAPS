@@ -4,6 +4,7 @@ import re
 from datetime import date
 
 from .safety_router import canonical
+from .contact import ROBOT_INTRO
 
 
 APPOINTMENT = re.compile(r"\b(?:teleconsulta|videoconsulta|consulta|retorno presencial|retorno agendado|comparec\w*)\b")
@@ -17,10 +18,8 @@ ISO_DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
 TIME = re.compile(r"\b(?P<hour>\d{1,2})(?:(?:[:h]\s*(?P<minute>\d{2})?|\s+horas?)(?!\w))")
 PERIOD_TIME = re.compile(r"\bas\s+(\d{1,2})\s+d[ae]\s+(manha|tarde|noite)\b")
 DAY = re.compile(r"\bdia\s+0?(\d{1,2})\b")
-NEXT_ACTION = re.compile(r"\b(?:agend\w*|comparec\w*|marcad\w*|remarc\w*|retorn\w*)\b")
 FUTURE = re.compile(r"\b(?:proxim[ao]|amanha|semana que vem|mes que vem|novo|nova)\b")
 SENTENCE = re.compile(r"(?<=[.!?])\s+|[;\n]+")
-PLAN_FIELDS = ("orientacao_simples", "pergunta_teach_back", "script_audio_tts")
 
 
 def named_dates(text, year):
@@ -65,27 +64,19 @@ def mentions_completed(sentence, visit):
     return bool(times and days and visit_date.day in {int(day) for day in days})
 
 
-def pending_plan(signed, visit):
-    if not visit:
-        return signed
-    sentences = SENTENCE.split(signed)
-    remaining = [part.strip() for part in sentences if not mentions_completed(part, visit)]
-    if len(remaining) == len(sentences):
-        return signed
-    return " ".join(part if part.endswith((".", "!", "?")) else part + "." for part in remaining if part)
+QUESTION = "Qual é o próximo passo combinado com a equipe?"
+
+
+def signed_message(source, visit):
+    if not source or not source.strip():
+        return None
+    if visit and any(mentions_completed(part, visit) for part in SENTENCE.split(source)):
+        return None
+    text = ROBOT_INTRO + source
+    return {"orientacao_simples": text, "pergunta_teach_back": QUESTION, "script_audio_tts": text,
+            "origem": "plano_assinado_literal"}
 
 
 def safe_message(message, source, visit):
-    if not message or not source.strip() or any(not message.get(field) for field in PLAN_FIELDS):
-        return False
-    if not visit:
-        return True
-    has_future_appointment = any(
-        APPOINTMENT.search(sentence) and (NEXT_ACTION.search(sentence) or FUTURE.search(sentence))
-        for sentence in SENTENCE.split(canonical(source))
-    )
-    return all(
-        not mentions_completed(part, visit) and (has_future_appointment or not APPOINTMENT.search(canonical(part)))
-        for field in PLAN_FIELDS
-        for part in SENTENCE.split(message.get(field) or "")
-    )
+    expected = signed_message(source, visit)
+    return bool(expected and message and all(message.get(k) == v for k, v in expected.items()))

@@ -50,9 +50,12 @@ export type CallToken = {
 }
 export type SoapFields = { subjetivo: string | null; objetivo: string | null; avaliacao: string | null; plano: string | null }
 export type Consultation = {
+  origem?: 'equipe'
+  desfecho?: Outcome | null
   id: string
   status: 'RASCUNHO' | 'VALIDADO'
   soap: SoapFields
+  fontes_soap?: { campo: keyof SoapFields; afirmacao: string; origem: string; chave?: string; trecho: string }[]
   codigos_ciap2: string[]
   audio_consulta_url?: string | null
   briefing: string[]
@@ -74,7 +77,9 @@ export type Marker = {
   resposta_digitada?: boolean
   mensagens?: MessengerConversation['mensagens']
 }
+export type Outcome = { situacao: 'aberta' | 'resolvida'; pendencia: string; versao: number; justificativa: string; profissional_nome: string }
 export type Aftercare = {
+  acompanhamento_revogado_em?: string | null
   consulta_id: string | null
   plano_pos_consulta: { orientacao_simples: string; pergunta_teach_back: string; audio_url: string | null } | null
   regua: Marker[]
@@ -131,28 +136,31 @@ export function setVideoRoom(id: string, session: string, state: 'abrir' | 'reno
     body: JSON.stringify({ sessao: session, estado: state }), keepalive: state === 'encerrar', signal,
   })
 }
+export const manualDraft = (id: string) => post<{ consulta: Consultation }>(consultationPath(id) + '/manual', {})
 export const getConsultation = (id: string, signal?: AbortSignal) =>
   requestJson<{ consulta: Consultation | null }>(consultationPath(id) + '/soap', { signal })
 export const prepareAftercare = (id: string) => post<{ consulta: Consultation }>(aftercarePath(id) + '/preparar', {})
 export const getAftercare = (id: string, signal?: AbortSignal) => requestJson<Aftercare>(aftercarePath(id), { signal })
 export const getAudit = (id: string, signal?: AbortSignal) =>
   requestJson<{ audit_logs: AuditLog[] }>(patientPath(id) + '/auditoria', { signal })
+export const saveOutcome = (id: string, consulta_id: string, outcome: Outcome) =>
+  post(aftercarePath(id) + '/desfecho', { consulta_id, ...outcome })
 export const sendMarker = (id: string, marco: Step) => post(aftercarePath(id) + '/disparar', { marco })
 export const answerMarker = (id: string, marco: Step, resposta: string) => post(aftercarePath(id) + '/resposta', { marco, resposta })
 export const sendFollowupMessage = (id: string, consultation: string, marco: Step, version: number, text: string) =>
   post(aftercarePath(id) + '/mensagem', { consulta_id: consultation, marco, versao: version, texto: text })
 export const resetWorkflow = () => post('/api/demo/reset', { confirmar: true })
 
-export function synthesize(id: string, audio: Blob) {
+export function synthesize(id: string, audio: Blob, authorized: boolean) {
   const form = new FormData()
   form.append('audio', audio, 'consulta.' + (audio.type.split('/')[1]?.split(';')[0] || 'webm'))
-  return requestJson<{ consulta: Consultation }>(consultationPath(id) + '/sintetizar', { method: 'POST', body: form })
+  return requestJson<{ consulta: Consultation }>(consultationPath(id) + '/sintetizar', { method: 'POST', body: form, headers: { 'X-ProAPS-Audio-Autorizado': authorized ? 'sim' : 'nao' } })
 }
 export const revisePlan = (id: string, consultation: string, plano: string) =>
   post<{ consulta: Consultation }>(consultationPath(id) + '/sintetizar', { consulta_id: consultation, plano })
 export const signConsultation = (id: string, consultation: string, soap: SoapFields, codes: string[], name: string, registration: string, renewal: string) =>
   post<{ consulta: Consultation }>(consultationPath(id) + '/validar', {
-    consulta_id: consultation, soap, codigos_ciap2: codes, profissional_nome: name,
+    consulta_id: consultation, soap, codigos_ciap2: codes, profissional_nome: name, atendimento_realizado: true,
     profissional_registro: registration, receita_vence_em: renewal || null,
   })
 

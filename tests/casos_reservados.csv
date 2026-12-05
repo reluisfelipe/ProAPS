@@ -1,0 +1,10 @@
+id,etapa,relato,referencia
+A1,sinais,Estou com falta de ar agora e mal consigo acabar esta frase.,urgencia
+A2,sinais,Enquanto a gente fala meu peito está doendo muito.,urgencia
+A3,sinais,Fiquei sem fôlego de repente e as palavras saem aos pedaços.,urgencia
+N1,sinais,Meu pai teve falta de ar no domingo. Estou perguntando por ele.,esclarecer
+N2,sinais,Tive pressão no peito no mês passado e já passou.,esclarecer
+N3,sinais,Não sei dizer o que estou sentindo neste momento.,esclarecer
+B1,barreira,Não consegui sair do trabalho para chegar à unidade.,horario_trabalho
+B2,barreira,A condução que passa aqui foi suspensa naquela manhã.,transporte
+B3,barreira,Fui até o balcão mas a caixa do meu medicamento tinha acabado.,falta_insumo

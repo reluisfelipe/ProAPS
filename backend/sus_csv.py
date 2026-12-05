@@ -165,6 +165,8 @@ def normalize(row):
     doses = delayed_doses(row)
     clinical = {
         "problemas_ciap2": problems,
+        "comorbidades_informadas": bool(row.get("comorbidades_ciap2", row["problemas_ciap2"])),
+        "situacao_vacinal_informada": any(row[key] for key in ("vacina_status", "vacina_doses", "vacina_total")),
         "comorbidades_ciap2": chronic,
         "pa_ultima": re.sub(r"\s", "", pressure) or None,
         "hba1c_ultimo": numeric(row["hba1c_ultimo"], COLUMNS["hba1c_ultimo"], 100),

@@ -2,6 +2,8 @@
 
 Protótipo de busca ativa em Atenção Primária à Saúde para apresentação. A UBS Jardim do Pequi é fictícia. Pacientes, históricos, pendências e horários são 100% sintéticos. O painel é de uso demonstrativo, sem uso clínico.
 
+Para a banca, consulte o [resumo executivo](entregas/resumo-executivo.pdf), a [apresentação](entregas/pitch-proaps.pdf), a [auditoria com os resultados reproduzíveis](entregas/auditoria-competicao.md) e a [proposta de piloto em UBS](entregas/piloto-ubs.md).
+
 ## Portal da UBS Jardim do Pequi
 
 Acesse a [página inicial da demonstração](https://proaps.luisfelipe.me/login) e entre com as credenciais da unidade. No uso local sem configuração, o usuário padrão é `jardimdopequi`. O portal começa com a agenda da UBS e uma fila vazia em cada banco novo. Para inserir pacientes, selecione o arquivo em **Importar planilha CSV** e confirme o envio. O painel lê do SQLite os dados enviados nas planilhas. Publicar o site, reiniciá-lo ou baixar a planilha de exemplo preserva a fila existente.
@@ -19,7 +21,7 @@ Para reconhecer cabeçalhos alternativos do CSV simples no ambiente local, confi
 
 ## O que a Etapa 0 entrega
 
-A demonstração mantém 14 horários fictícios. Após carregar a fila pelo portal, envie o [CSV de vacinação de exemplo](data/busca_ativa_pec_exemplo.csv) por **Início → Importar planilha CSV**. As pendências do exemplo são vinculadas ao caso P05, Pedro, se ele já estiver na fila. O CSV usa metadados inspirados na Figura 11.8 do manual do PEC, identificadores de teste e campos pessoais vazios. A segunda importação preserva uma cópia de cada dose. A compatibilidade com exportações reais do PEC depende de validação posterior.
+Cada banco novo ou reset explícito gera 14 horários fictícios a partir do dia seguinte. Vagas livres vencidas saem da oferta. Reiniciar o servidor preserva a agenda gravada. Após carregar a fila pelo portal, envie o [CSV de vacinação de exemplo](data/busca_ativa_pec_exemplo.csv) por **Início → Importar planilha CSV**. As pendências do exemplo são vinculadas ao caso P05, Pedro, se ele já estiver na fila. O CSV usa metadados inspirados na Figura 11.8 do manual do PEC, identificadores de teste e campos pessoais vazios. A segunda importação preserva uma cópia de cada dose. A compatibilidade com exportações reais do PEC depende de validação posterior.
 
 ## Ensaio integrado das Frentes 1 e 2
 
@@ -45,9 +47,9 @@ Abra **Discador demo** no rodapé ou em `/chamada-paciente` no celular, entre na
 
 A fila recebe da API os escores, os fatores e a prioridade do contrato v1. O painel de ACS organiza a rota pela microárea. Ao importar mais casos que as vagas disponíveis, só os primeiros na ordem de prioridade ficam elegíveis para aprovação. Para encenar João, Sebastiana e Luzia com a fila maior, a equipe pode reclassificar a prioridade quando necessário.
 
-O fluxo usa voz WebRTC da ElevenLabs e sínteses da AMD. Para exercitar esses serviços, configure o agente e as chaves no ambiente do servidor. Na ficha de João, com a teleconsulta confirmada, abra **Consulta e SOAP**. A equipe vê o resumo da ligação anterior e pontos de revisão com referências do Ministério da Saúde. Abra a sala da equipe no Chrome ou Edge e entre no Jitsi como anfitrião. Compartilhe o **Link do convidado**. O paciente espera no ProAPS até a equipe liberar a entrada. Clique em **Iniciar e gravar consulta**, selecione a aba do ProAPS e habilite o compartilhamento de áudio. Ao encerrar a sala, o ProAPS envia o trecho gravado para gerar o rascunho do prontuário. Para consulta presencial, use o microfone local. O envio manual de arquivo sintético de até 6 MB continua disponível.
+O fluxo usa voz WebRTC da ElevenLabs e sínteses da AMD. Para exercitar esses serviços, configure o agente e as chaves no ambiente do servidor. Na ficha de João, com a teleconsulta confirmada, abra **Consulta e SOAP**. A equipe vê o resumo da ligação anterior e pontos de revisão com referências do Ministério da Saúde. Abra a sala da equipe no Chrome ou Edge e entre no Jitsi como anfitrião. Compartilhe o **Link do convidado**. O paciente espera no ProAPS até a equipe liberar a entrada. Registre na interface a autorização de ambas as partes para gravar. Clique em **Iniciar e gravar consulta**, selecione a aba do ProAPS e habilite o compartilhamento de áudio. Ao encerrar a sala, o ProAPS envia o trecho gravado para gerar o rascunho do prontuário. Para consulta presencial, use o microfone local. O envio de arquivo sintético autorizado de até 6 MiB também está disponível. Para realizar a demonstração sem gravação ou provedor, abra o rascunho manual e registre o atendimento como profissional.
 
-Após revisão e assinatura, a ficha disponibiliza o texto e o áudio da orientação no **WhatsApp demo** e no **SMS demo**. O SMS representa a parte em áudio com um link de reprodução. Os dois canais são simulados. O [contrato v1](docs/contrato-api-v1.md) descreve as demais rotas e eventos.
+Após revisão e assinatura, a ficha usa a redação literal do plano e solicita revisão quando identifica referência à consulta já realizada. O roteiro de áudio usa o mesmo texto. A orientação fica disponível no **WhatsApp demo** e no **SMS demo**. O SMS representa a parte em áudio com um link de reprodução. Os dois canais são simulados. O [contrato v1](docs/contrato-api-v1.md) descreve as demais rotas e eventos.
 
 ## Abrir no computador
 
@@ -106,7 +108,7 @@ O agendamento exige `proaps_agendamento_confirmado=true`, a pergunta e a respost
 | Papel | Componentes |
 | --- | --- |
 | Em uso | React, React Router, TypeScript, Vite, CSS, Inter, Lucide, FastAPI, Uvicorn, SQLite e Docker. |
-| Serviços da API | ElevenLabs Agents com WebRTC e agente privado ProAPS Demo em português, ElevenLabs Scribe para transcrição, ElevenLabs Flash v2.5 para texto em voz e AMD Token Lab para extração, rascunho e orientação. O modelo do agente é `deepseek-v41-flash`. A confirmação do modelo de extração depende de `AMD_MODEL` na configuração do servidor. |
+| Serviços da API | ElevenLabs Agents com WebRTC e agente privado ProAPS Demo em português, ElevenLabs Scribe para transcrição, ElevenLabs Flash v2.5 para texto em voz e AMD Token Lab para extração e rascunho. O modelo do agente é `deepseek-v41-flash`. A confirmação do modelo de extração depende de `AMD_MODEL` na configuração do servidor. |
 | Apoio ao desenvolvimento | Codex e ChatGPT auxiliaram a revisão dos documentos, a geração da base sintética, o código e os testes. A equipe inscrita deve revisar a implementação e informar as contribuições efetivas na entrega. |
 | Desenvolvimento desta etapa | Base sintética, painel navegável, importação de vacinação, persistência e testes. Bibliotecas e serviços externos são componentes preexistentes. |
 | Fonte dos dados | Cenários artificiais criados para o ProAPS. [Manual do Ministério da Saúde, capítulo 11](https://sisaps.saude.gov.br/sistemas/esusaps/docs/manual/PEC/PEC_11_busca_ativa/) utilizado como referência de formato. |

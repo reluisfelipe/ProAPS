@@ -1,3 +1,7 @@
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+from unittest.mock import AsyncMock, patch
+
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -30,12 +34,14 @@ ALARM_REGRESSION_CASES = (
 
 class MessengerTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch("backend.database.local_now", return_value=datetime(2026, 12, 3, 9)))
         folder = self.enterContext(TemporaryDirectory())
         self.path = Path(folder) / "messenger.db"
         self.providers = FakeProviders()
         self.client = self.enterContext(TestClient(create_app(
             db_path=self.path, credentials=None, providers=self.providers,
         )))
+        self.client.headers["X-ProAPS-Audio-Autorizado"] = "sim"
         self.login(self.client)
         sample = self.client.get("/api/importacoes/territorial/exemplo").content
         self.assertEqual(self.client.post("/api/importacoes/territorial", content=sample,
@@ -81,6 +87,95 @@ class MessengerTests(unittest.TestCase):
         clear = self.answer(patient, consent, "sem_sinal_alarme")
         invitation = self.answer(patient, clear, "horario_trabalho")
         return self.answer(patient, invitation, "pedir_horarios") if invitation["etapa"] == "convite_consulta" else invitation
+
+    def test_care_cycle_offline_reaches_only_the_explicitly_confirmed_outcome(self):
+        route = "/api/consultas/P01"
+        self.assertEqual(self.client.post(route + "/manual").status_code, 409)
+        booking = self.reach_booking("P01", self.start("P01"))
+        self.answer("P01", booking, "confirmar_vaga", "V01")
+        draft = self.client.post(route + "/manual").raise_for_status().json()["consulta"]
+        self.assertTrue(all(v is None for v in draft["soap"].values()))
+        self.assertEqual(self.client.post(route + "/manual").json()["consulta"]["id"], draft["id"])
+        self.providers.speech = AsyncMock(side_effect=ProviderError("Indisponível"))
+        self.providers.complete = AsyncMock(side_effect=AssertionError("Registro manual independe do modelo"))
+        self.client.post(route + "/validar", json={
+            "consulta_id": draft["id"], "soap": draft["soap"] | {"plano": "Conversar com a equipe no retorno."},
+            "profissional_nome": "Equipe", "profissional_registro": "DEMO", "atendimento_realizado": True,
+            "codigos_ciap2": [],
+        }).raise_for_status()
+        followup = "/api/longitudinal/P01"
+        self.client.post(followup + "/disparar", json={"marco": "D+2"}).raise_for_status()
+        self.client.post(followup + "/resposta", json={"marco": "D+2", "resposta": "sem_resposta"}).raise_for_status()
+        metrics = self.client.get("/api/indicadores").json()
+        for key in ("alcance", "agendamentos_vigentes", "atendimentos_documentados", "planos_validados"):
+            self.assertEqual(metrics[key], 1, key)
+        self.assertEqual(metrics["pessoas_com_resposta_longitudinal"], 0)
+        self.assertEqual(metrics["pendencias_resolvidas"], 0)
+        patient = next(p for p in self.client.get("/api/pacientes").json()["pacientes"] if p["id"] == "P01")
+        self.assertTrue(patient["seguimento_sem_resposta"])
+        self.client.post(followup + "/desfecho", json={
+            "consulta_id": draft["id"], "pendencia": patient["pendencia_resumo"], "versao": 0,
+            "situacao": "resolvida", "justificativa": "Equipe verificou o desfecho em encontro posterior.",
+            "profissional_nome": "Equipe sintética",
+        }).raise_for_status()
+        self.assertEqual(self.client.get("/api/indicadores").json()["pendencias_resolvidas"], 1)
+        self.providers.complete.assert_not_awaited()
+
+    def test_two_people_cannot_confirm_the_same_free_slot(self):
+        cases = {pid: self.reach_booking(pid, self.start(pid)) for pid in ("P01", "P02")}
+        with ThreadPoolExecutor(max_workers=2) as workers:
+            requests = [workers.submit(self.submit, pid, state, "confirmar_vaga", "V02") for pid, state in cases.items()]
+            self.assertEqual(sorted(r.result().status_code for r in requests), [200, 409])
+        occupied = [s for s in self.client.get("/api/vagas").json()["vagas"] if s["ocupada"]]
+        self.assertEqual([s["id"] for s in occupied], ["V02"])
+
+    def test_confirmation_questions_keep_consent_pending(self):
+        state = self.start("P01")
+        self.providers.complete = AsyncMock(side_effect=AssertionError("Sem autorização"))
+        for text in ("Sim?", "Autorizo a conversa?", "Pode falar?"):
+            with self.subTest(text=text):
+                state = self.answer("P01", state, "mensagem", text=text)
+                self.assertEqual(state["etapa"], "consentimento")
+        self.providers.complete.assert_not_awaited()
+
+    def test_invalid_model_output_during_booking_reopens_clarification(self):
+        state = self.reach_booking("P01", self.start("P01"))
+        self.providers.complete = AsyncMock(return_value={"acao": ["incompleta"]})
+        updated = self.answer("P01", state, "mensagem", text="Aconteceu uma coisa bem estranha comigo agora.")
+        self.assertEqual(updated["etapa"], "sinais")
+        self.assertEqual(updated["vagas"], [])
+        self.assertEqual(self.submit("P01", updated, "confirmar_vaga", "V02").status_code, 409)
+
+    def test_expiration_between_offer_and_confirmation(self):
+        booking = self.reach_booking("P01", self.start("P01"))
+        for minute in (0, 1):
+            with self.subTest(minute=minute), patch("backend.database.local_now", return_value=datetime(2026, 12, 4, 18, minute)):
+                database.initialize(self.path)
+                slots = self.client.get("/api/vagas").json()["vagas"]
+                self.assertNotIn("V01", [slot["id"] for slot in slots])
+                self.assertEqual(self.submit("P01", booking, "confirmar_vaga", "V01").status_code, 409)
+                self.assertTrue(all(not slot["ocupada"] for slot in slots))
+
+    def test_review_tracks_source_version_and_all_three_decisions(self):
+        state = self.answer("P01", self.start("P01"), "aceitar")
+        self.answer("P01", state, "mensagem", text="Agora não tô conseguindo respirar.")
+        path = "/api/pacientes/P01/raciocinio"
+        item, = self.client.get(path).json()
+        self.assertEqual(item["relato"], "Agora não tô conseguindo respirar.")
+        self.assertIn("URGENCIA_SAMU_UPA", item["regra"])
+        with database.connect(self.path) as connection:
+            operational = list(connection.execute("SELECT detalhes_json FROM audit_logs"))
+        self.assertNotIn(item["relato"], str(operational))
+        self.assertNotIn(item["relato"], self.client.get("/api/pacientes/P01/auditoria").text)
+        decision = dict(item=item["id"], revisao_anterior=0, profissional_nome="Equipe de teste",
+                        decisao="aceitar", justificativa="Relato conferido.")
+        for action in ("aceitar", "editar", "rejeitar"):
+            decision.update(decisao=action, interpretacao_editada="Revisão sintética" if action == "editar" else None)
+            result = self.client.post(path, json=decision).raise_for_status().json()[0]["revisao"]
+            self.assertEqual(self.client.post(path, json=decision).json()[0]["revisao"], result)
+            self.assertEqual(self.client.post(path, json=dict(decision, justificativa="Outra decisão")).status_code, 409)
+            decision["revisao_anterior"] = result["id"]
+        self.assertEqual(self.client.get(path).json()[0]["revisao"]["decisao"], "rejeitar")
 
     def test_two_barriers_and_ordinal_answer_keep_the_order_after_reload(self):
         classified = []

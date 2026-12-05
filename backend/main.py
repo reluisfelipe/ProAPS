@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StringConstraints
 
-from . import agenda, consultation, contact, database, live_call, messenger, risk_engine, sus_csv, synthetic_csv, teleconference, territorial_csv, ubs_auth
+from . import agenda, consultation, contact, database, equity, live_call, messenger, reasoning, risk_engine, sus_csv, synthetic_csv, teleconference, territorial_csv, ubs_auth
 from .providers import ProviderError, Providers
 from .settings import CSV_EXAMPLE, DATA_DIR, FRONTEND_DIR, TERRITORIAL_EXAMPLE, demo_credentials, hosted_demo
 
@@ -156,9 +156,17 @@ def create_app(*, db_path=None, credentials=READ_CREDENTIALS, providers=None):
 
     @app.get("/api/pacientes")
     def patients():
-        patients = risk_engine.ordenar_fila(database.list_patients(path), database.list_slots(path))
+        with database.connect(path) as connection:
+            connection.execute("BEGIN")
+            slots = database.load_slots(connection)
+            patients = risk_engine.ordenar_fila(database.load_patients(connection), slots)
         for patient in patients:
+            score = patient["estratificacao"]
+            score["equidade"] = equity.lens(patient, score["prioridade_final"])
+            delay = risk_engine.atraso_seguimento(patient)
+            patient["atraso_seguimento"] = delay["fator"] if delay else None
             patient["alerta_revisao_clinica"] = risk_engine.alerta_revisao_clinica(patient)
+        equity.decision_ranges(patients, slots)
         return {"ubs": app.state.ubs, "pacientes": patients}
 
     @app.get("/api/vagas")
@@ -238,6 +246,14 @@ def create_app(*, db_path=None, credentials=READ_CREDENTIALS, providers=None):
     def patient_call(paciente_id: str):
         return contact.current_call(path, paciente_id)
 
+    @app.get("/api/pacientes/{paciente_id}/raciocinio")
+    def patient_reasoning(paciente_id: str):
+        return reasoning.read(path, paciente_id)
+
+    @app.post("/api/pacientes/{paciente_id}/raciocinio")
+    def review_interpretation(paciente_id: str, decision: reasoning.Decision):
+        return reasoning.review(path, paciente_id, decision)
+
     @app.get("/api/pacientes/{paciente_id}/auditoria")
     def patient_audit(paciente_id: str):
         return contact.audit(path, paciente_id)
@@ -316,6 +332,12 @@ def create_app(*, db_path=None, credentials=READ_CREDENTIALS, providers=None):
     def consultation_draft(paciente_id: str):
         return {"consulta": consultation.get(path, paciente_id)}
 
+    @app.post("/api/consultas/{paciente_id}/manual")
+    async def manual_consultation(paciente_id: str):
+        result = consultation.manual_draft(path, paciente_id)
+        await publish_event({"event": "consulta_rascunho_pronto", "paciente_id": paciente_id, "consulta_id": result["id"]})
+        return {"consulta": result}
+
     @app.post("/api/consultas/{paciente_id}/sintetizar")
     async def synthesize_consultation(paciente_id: str, request: Request):
         result = await consultation.synthesize(path, app.state.providers, paciente_id, request)
@@ -352,9 +374,16 @@ def create_app(*, db_path=None, credentials=READ_CREDENTIALS, providers=None):
         return {
             "consulta_id": result["id"] if result and result["status"] == "VALIDADO" else None,
             "plano_pos_consulta": consultation.patient_message(path, paciente_id, result),
+            "acompanhamento_revogado_em": result.get("acompanhamento_revogado_em") if result else None,
             "regua": result.get("regua", []) if result else [],
             "vinculo": result.get("vinculo_pos_consulta") if result else None,
         }
+
+    @app.post("/api/longitudinal/{paciente_id}/desfecho")
+    async def outcome(paciente_id: str, body: consultation.Outcome):
+        result = consultation.record_outcome(path, paciente_id, body)
+        await publish_event({"event": "desfecho_revisado", "paciente_id": paciente_id})
+        return result
 
     @app.post("/api/longitudinal/{paciente_id}/disparar")
     async def dispatch_followup(paciente_id: str, dispatch: consultation.Dispatch):

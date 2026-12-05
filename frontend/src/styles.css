@@ -583,3 +583,22 @@ mark.alarm-mark { color: var(--red); background: var(--red-bg); }
   .acs .visit > div:first-child { padding: 7pt 8pt 0; }
   .acs .visit-actions { display: block; margin-top: 4pt; padding: 0 8pt 7pt; border-bottom: 1px solid #ccc; }
 }
+
+.case-main > .tabs { --tab-count: 5; }
+.app-shell .tabs:has([aria-selected=true]:nth-child(5)) { --tab-index: 4; }
+.reasoning { padding: clamp(14px, 3vw, 32px); }
+.reasoning article { padding: 18px 0; border-top: 1px solid var(--border); }
+.reasoning h3 { display: flex; align-items: center; gap: 10px; }
+.reasoning h3 svg { color: var(--blue); width: 19px; height: 19px; }
+.reasoning p, .equity p { margin: 8px 0; line-height: 1.55; }
+.equity, .evidence { background: var(--subtle); border: 1px solid var(--border); padding: 14px; border-radius: 10px; margin: 12px 0; }
+.equity-values { display: flex; gap: 24px; margin-top: 12px; }
+.equity-values strong { display: block; font-size: 1.25rem; font-variant-numeric: tabular-nums; }
+.evidence blockquote { margin: 8px 0; padding-left: 12px; border-left: 3px solid var(--blue); }
+.evidence dl { display: grid; gap: 4px; }
+.evidence dd { margin: 0 0 8px; }
+.evidence dt, .equity small, .evidence small { color: var(--muted); font-size: .8rem; }
+.evidence form, .evidence label { display: grid; gap: 6px; margin-top: 8px; }
+.gap-value { display: flex; justify-content: space-between; gap: 8px; padding: 5px 0; }
+.gap-value b { white-space: nowrap; }
+.reasoning summary, .equity summary { cursor: pointer; color: var(--blue); }

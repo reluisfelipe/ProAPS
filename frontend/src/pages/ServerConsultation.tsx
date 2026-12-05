@@ -4,7 +4,7 @@ import { FileText } from 'lucide-react'
 import { Badge, Empty, Loading, Notice } from '../components'
 import { dateLabel } from '../model'
 import type { Patient } from '../model'
-import { DEMO_PROFESSIONAL, errorMessage, revisePlan, scheduled, setVideoRoom, signConsultation } from '../workflow'
+import { DEMO_PROFESSIONAL, errorMessage, manualDraft, revisePlan, scheduled, setVideoRoom, signConsultation } from '../workflow'
 import type { Call, Consultation, SoapFields } from '../workflow'
 import ConsultationAudio from './ConsultationAudio'
 import ConsultationContext from './ConsultationContext'
@@ -28,7 +28,8 @@ function SoapEditor({ patient, initial, onReview, onSign }: {
   const fieldsRef = useRef<HTMLDivElement>(null)
   const validation = initial.validacao
   const signed = initial.status === 'VALIDADO'
-  const reviewRequired = !signed && soap.plano !== initial.soap.plano
+  const manual = initial.origem === 'equipe'
+  const reviewRequired = !manual && !signed && soap.plano !== initial.soap.plano
   const signal = initial.semaforo_clinico
 
   useEffect(() => {
@@ -81,6 +82,7 @@ function SoapEditor({ patient, initial, onReview, onSign }: {
 
   return <form onSubmit={sign} className="soap-editor">
     <h3>{signed ? 'Prontuário assinado' : 'Rascunho do prontuário (SOAP)'}</h3>
+    {manual && <p>Registro preenchido pela equipe.</p>}
     {initial.briefing.length > 0 && <ul>{initial.briefing.map((tip, index) => <li key={index}>{tip}</li>)}</ul>}
     {initial.audio_consulta_url?.startsWith('/api/audio/') && <div>
       <p>Gravação da consulta</p>
@@ -89,12 +91,13 @@ function SoapEditor({ patient, initial, onReview, onSign }: {
     {reviewRequired ? <Notice tone="amber">
       <p role="status">Revise o plano atual para atualizar o semáforo e liberar a assinatura.</p>
     </Notice> : signal && <Notice tone={{ verde: 'green', amarelo: 'amber', vermelho: 'red' }[signal.cor]}>
-      <strong>{signal.titulo}</strong><p>{signal.justificativa_ms}</p>
+      <small>Sinalização do modelo para avaliação profissional</small><strong>{signal.titulo}</strong><p>{signal.justificativa_ms}</p>
       {signal.sugestao_apoio && <p>{signal.sugestao_apoio}</p>}
     </Notice>}
     <div className="soap-fields" ref={fieldsRef}>
       {fields.map(([key, label]) => <label key={key}>{label}<textarea rows={4} value={(signed ? initial.soap[key] : soap[key]) ?? ''} readOnly={signed}
-        required={key === 'plano'} maxLength={3000} onChange={event => setSoap(current => ({ ...current, [key]: event.target.value }))} /></label>)}
+        required={key === 'plano'} maxLength={3000} onChange={event => setSoap(current => ({ ...current, [key]: event.target.value }))} />
+        {!soap[key] ? <small>Informação ausente</small> : initial.fontes_soap?.filter(s => s.campo === key && s.afirmacao === soap[key]).map((s, i) => <small key={i}>{s.origem === 'prontuario' ? 'Registro · ' + s.chave : 'Transcrição'} · “{s.trecho}”</small>)}</label>)}
     </div>
     <label>CIAP-2<input readOnly={signed} value={signed ? initial.codigos_ciap2.join(', ') : codes} onChange={event => setCodes(event.target.value)} /></label>
     {validation ? <Badge tone="green">{validation.profissional_nome} · {dateLabel(Date.parse(validation.validado_em))}</Badge> :
@@ -103,10 +106,11 @@ function SoapEditor({ patient, initial, onReview, onSign }: {
           <legend>Dados da assinatura</legend>
           <label>Profissional responsável<input name="name" required defaultValue={DEMO_PROFESSIONAL.profissional_nome} maxLength={120} /></label>
           <label><span>Registro profissional <span className="demo-text">(fictício)</span></span><input name="registration" required defaultValue={DEMO_PROFESSIONAL.profissional_registro} maxLength={120} /></label>
+          <label><input type="checkbox" required /> Atesto que o atendimento deste caso ocorreu.</label>
           <label>Vencimento da receita (opcional)<input name="renewal" type="date" /></label>
         </fieldset>
         <div className="action-stack">
-          <button type="button" disabled={busy || !soap.plano?.trim()} onClick={() => void revise()}>Revisar plano</button>
+          {!manual && <button type="button" disabled={busy || !soap.plano?.trim()} onClick={() => void revise()}>Revisar plano</button>}
           <button className="primary" type="submit" disabled={busy || reviewRequired}>Confirmar e assinar</button>
         </div>
       </>}
@@ -205,6 +209,9 @@ function ConfirmedConsultation({ room, call, patient, resource, onSign }: {
     {room && !current && <JitsiRoom room={room} callId={call.id} open={Boolean(session)} joined={joined}
       admitted={admitted} onOpen={openRoom} onJoined={joinRoom} onClose={closeRoom} />}
     {roomError && <Notice tone="red"><p role="alert">{roomError}</p></Notice>}
+    {!current && resource.data && !session && <button type="button" onClick={async () => {
+      try { receiveDraft((await manualDraft(patient.id)).consulta) } catch (failure) { setRoomError(errorMessage(failure)) }
+    }}>Preencher SOAP pela equipe, sem áudio</button>}
     {current ? <SoapEditor key={current.id} patient={patient} initial={current} onReview={resource.retry}
       onSign={async () => { await resource.retry(); onSign() }} /> :
       resource.data ? <ConsultationAudio patientId={patient.id} withTab={Boolean(room)} joined={joined} ended={ended}

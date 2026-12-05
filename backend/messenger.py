@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field, StringConstraints, model_validator
 
 from . import contact, database, safety_router
 from .pii_sanitizer import sanitize
+from .semantics import Proposal, reading
 from .providers import ProviderError, ProviderNotConfigured, ProviderTemporarilyUnavailable
 
 
@@ -270,6 +271,7 @@ class AIReply:
     action: str | None
     failure: str | None = None
     barriers: tuple[str, ...] = ()
+    evidence: tuple[str, ...] = ()
 
 
 class Reply(BaseModel):
@@ -522,6 +524,8 @@ def interpret(text, state, slots=()):
     if GREETING.fullmatch(normalized):
         return "saudacao", None
     if stage == CONSENT:
+        if "?" in text:
+            return "incompleta", None
         answer = re.sub(r"^(?:oi|ola|bom dia|boa tarde|boa noite)[,.! ]+\s*", "", normalized)
         if CONSENT_YES.fullmatch(answer):
             return "aceitar", None
@@ -594,30 +598,28 @@ def safe_ai_reply(result, stage, text, local_action, prior_turns):
         if isinstance(choices, list) and len(choices) == 2:
             barriers = []
             for choice in choices:
-                if not isinstance(choice, dict):
+                proposal = Proposal.grounded(choice, [text])
+                if not proposal or proposal.acao not in BARRIERS or proposal.acao in {"nenhuma", *barriers}:
                     return None
-                barrier, quote = choice.get("acao"), choice.get("trecho")
-                if (not isinstance(barrier, str) or barrier not in BARRIERS or barrier == "nenhuma"
-                        or barrier in barriers or not isinstance(quote, str) or not quote.strip() or quote not in text):
-                    return None
-                barriers.append(barrier)
+                barriers.append(proposal.acao)
             if set(barriers) == {"horario_trabalho", "falta_tempo"} and local_action == "horario_trabalho":
-                return AIReply(local_action)
-            return AIReply(action, barriers=tuple(barriers))
+                return None  # A regra local já reconheceu uma única causa.
+            return AIReply(action, barriers=tuple(barriers), evidence=tuple(choice["trecho"] for choice in choices))
         return None
     normalized = safety_router.canonical(text)
-    if (not isinstance(action, str) or action not in AI_ACTIONS[stage] | {"esclarecer_sinal", "esclarecer_peito"} or not isinstance(evidence, str)
-            or not evidence.strip()):
+    proposal = Proposal.grounded(result, [text, *prior_turns])
+    if not proposal or proposal.acao not in AI_ACTIONS[stage] | {"esclarecer_sinal", "esclarecer_peito"}:
         return None
+    action, evidence = proposal.acao, proposal.trecho
     if evidence not in text:
         previous = next((turn for turn in prior_turns if evidence in turn), "")
-        if (action not in {"sinal_alarme", *BARRIERS} or not REFERS_BACK.search(normalized)
+        if (not previous or action not in {"sinal_alarme", *BARRIERS} or not REFERS_BACK.search(normalized)
                 or "?" in text or UNCERTAIN_REPORT.search(normalized) or evidence not in previous):
             return None
         text = previous
         normalized = safety_router.canonical(text)
     if action in {"esclarecer_sinal", "esclarecer_peito"}:
-        return AIReply("alarme_dor_peito" if action == "esclarecer_peito" else "alarme_incerto")
+        return AIReply("alarme_dor_peito" if action == "esclarecer_peito" else "alarme_incerto", evidence=(evidence,))
     if action == "sinal_alarme":
         if any(pattern.fullmatch(normalized.strip().rstrip(".!")) for pattern in (
             HEADACHE_REPORT, MILD_HEADACHE, FEAR_REPORT,
@@ -626,7 +628,7 @@ def safe_ai_reply(result, stage, text, local_action, prior_turns):
         alarm = safety_router.text_alarm(text, evidence=evidence)
         if alarm == "sinal_alarme" and safety_router.text_alarm(text) != alarm:
             alarm = "alarme_incerto"
-        return AIReply(alarm) if alarm else None
+        return AIReply(alarm, evidence=(evidence,)) if alarm else None
     if action == "sem_sinal_alarme" and local_action != action and (
         "?" in text or not CLEAR_DENIAL.search(normalized) or re.search(r"\b(?:mas|porem|contudo)\b", normalized)
     ):
@@ -639,7 +641,7 @@ def safe_ai_reply(result, stage, text, local_action, prior_turns):
         if (stage == INVITATION and local_action != action
                 and re.search(r"\b(?:talvez|nao sei|vou (?:ver|pensar)|depende)\b", normalized)):
             return None
-    return AIReply(action)
+    return AIReply(action, evidence=(evidence,))
 
 
 async def converse(path, providers, patient_id, reply):
@@ -815,7 +817,7 @@ def advance(connection, patient_id, call_id, state, action, slot_id, *, authored
             raise HTTPException(409, "Selecione uma das vagas oferecidas pelo mensageiro.")
         slot = next((candidate for candidate in options(connection, state) if candidate["id"] == slot_id), None)
         if not slot:
-            raise HTTPException(409, "Esta vaga foi ocupada. Confira os horários ainda disponíveis.")
+            raise HTTPException(409, "Esta vaga já não está disponível. Confira os horários ainda disponíveis.")
         append(state, "paciente", authored or f'Confirmo a vaga {slot_id}.')
         status = "AGENDADO_TELECONSULTA" if slot["modalidade"] == "teleconsulta" else "AGENDADO_PRESENCIAL"
         return finish(connection, patient_id, call_id, state, status,
@@ -884,10 +886,12 @@ def respond(path, call_id, action, *, patient_id=None, version=None, slot_id=Non
                         and not (ai_reply and ai_reply.barriers)):
                     state["barreiras_pendentes"] = [key for key in BARRIERS if key in matching]
                     action, used_ai = "incompleta", False
-            if (state["etapa"] == BOOKING and action == "incompleta" and ai_reply and ai_reply.failure
-                    and any(not SCHEDULING_CONTEXT.search(clause) for clause in
-                            safety_router.TEXT_CLAUSES.split(safety_router.canonical(text)) if clause.strip(".!?; "))):
-                action = "alarme_reavaliar"
+            if state["etapa"] == BOOKING and action == "incompleta":
+                normalized = safety_router.canonical(text)
+                clauses = [c for c in safety_router.TEXT_CLAUSES.split(normalized) if c.strip(".!?; ")]
+                unrelated = [not SCHEDULING_CONTEXT.search(c) for c in clauses]
+                if unrelated and (all(unrelated) or (ai_reply and ai_reply.failure and any(unrelated))):
+                    action = "alarme_reavaliar"
             (raw,) = connection.execute("SELECT dados FROM pacientes WHERE id = ?", (patient_id,)).fetchone()
             patient = json.loads(raw)
             authored = sanitize(text, (patient["nome"], patient["primeiro_nome"]))
@@ -898,6 +902,12 @@ def respond(path, call_id, action, *, patient_id=None, version=None, slot_id=Non
         if state["etapa"] == ALARM and action == "sem_sinal_alarme" and awaits_alarm_detail(state):
             action, used_ai = "incompleta", False
         ai_text = AI_ACKNOWLEDGEMENTS.get(action) if ai_reply and ai_reply.action == action else None
+        stage = state["etapa"]
+        question = last_ubs_message(state)
+        report = authored if state["opt_in"] and action != "recusar" and not PRIVATE_TEXT.search(
+            safety_router.canonical(authored or "")) else None
+        interpretation = (", ".join(ai_reply.barriers) or ai_reply.action) if used_ai else action
+        quotes = ai_reply.evidence if used_ai else [report] if report else []
         new_status = advance(connection, patient_id, call_id, state, action, slot_id, authored=authored, ai_text=ai_text)
         generated = any(message.get("origem") == "ia" for message in state["mensagens"][first_message:])
         state.update(versao=state["versao"] + 1, ultima_resposta=key)
@@ -916,7 +926,7 @@ def respond(path, call_id, action, *, patient_id=None, version=None, slot_id=Non
         if used_ai or generated:
             contact.record_action(connection, patient_id, "ETAPA_3", "IA_ASSISTIVA", "AMD Token Lab",
                                   "MENSAGEM_CLASSIFICADA",
-                                  {"chamada_id": call_id, "acao": action, "resposta_gerada": generated},
+                                  {"chamada_id": call_id, "acao": action, "resposta_gerada": generated, "texto_predefinido": True},
                                   sanitized=True)
         if ai_reply and ai_reply.failure:
             contact.record_action(connection, patient_id, "ETAPA_3", "REGRA_DETERMINISTICA", "AMD Token Lab",
@@ -924,5 +934,11 @@ def respond(path, call_id, action, *, patient_id=None, version=None, slot_id=Non
                                   {"chamada_id": call_id, "motivo": ai_reply.failure, "roteiro_local": True})
         contact.record_action(connection, patient_id, "ETAPA_3", "REGRA_DETERMINISTICA", "Mensageiro demo",
                               "RESPOSTA_MENSAGEIRO" if new_status == status else new_status,
-                              {"chamada_id": call_id, "acao_simulada": action, "vaga_id": state["vaga_id"]})
+                              {"chamada_id": call_id, "acao_simulada": action, "vaga_id": state["vaga_id"],
+                               "etapa_origem": stage, "etapa_resultante": state["etapa"],
+                               "origem": "IA de linguagem" if used_ai else "Regra local",
+                               "evidencias": quotes if report else [],
+                               "interpretacao": interpretation, "relato": report,
+                               "leitura": reading(interpretation, model=used_ai, quotes=quotes, question=question,
+                                                 suggestion=ai_reply.action if used_ai else action) if report else None})
         return conversation(connection, patient_id, call_id, new_status, state, initial), True

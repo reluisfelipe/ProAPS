@@ -3,6 +3,8 @@ import json
 import re
 import sqlite3
 from contextlib import closing, contextmanager
+from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .settings import DATA_DIR
 from .territorial_csv import canonical
@@ -98,6 +100,10 @@ CREATE TABLE IF NOT EXISTS audit_logs (
     pii_sanitizado_antes_llm INTEGER,
     detalhes_json TEXT
 );
+CREATE TABLE IF NOT EXISTS evidencias_evento (
+    evento_id INTEGER PRIMARY KEY REFERENCES audit_logs(id) ON DELETE CASCADE,
+    dados TEXT NOT NULL
+);
 CREATE INDEX IF NOT EXISTS audit_logs_paciente ON audit_logs (paciente_id, timestamp_utc, id);
 CREATE TABLE IF NOT EXISTS chamadas_live (
     id TEXT PRIMARY KEY REFERENCES fluxo_paciente(chamada_id) ON DELETE CASCADE,
@@ -148,8 +154,30 @@ def connect(path):
         yield connection
 
 
+def local_now():
+    try:
+        zone = ZoneInfo("America/Sao_Paulo")
+    except ZoneInfoNotFoundError:
+        zone = timezone(timedelta(hours=-3))
+    return datetime.now(zone)
+
+
+def demo_unit():
+    return json.loads((DATA_DIR / "ubs_jardim_do_pequi.json").read_text(encoding="utf-8"))
+
+
+def seed_slots(connection, template):
+    slots = template["vagas_ociosas_semana"]
+    first = min(date.fromisoformat(slot["dia"]) for slot in slots)
+    offset = local_now().date() + timedelta(days=1) - first
+    for slot in slots:
+        slot["dia"] = (date.fromisoformat(slot["dia"]) + offset).isoformat()
+        connection.execute("INSERT INTO vagas (id, dados) VALUES (?, ?)",
+                           (slot["id"], json.dumps(slot, ensure_ascii=False)))
+
+
 def initialize(path):
-    unit = json.loads((DATA_DIR / "ubs_jardim_do_pequi.json").read_text(encoding="utf-8"))
+    unit = demo_unit()
     path.parent.mkdir(parents=True, exist_ok=True)
     with connect(path) as connection:
         tables = {
@@ -173,10 +201,8 @@ def initialize(path):
                    UNION SELECT paciente_id FROM consultas
                    UNION SELECT paciente_id FROM audit_logs"""
             )
-        connection.executemany(
-            "INSERT OR IGNORE INTO vagas (id, dados) VALUES (?, ?)",
-            [(slot["id"], json.dumps(slot, ensure_ascii=False)) for slot in unit["vagas_ociosas_semana"]],
-        )
+        if connection.execute("SELECT 1 FROM vagas LIMIT 1").fetchone() is None:
+            seed_slots(connection, unit)
         connection.execute(
             "INSERT OR IGNORE INTO fila_territorial (paciente_id) SELECT DISTINCT paciente_id FROM vacinas_importadas"
         )
@@ -264,12 +290,31 @@ def load_patients(connection):
                     reason = "Agendamento não confirmado na ligação."
             reason = reason or "Encaminhado pela equipe."
         patients[patient_id]["encaminhamento_acs"] = dict(referral, motivo=reason)
+    for pid, barrier in connection.execute(
+        """SELECT f.paciente_id, COALESCE(json_extract(c.dados, '$.barreira_principal'),
+                                          json_extract(m.dados, '$.barreira_mensageiro'),
+                                          json_extract(m.dados, '$.barreira'))
+           FROM fluxo_paciente f LEFT JOIN chamadas_live c ON c.id = f.chamada_id
+           LEFT JOIN conversas_mensageiro m ON m.chamada_id = f.chamada_id
+           WHERE COALESCE(json_extract(c.dados, '$.opt_in_lgpd'), json_extract(m.dados, '$.opt_in')) = 1"""
+    ):
+        if pid in patients and barrier and barrier not in {"nenhuma", "inconclusivo"}:
+            patients[pid]["barreira_relatada"] = barrier
+    today = local_now().date().isoformat()
     for patient_id, record in connection.execute("SELECT paciente_id, dados FROM consultas"):
         consultation = json.loads(record)
         if consultation["status"] != "VALIDADO" or patient_id not in patients:
             continue
         patient = patients[patient_id]
         patient["status_fluxo"] = "REGUA_LONGITUDINAL" if consultation.get("plano_pos_consulta") else "CONDUTA_VALIDADA"
+        patient["seguimento_sem_resposta"] = any(
+            marker.get("resposta") == "sem_resposta" or
+            (marker["status"] == "ENVIADO" and bool(marker.get("previsto_em")) and marker["previsto_em"] < today)
+            for marker in consultation["regua"]
+        )
+        outcome = consultation.get("desfecho")
+        if outcome and outcome["pendencia"] == patient["pendencia_resumo"]:
+            patient["pendencia_resolvida"] = outcome["situacao"] == "resolvida"
         patient["vinculo_pos_consulta"] = consultation.get("vinculo_pos_consulta")
         patient["alerta_reavaliacao"] = any(item.get("requer_revisao") for item in consultation["regua"])
     return list(patients.values())
@@ -295,8 +340,10 @@ def load_slots(connection, *, include_patient=False):
                LEFT JOIN fluxo_paciente f ON f.chamada_id = reservas.chamada_id
                LEFT JOIN reservas_renovacao ON reservas_renovacao.vaga_id = vagas.id
                LEFT JOIN consultas ON consultas.id = reservas_renovacao.consulta_id
+               WHERE COALESCE(reservas.paciente_id, consultas.paciente_id) IS NOT NULL
+                  OR (json_extract(vagas.dados, '$.dia') || 'T' || json_extract(vagas.dados, '$.hora')) > ?
                ORDER BY vagas.id""",
-            (include_patient,),
+            (include_patient, local_now().strftime("%Y-%m-%dT%H:%M")),
         )
     ]
 
@@ -324,20 +371,39 @@ def load_audio(path, media_id):
 
 def indicators(path):
     with connect(path) as connection:
+        connection.execute("BEGIN")
         approved = connection.execute(
             "SELECT COUNT(DISTINCT paciente_id) FROM audit_logs WHERE acao = 'APROVACAO_BUSCA_ATIVA'"
         ).fetchone()[0]
         calls = [json.loads(data) for (data,) in connection.execute("SELECT dados FROM chamadas_live WHERE dados IS NOT NULL")]
-        reached = sum(bool(call.get("paciente_respondeu")) for call in calls)
+        reached = connection.execute(
+            """SELECT COUNT(DISTINCT f.paciente_id) FROM fluxo_paciente f
+               LEFT JOIN chamadas_live c ON c.id=f.chamada_id
+               LEFT JOIN conversas_mensageiro m ON m.chamada_id=f.chamada_id
+               WHERE json_extract(c.dados, '$.paciente_respondeu') = 1 OR
+                     EXISTS (SELECT 1 FROM json_each(m.dados, '$.mensagens') t
+                             WHERE json_extract(t.value, '$.autor') = 'paciente')"""
+        ).fetchone()[0]
         engaged = sum(
             bool(call.get("opt_in_lgpd")) and call.get("barreira_principal") not in (None, "nenhuma", "inconclusivo")
             for call in calls
         )
-        followups = [json.loads(data).get("regua", []) for (data,) in connection.execute("SELECT dados FROM consultas")]
+        consultations = [json.loads(data) for (data,) in connection.execute("SELECT dados FROM consultas")]
+        followups = [c.get("regua", []) for c in consultations]
+        patients = load_patients(connection)
+        scheduled = connection.execute("SELECT COUNT(*) FROM reservas").fetchone()[0]
         returned = sum(any(item["marco"] == "D+2" and item["resposta"] == "retirei" for item in items) for items in followups)
         slots = load_slots(connection)
     return {
         "aprovados": approved, "alcance": reached, "engajamento": engaged,
+        "casos_na_fila": len(patients),
+        "agendamentos_vigentes": scheduled,
+        "atendimentos_documentados": sum(bool(c.get("atendimento_atestado_em")) for c in consultations),
+        "planos_validados": sum(c["status"] == "VALIDADO" for c in consultations),
+        "pessoas_com_resposta_longitudinal": sum(any(
+            m.get("resposta") not in {None, "sem_resposta", "recusa"} for m in items
+        ) for items in followups),
+        "pendencias_resolvidas": sum(bool(p.get("pendencia_resolvida")) for p in patients),
         "retornos_d2_confirmados": returned,
         "vagas_reservadas": sum(slot["ocupada"] for slot in slots),
         "vagas_disponiveis": sum(not slot["ocupada"] for slot in slots),
