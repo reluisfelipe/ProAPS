@@ -3,6 +3,8 @@ import json
 import re
 import sqlite3
 from contextlib import closing, contextmanager
+from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .settings import DATA_DIR
 from .territorial_csv import canonical
@@ -148,6 +150,25 @@ def connect(path):
         yield connection
 
 
+def local_now():
+    try:
+        zone = ZoneInfo("America/Sao_Paulo")
+    except ZoneInfoNotFoundError:
+        zone = timezone(timedelta(hours=-3))
+    return datetime.now(zone)
+
+
+def seed_slots(connection):
+    template = json.loads((DATA_DIR / "ubs_jardim_do_pequi.json").read_text(encoding="utf-8"))
+    slots = template["vagas_ociosas_semana"]
+    first = min(date.fromisoformat(slot["dia"]) for slot in slots)
+    offset = local_now().date() + timedelta(days=1) - first
+    for slot in slots:
+        slot["dia"] = (date.fromisoformat(slot["dia"]) + offset).isoformat()
+        connection.execute("INSERT INTO vagas (id, dados) VALUES (?, ?)",
+                           (slot["id"], json.dumps(slot, ensure_ascii=False)))
+
+
 def initialize(path):
     unit = json.loads((DATA_DIR / "ubs_jardim_do_pequi.json").read_text(encoding="utf-8"))
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -173,10 +194,8 @@ def initialize(path):
                    UNION SELECT paciente_id FROM consultas
                    UNION SELECT paciente_id FROM audit_logs"""
             )
-        connection.executemany(
-            "INSERT OR IGNORE INTO vagas (id, dados) VALUES (?, ?)",
-            [(slot["id"], json.dumps(slot, ensure_ascii=False)) for slot in unit["vagas_ociosas_semana"]],
-        )
+        if connection.execute("SELECT 1 FROM vagas LIMIT 1").fetchone() is None:
+            seed_slots(connection)
         connection.execute(
             "INSERT OR IGNORE INTO fila_territorial (paciente_id) SELECT DISTINCT paciente_id FROM vacinas_importadas"
         )
@@ -295,8 +314,10 @@ def load_slots(connection, *, include_patient=False):
                LEFT JOIN fluxo_paciente f ON f.chamada_id = reservas.chamada_id
                LEFT JOIN reservas_renovacao ON reservas_renovacao.vaga_id = vagas.id
                LEFT JOIN consultas ON consultas.id = reservas_renovacao.consulta_id
+               WHERE COALESCE(reservas.paciente_id, consultas.paciente_id) IS NOT NULL
+                  OR (json_extract(vagas.dados, '$.dia') || 'T' || json_extract(vagas.dados, '$.hora')) > ?
                ORDER BY vagas.id""",
-            (include_patient,),
+            (include_patient, local_now().strftime("%Y-%m-%dT%H:%M")),
         )
     ]
 

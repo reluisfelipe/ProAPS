@@ -6,7 +6,6 @@ from datetime import UTC, date, datetime, timedelta
 from hashlib import sha256
 from typing import Literal
 from uuid import uuid4
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import HTTPException, Request
 from pydantic import BaseModel, Field, ValidationError
@@ -164,12 +163,7 @@ class Reset(BaseModel):
 
 
 def local_date():
-    try:
-        goiania = ZoneInfo("America/Sao_Paulo")
-    except ZoneInfoNotFoundError:
-        from datetime import timezone
-        goiania = timezone(timedelta(hours=-3))
-    return datetime.now(goiania).date()
+    return database.local_now().date()
 
 
 def timestamp():
@@ -482,26 +476,6 @@ async def dispatch(path, providers, patient_id, marker):
         return item, True
 
 
-def book_renewal(connection, data):
-    if not data.get("receita_vence_em"):
-        return None
-    due = date.fromisoformat(data["receita_vence_em"])
-    reference = max(local_date(), due - timedelta(days=5))
-    following_monday = reference + timedelta(days=7 - reference.weekday())
-    candidates = [
-        slot for slot in database.load_slots(connection)
-        if not slot["ocupada"] and slot["modalidade"] == "teleconsulta"
-        and following_monday <= date.fromisoformat(slot["dia"]) <= min(following_monday + timedelta(days=6), due)
-    ]
-    if not candidates:
-        return None
-    slot = min(candidates, key=lambda item: (item["dia"], item["hora"], item["id"]))
-    connection.execute(
-        "INSERT INTO reservas_renovacao (consulta_id, vaga_id) VALUES (?, ?)", (data["id"], slot["id"]),
-    )
-    return slot["id"]
-
-
 def reply(path, patient_id, response):
     if response.resposta not in ANSWERS[response.marco]:
         raise HTTPException(422, "Escolha uma resposta prevista para este lembrete.")
@@ -526,11 +500,6 @@ def pending_alarm(item):
 def record_reply(connection, data, item, patient_id, answer):
     item.update(status="RESPONDIDO", resposta=answer,
                 requer_revisao=answer in ALERTS or answer in {"urgencia", "avaliacao_upa"})
-    if answer == "quero_renovar":
-        blocked = any(pending_alarm(other) or other.get("resposta") in {"urgencia", "avaliacao_upa"}
-                      for other in data["regua"])
-        item["vaga_id"] = None if blocked else book_renewal(connection, data)
-        item["requer_revisao"] = item["vaga_id"] is None
     if answer == "retirei":
         data.setdefault("vinculo_pos_consulta", "em_estabilizacao")
     elif answer == "tudo_certo":
@@ -737,6 +706,7 @@ def reset(path):
         for table in (
             "fluxo_paciente", "consultas", "audit_logs", "audio_cache",
             "visitas_acs", "vacinas_importadas", "importacoes_auditoria",
-            "fila_territorial", "pacientes",
+            "fila_territorial", "pacientes", "vagas",
         ):
             connection.execute(f"DELETE FROM {table}")
+        database.seed_slots(connection)

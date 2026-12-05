@@ -815,7 +815,7 @@ def advance(connection, patient_id, call_id, state, action, slot_id, *, authored
             raise HTTPException(409, "Selecione uma das vagas oferecidas pelo mensageiro.")
         slot = next((candidate for candidate in options(connection, state) if candidate["id"] == slot_id), None)
         if not slot:
-            raise HTTPException(409, "Esta vaga foi ocupada. Confira os horários ainda disponíveis.")
+            raise HTTPException(409, "Esta vaga já não está disponível. Confira os horários ainda disponíveis.")
         append(state, "paciente", authored or f'Confirmo a vaga {slot_id}.')
         status = "AGENDADO_TELECONSULTA" if slot["modalidade"] == "teleconsulta" else "AGENDADO_PRESENCIAL"
         return finish(connection, patient_id, call_id, state, status,

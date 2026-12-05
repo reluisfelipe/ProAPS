@@ -1,3 +1,6 @@
+from datetime import datetime
+from unittest.mock import patch
+
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -30,6 +33,7 @@ ALARM_REGRESSION_CASES = (
 
 class MessengerTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch("backend.database.local_now", return_value=datetime(2026, 12, 3, 9)))
         folder = self.enterContext(TemporaryDirectory())
         self.path = Path(folder) / "messenger.db"
         self.providers = FakeProviders()
@@ -81,6 +85,16 @@ class MessengerTests(unittest.TestCase):
         clear = self.answer(patient, consent, "sem_sinal_alarme")
         invitation = self.answer(patient, clear, "horario_trabalho")
         return self.answer(patient, invitation, "pedir_horarios") if invitation["etapa"] == "convite_consulta" else invitation
+
+    def test_expiration_between_offer_and_confirmation(self):
+        booking = self.reach_booking("P01", self.start("P01"))
+        for minute in (0, 1):
+            with self.subTest(minute=minute), patch("backend.database.local_now", return_value=datetime(2026, 12, 4, 18, minute)):
+                database.initialize(self.path)
+                slots = self.client.get("/api/vagas").json()["vagas"]
+                self.assertNotIn("V01", [slot["id"] for slot in slots])
+                self.assertEqual(self.submit("P01", booking, "confirmar_vaga", "V01").status_code, 409)
+                self.assertTrue(all(not slot["ocupada"] for slot in slots))
 
     def test_review_tracks_source_version_and_all_three_decisions(self):
         state = self.answer("P01", self.start("P01"), "aceitar")

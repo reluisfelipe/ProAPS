@@ -1,7 +1,7 @@
 import tempfile
 import unittest
 from contextlib import ExitStack
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from time import monotonic, sleep
 from unittest.mock import AsyncMock, patch
@@ -130,6 +130,7 @@ class VoiceProviderTests(unittest.IsolatedAsyncioTestCase):
 
 class LiveFlowTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch("backend.database.local_now", return_value=datetime(2026, 12, 3, 9)))
         work = self.enterContext(tempfile.TemporaryDirectory())
         self.db_path = Path(work) / "demo.db"
         self.providers = FakeProviders()
@@ -547,10 +548,10 @@ class LiveFlowTests(unittest.TestCase):
         self.assertEqual(self.client.post("/api/longitudinal/P01/disparar", json={"marco": "D-5"}).status_code, 200)
         with patch("backend.consultation.local_date", return_value=date(2026, 12, 4)):
             renewal = self.client.post("/api/longitudinal/P01/resposta", json={"marco": "D-5", "resposta": "quero_renovar"})
-        self.assertEqual(renewal.json()["marco"]["vaga_id"], "V06")
-        renewal_slot = next(slot for slot in self.client.get("/api/vagas").json()["vagas"] if slot["id"] == "V06")
-        self.assertTrue(renewal_slot["ocupada"])
-        self.assertEqual(renewal_slot["paciente_id"], "P01")
+        self.assertIsNone(renewal.json()["marco"].get("vaga_id"))
+        self.assertTrue(renewal.json()["marco"]["requer_revisao"])
+        occupied = [v["id"] for v in self.client.get("/api/vagas").json()["vagas"] if v["ocupada"]]
+        self.assertEqual(occupied, ["V01"])
         self.assertEqual(self.client.post("/api/demo/reset", json={"confirmar": True}).status_code, 200)
         self.assertEqual(self.client.get("/api/pacientes/P01/chamada").status_code, 404)
         self.assertEqual(self.client.get("/api/consultas/P01/soap").status_code, 404)
