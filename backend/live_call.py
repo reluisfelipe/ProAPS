@@ -245,14 +245,16 @@ async def process(path, providers, request, call_id):
         return None
     patient, call = context
     slots = call.get("vagas_ofertadas", [])
+    unconfirmed = {"opt_in_lgpd": False, "recusa_explicita": False,
+                   "motivo_roteamento": "Autorização para o acompanhamento não confirmada na ligação."}
     try:
         allowed = await providers.conversation_authorized(request.conversation_id, call.get("sessao_iniciada_em"))
         if allowed is not True:
-            return finish_processing(path, request.paciente_id, call_id, contact.ACS, {
-                "opt_in_lgpd": False, "recusa_explicita": False,
-                "motivo_roteamento": "Autorização para o acompanhamento não confirmada na ligação.",
-            })
+            return finish_processing(path, request.paciente_id, call_id, contact.ACS, unconfirmed)
         result = await providers.conversation(request.conversation_id)
+        if any(voice_evidence.collected_value(result, key) is False
+               for key in ("proaps_consentimento_final", "proaps_identidade_confirmada")):
+            return finish_processing(path, request.paciente_id, call_id, contact.ACS, unconfirmed)
         turns = extract_turns(result)
         _, refused = safety_router.consent(turns)
         evidence = voice_evidence.collection(result)
@@ -277,10 +279,9 @@ async def process(path, providers, request, call_id):
         else:
             status, requested_slot, modality = safety_router.choose_route(patient, extraction, urgent, allowed)
             selected = next((slot for slot in slots if slot["id"] == requested_slot and slot["modalidade"] == modality), None)
-            confirmed = voice_evidence.collected_value(result, "proaps_agendamento_confirmado") is True and (
-                voice_evidence.booking_matches(turns, evidence, selected, slots)
-                if "proaps_pergunta_vaga" in evidence or "proaps_aceite_vaga" in evidence
-                else safety_router.booking_confirmed(turns, selected, slots)
+            confirmed = (
+                voice_evidence.collected_value(result, "proaps_agendamento_confirmado") is True
+                and voice_evidence.booking_matches(turns, evidence, selected, slots)
             )
             if requested_slot is not None and not confirmed:
                 status, requested_slot, modality = contact.ACS, None, None

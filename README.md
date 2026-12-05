@@ -95,7 +95,7 @@ Passe as variáveis de serviço ao processo da API. Na VPS, o arquivo de ambient
 
 No ensaio de João, confirme primeiro a identidade e autorize a conversa quando o agente perguntar. Depois de escolher um horário e ouvir sua confirmação, aceite a vaga por voz. A aplicação limita o ensaio a dados sintéticos e supervisão profissional.
 
-Ao iniciar a ligação, o ProAPS envia ao agente o nome da UBS, a identidade fictícia, as pendências e as opções de agenda. Ao encerrar, o servidor consulta o campo booleano `proaps_consentimento_final` na listagem da ElevenLabs, sem solicitar o resumo, a transcrição ou o áudio. Só solicita o conteúdo quando o valor da conversa vinculada é `true`. Com `false`, encaminha o caso à equipe com o motivo de autorização não confirmada. Se a análise ainda não estiver disponível, permite tentar o processamento novamente sem baixar o conteúdo.
+Ao iniciar a ligação, o ProAPS envia ao agente o nome da UBS, a identidade fictícia, as pendências e as opções de agenda. Ao encerrar, o servidor consulta `proaps_consentimento_final` na listagem da ElevenLabs, sem solicitar o resumo, a transcrição ou o áudio. Se esse valor for `true`, consulta também `proaps_identidade_confirmada` para a mesma conversa. Só solicita o conteúdo quando ambos forem `true`. Com `false`, encaminha o caso à equipe com o motivo de autorização não confirmada. Se a análise ainda não estiver disponível, permite tentar o processamento novamente sem baixar o conteúdo.
 
 O agendamento exige `proaps_agendamento_confirmado=true`, a pergunta e a resposta registradas na transcrição e a data, a hora e a modalidade fornecidas pela ElevenLabs. O ProAPS cruza a vaga resultante com a análise do AMD Token Lab e verifica a disponibilidade no SQLite antes de reservar.
 

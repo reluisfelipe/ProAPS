@@ -59,7 +59,10 @@ class Providers:
         return result
 
     async def conversation_authorized(self, conversation_id, started_at=None):
-        field = "proaps_consentimento_final"
+        consent = await self._conversation_flag(conversation_id, "proaps_consentimento_final", started_at)
+        return consent and await self._conversation_flag(conversation_id, "proaps_identidade_confirmada", started_at)
+
+    async def _conversation_flag(self, conversation_id, field, started_at):
         params = {"agent_id": self.agent_id, "data_collection_ids": field, "summary_mode": "exclude", "page_size": 100}
         if type(started_at) is int:
             params["call_start_after_unix"] = started_at - 60
