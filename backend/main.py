@@ -396,15 +396,6 @@ def create_app(*, db_path=None, credentials=READ_CREDENTIALS, providers=None):
     def conversation(paciente_id: str):
         return {"conversa": messenger.get(path, paciente_id)}
 
-    @app.post("/api/mensageiro/{paciente_id}/ensaiar-sem-vaga")
-    async def start_messenger_rehearsal(paciente_id: str, background: BackgroundTasks):
-        async with event_lock:
-            call, changed = await run_in_threadpool(
-                contact.start_messenger, path, None, app.state.ubs["nome"], patient_id=paciente_id,
-            )
-            await notify_messenger_start(call, changed, background)
-        return {"chamada": call}
-
     @app.post("/api/mensageiro/{paciente_id}/responder")
     async def messenger_reply(paciente_id: str, reply: messenger.Reply):
         ai_reply = await messenger.converse(path, app.state.providers, paciente_id, reply)
@@ -427,15 +418,12 @@ def create_app(*, db_path=None, credentials=READ_CREDENTIALS, providers=None):
                     await publish_call_status(result, "call_status_changed")
                 return await run_in_threadpool(contact.current_call, path, result["paciente_id"])
             call, changed = await run_in_threadpool(contact.start_messenger, path, chamada_id, app.state.ubs["nome"])
-            await notify_messenger_start(call, changed, background)
+            if changed:
+                await publish_call_status(dict(call, chamada_id=chamada_id), "call_status_changed")
+            message = call["mensagem_whatsapp"]
+            if message and not message["audio_url"]:
+                background.add_task(add_whatsapp_audio, call, message["texto"])
         return {"chamada": call}
-
-    async def notify_messenger_start(call, changed, background):
-        if changed:
-            await publish_call_status(dict(call, chamada_id=call["id"]), "call_status_changed")
-        message = call["mensagem_whatsapp"]
-        if message and not message["audio_url"]:
-            background.add_task(add_whatsapp_audio, call, message["texto"])
 
     async def add_whatsapp_audio(call, message):
         media_id, audio = await consultation.prepare_speech(path, app.state.providers, message)

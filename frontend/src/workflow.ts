@@ -112,7 +112,6 @@ export const reopenCall = (call: Call, conversation: string) =>
 export const simulateCall = (call: Call, acao: 'nao_atendeu' | 'sem_resposta') =>
   post<{ chamada: Call }>('/api/chamadas/' + encodeURIComponent(call.id) + '/simular', { acao })
 const messengerPath = (id: string) => '/api/mensageiro/' + encodeURIComponent(id)
-export const startMessengerRehearsal = (id: string) => post(messengerPath(id) + '/ensaiar-sem-vaga', {})
 export const getMessenger = (id: string, signal?: AbortSignal) =>
   requestJson<{ conversa: MessengerConversation | null }>(messengerPath(id), { signal })
 export const answerMessenger = (id: string, conversation: MessengerConversation, acao: MessengerAction,
