@@ -29,6 +29,8 @@ urgencia, barreira, agendamento ou opt_in). Respostas naturais como "pode sim", 
 quando vem logo após o agente recapitular um único dia e horário. Nesse caso, converta o dia e o horário
 na vaga correspondente da lista, mesmo que ninguém tenha falado o código. Se a escolha for ambígua,
 registre vaga_id como null.
+Use horario_trabalho para conflito de horário ou falta de tempo relatada como barreira ao cuidado.
+Quando houver uma barreira concreta, destaque uma citação literal do paciente que sustente a classificação.
 Não invente sintomas, falas, diagnósticos, recomendações, aceites ou confirmação de horário."""
 
 

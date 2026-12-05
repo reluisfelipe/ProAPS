@@ -237,6 +237,30 @@ class LiveFlowTests(unittest.TestCase):
         self.assertIn("Receita contínua vencida", pending)
         self.assertIn("Farmácia: 20 dias sem retirada", pending)
 
+    def test_authorized_call_shows_a_notice_based_on_the_reported_barrier(self):
+        original = self.providers.complete
+
+        async def extract(prompt, payload):
+            result = await original(prompt, payload)
+            result["barreira_principal"] = "horario_trabalho"
+            result["trechos_destacados"] = [
+                {"categoria": "barreira", "citacao_literal": "Só posso depois do trabalho."},
+            ]
+            return result
+
+        self.providers.complete = extract
+        self.assertEqual(self.token().status_code, 200)
+        self.assertEqual(self.close_call().status_code, 202)
+        call = self.call()
+        self.assertEqual(call["vaga_id"], "V01")
+        self.assertEqual(call["aviso_ligacao"]["titulo"], "Barreira de acesso por falta de tempo")
+        self.assertEqual(call["aviso_ligacao"]["relato"], "Só posso depois do trabalho.")
+
+    def test_call_without_a_classified_barrier_has_no_notice(self):
+        self.assertEqual(self.token().status_code, 200)
+        self.assertEqual(self.close_call().status_code, 202)
+        self.assertIsNone(self.call()["aviso_ligacao"])
+
     def test_resumes_interrupted_processing_on_restart(self):
         self.assertEqual(self.token().status_code, 200)
         with patch("backend.live_call.process", return_value=None):
@@ -290,6 +314,7 @@ class LiveFlowTests(unittest.TestCase):
         call = self.call()
         self.assertFalse(call["opt_in_lgpd"])
         self.assertEqual(call["transcript"], [])
+        self.assertIsNone(call["aviso_ligacao"])
         self.assertIsNone(call["audio_url"])
         self.assertIsNone(call["vaga_id"])
         self.providers.conversation.assert_not_awaited()

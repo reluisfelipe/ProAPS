@@ -25,10 +25,26 @@ function SoapEditor({ patient, initial, onReview, onSign }: {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const fieldsRef = useRef<HTMLDivElement>(null)
   const validation = initial.validacao
   const signed = initial.status === 'VALIDADO'
   const reviewRequired = !signed && soap.plano !== initial.soap.plano
   const signal = initial.semaforo_clinico
+
+  useEffect(() => {
+    const inputs = fieldsRef.current?.querySelectorAll('textarea')
+    if (!inputs) return
+    // The grid follows the last field resized with the browser's native handle.
+    const observer = new MutationObserver(records => {
+      const resized = records.reverse().find(record => (record.target as HTMLTextAreaElement).style.height)?.target
+      if (!resized) return
+      inputs.forEach(input => {
+        if (input !== resized) input.style.removeProperty('height')
+      })
+    })
+    inputs.forEach(input => observer.observe(input, { attributeFilter: ['style'] }))
+    return () => observer.disconnect()
+  }, [])
 
   async function sign(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -76,7 +92,7 @@ function SoapEditor({ patient, initial, onReview, onSign }: {
       <strong>{signal.titulo}</strong><p>{signal.justificativa_ms}</p>
       {signal.sugestao_apoio && <p>{signal.sugestao_apoio}</p>}
     </Notice>}
-    <div className="soap-fields">
+    <div className="soap-fields" ref={fieldsRef}>
       {fields.map(([key, label]) => <label key={key}>{label}<textarea rows={4} value={(signed ? initial.soap[key] : soap[key]) ?? ''} readOnly={signed}
         required={key === 'plano'} maxLength={3000} onChange={event => setSoap(current => ({ ...current, [key]: event.target.value }))} /></label>)}
     </div>
