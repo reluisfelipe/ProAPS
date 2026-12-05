@@ -81,6 +81,23 @@ class MessengerTests(unittest.TestCase):
         clear = self.answer(patient, consent, "sem_sinal_alarme")
         return self.answer(patient, clear, "horario_trabalho")
 
+    def test_review_tracks_source_version_and_all_three_decisions(self):
+        state = self.answer("P01", self.start("P01"), "aceitar")
+        self.answer("P01", state, "mensagem", text="Agora não tô conseguindo respirar.")
+        path = "/api/pacientes/P01/raciocinio"
+        item, = self.client.get(path).json()
+        self.assertEqual(item["relato"], "Agora não tô conseguindo respirar.")
+        self.assertIn("URGENCIA_SAMU_UPA", item["regra"])
+        decision = dict(item=item["id"], revisao_anterior=0, profissional_nome="Equipe de teste",
+                        decisao="aceitar", justificativa="Relato conferido.")
+        for action in ("aceitar", "editar", "rejeitar"):
+            decision.update(decisao=action, interpretacao_editada="Revisão sintética" if action == "editar" else None)
+            result = self.client.post(path, json=decision).raise_for_status().json()[0]["revisao"]
+            self.assertEqual(self.client.post(path, json=decision).json()[0]["revisao"], result)
+            self.assertEqual(self.client.post(path, json=dict(decision, justificativa="Outra decisão")).status_code, 409)
+            decision["revisao_anterior"] = result["id"]
+        self.assertEqual(self.client.get(path).json()[0]["revisao"]["decisao"], "rejeitar")
+
     def test_two_barriers_and_ordinal_answer_survive_reload_and_timeout(self):
         async def classify(prompt, payload):
             if "plantão" not in payload["mensagem"]:

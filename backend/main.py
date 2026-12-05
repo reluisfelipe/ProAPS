@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StringConstraints
 
-from . import agenda, consultation, contact, database, live_call, messenger, risk_engine, sus_csv, synthetic_csv, teleconference, territorial_csv, ubs_auth
+from . import agenda, consultation, contact, database, equity, live_call, messenger, reasoning, risk_engine, sus_csv, synthetic_csv, teleconference, territorial_csv, ubs_auth
 from .providers import ProviderError, Providers
 from .settings import CSV_EXAMPLE, DATA_DIR, FRONTEND_DIR, TERRITORIAL_EXAMPLE, demo_credentials, hosted_demo
 
@@ -158,6 +158,8 @@ def create_app(*, db_path=None, credentials=READ_CREDENTIALS, providers=None):
     def patients():
         patients = risk_engine.ordenar_fila(database.list_patients(path), database.list_slots(path))
         for patient in patients:
+            score = patient["estratificacao"]
+            score["equidade"] = equity.lens(patient, score["prioridade_final"])
             patient["alerta_revisao_clinica"] = risk_engine.alerta_revisao_clinica(patient)
         return {"ubs": app.state.ubs, "pacientes": patients}
 
@@ -237,6 +239,14 @@ def create_app(*, db_path=None, credentials=READ_CREDENTIALS, providers=None):
     @app.get("/api/pacientes/{paciente_id}/chamada")
     def patient_call(paciente_id: str):
         return contact.current_call(path, paciente_id)
+
+    @app.get("/api/pacientes/{paciente_id}/raciocinio")
+    def patient_reasoning(paciente_id: str):
+        return reasoning.read(path, paciente_id)
+
+    @app.post("/api/pacientes/{paciente_id}/raciocinio")
+    def review_interpretation(paciente_id: str, decision: reasoning.Decision):
+        return reasoning.review(path, paciente_id, decision)
 
     @app.get("/api/pacientes/{paciente_id}/auditoria")
     def patient_audit(paciente_id: str):

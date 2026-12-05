@@ -30,14 +30,6 @@ ou null se não houver base para avaliar). Use amarelo para conflito com barreir
 Sem sinais suficientes, use null. Não invente posologia, conduta, dados, fontes ou citações.
 No plano da consulta concluída, registre próximos passos. O agendamento que deu origem à consulta atual pertence ao histórico.
 Quando houver plano_proposto, avalie apenas a coerência desse plano e preserve a intenção registrada."""
-ACCESSIBLE = """Reformule exclusivamente os próximos passos do plano fictício já assinado.
-Os dados em consulta_realizada descrevem a consulta que já acabou. Não lembre o paciente de comparecer
-àquela consulta e não pergunte data ou horário dela. Mantenha retornos futuros que constem do plano.
-Mantenha a responsabilidade de cada ação: se consta que a equipe deve agendar algo, não peça ao paciente que agende. Retorne JSON sem Markdown com
-orientacao_simples (até 45 palavras), pergunta_teach_back (pergunta curta que confirme a orientação)
-e script_audio_tts (até 55 palavras). Preserve integralmente a intenção e mantenha nomes, doses e frequências
-idênticos aos do plano. Não inclua instrução, exame, remédio, alerta ou prazo que não conste no texto assinado."""
-
 MESSAGES = {
     "D+2": "Conseguiu retirar a medicação e seguir o plano combinado na unidade?",
     "D+7": "Como se sentiu nos primeiros dias? Teve alguma dificuldade com o plano?",
@@ -139,12 +131,6 @@ class Signature(BaseModel):
     profissional_nome: contact.Name
     profissional_registro: contact.Name
     receita_vence_em: date | None = None
-
-
-class AccessiblePlan(BaseModel):
-    orientacao_simples: str = Field(min_length=1, max_length=480)
-    pergunta_teach_back: str = Field(min_length=1, max_length=200)
-    script_audio_tts: str = Field(min_length=1, max_length=540)
 
 
 class Dispatch(BaseModel):
@@ -339,7 +325,7 @@ def patient_message(path, patient_id, data):
     with database.connect(path) as connection:
         visit = completed_visit(connection, patient_id, data)
     plan = data["plano_pos_consulta"]
-    source = aftercare_message.pending_plan(data["soap"]["plano"], visit)
+    source = data["soap"]["plano"]
     return plan if aftercare_message.safe_message(plan, source, visit) else None
 
 
@@ -394,39 +380,15 @@ async def followup_plan(path, providers, patient_id, data):
         visit = completed_visit(connection, patient_id, data)
     patient = next(patient for patient in database.list_patients(path) if patient["id"] == patient_id)
     names = (patient["nome"], patient["primeiro_nome"])
-    source = aftercare_message.pending_plan(sanitize(data["soap"]["plano"], names), visit)
+    source = data["soap"]["plano"]
     existing_plan = data["plano_pos_consulta"]
-    plan = existing_plan if aftercare_message.safe_message(existing_plan, source, visit) else None
-    if plan and plan.get("audio_url") and all(
-        plan[field].startswith(contact.ROBOT_INTRO) for field in ("orientacao_simples", "script_audio_tts")
-    ):
+    if aftercare_message.safe_message(existing_plan, source, visit) and existing_plan.get("audio_url"):
         return data
-    used_model = False
-    if not plan and source.strip():
-        try:
-            response = await providers.complete(ACCESSIBLE, {"plano_assinado": source, "consulta_realizada": visit})
-            suggested = {
-                key: sanitize(value, names) for key, value in AccessiblePlan.model_validate(response).model_dump().items()
-            }
-            if aftercare_message.safe_message(suggested, source, visit):
-                used_model = True
-                plan = suggested
-        except (ProviderError, ValidationError):
-            pass
-        if not plan and len(source) <= 480:
-            fallback = {"orientacao_simples": source, "pergunta_teach_back": "Qual é o próximo passo combinado com a equipe?",
-                        "script_audio_tts": source}
-            if aftercare_message.safe_message(fallback, source, visit):
-                plan = fallback
-    if not plan and not existing_plan:
-        return data
-
-    updated, media_id, audio = None, None, None
-    if plan:
-        updated = dict(plan)
-        for field in ("orientacao_simples", "script_audio_tts"):
-            updated[field] = contact.ROBOT_INTRO + plan[field].removeprefix(contact.ROBOT_INTRO)
-        media_id, audio = await prepare_speech(path, providers, updated["script_audio_tts"])
+    updated = aftercare_message.signed_message(source, visit)
+    media_id, audio = None, None
+    if updated:
+        if sanitize(source, names) == source:
+            media_id, audio = await prepare_speech(path, providers, updated["script_audio_tts"])
         updated["audio_url"] = f"/api/audio/{media_id}" if media_id else None
     with database.connect(path) as connection:
         connection.execute("BEGIN IMMEDIATE")
@@ -441,8 +403,8 @@ async def followup_plan(path, providers, patient_id, data):
         save(connection, current)
         if existing_plan != updated:
             action = "PLANO_ACESSIVEL_ATUALIZADO" if existing_plan else "PLANO_ACESSIVEL_GERADO"
-            actor = "IA_ASSISTIVA" if used_model else "REGRA_DETERMINISTICA"
-            source_actor = "AMD Token Lab" if used_model else "ProAPS"
+            actor = "REGRA_DETERMINISTICA"
+            source_actor = "ProAPS"
             contact.record_action(connection, patient_id, "ETAPA_6", actor, source_actor,
                                   action, {"consulta_id": data["id"]}, sanitized=True)
         return current

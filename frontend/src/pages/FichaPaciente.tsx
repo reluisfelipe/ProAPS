@@ -8,12 +8,14 @@ import { areaLabel, dateLabel, flowLabels, scoredFactors, slotLabel } from '../m
 import type { Patient } from '../model'
 import { approve, closeCall, errorMessage, getAftercare, getAudit, getCall, getConsultation, markerTitles, prepareAftercare, scheduled, sendMarker, simulateCall, useWorkflowResource } from '../workflow'
 import type { Call } from '../workflow'
+import { Equity, Reasoning } from './Reasoning'
 import ServerConsultation from './ServerConsultation'
 
 const tabs = [
   { id: 'contato', name: 'Contato e ligação', icon: Phone },
   { id: 'consulta', name: 'Consulta e SOAP', icon: FileText },
   { id: 'regua', name: 'Régua longitudinal', icon: CalendarClock },
+  { id: 'raciocinio', name: 'Raciocínio assistencial', icon: ClipboardList },
   { id: 'auditoria', name: 'Auditoria e LGPD', icon: ShieldCheck },
 ] as const
 
@@ -130,6 +132,7 @@ function Followup({ patient, signed }: { patient: Patient; signed: boolean }) {
   return <section className="surface inner-card">
     <div className="card-heading"><span className="tile-icon"><CalendarClock size={20} /></span><div><h2>Linha do tempo longitudinal</h2><p className="demo-text">Simule um disparo e responda no mensageiro.</p></div></div>
     {plan && <div className="inner-card"><h3>Orientação após a consulta</h3><p>{plan.orientacao_simples}</p><p>{plan.pergunta_teach_back}</p><RecordedAudio src={plan.audio_url} label="Orientação em áudio" /></div>}
+    {!plan && <p>Revise o plano assinado com a equipe antes de orientar o paciente.</p>}
     {(!plan || !plan.audio_url) && <button type="button" disabled={busy}
       onClick={() => void retryPlan()}>{plan ? 'Gerar áudio da orientação' : 'Preparar orientações ao paciente'}</button>}
     {error && <p role="alert">{error}</p>}
@@ -196,6 +199,7 @@ function PatientSummary({ patient, tab, setTab }: { patient: Patient; tab: Summa
       })}</dl>}
     </div>
     <div className="inner-card" role="tabpanel" id="summary-panel-estratificacao" aria-labelledby="summary-tab-estratificacao" hidden={tab !== 'estratificacao'} tabIndex={0}>
+      {score?.equidade && <Equity lens={score.equidade}/>}
       <dl className="aside-scores">
         <div><dt>Risco clínico</dt><dd><Risk patient={patient} /></dd></div>
         <div><dt>Vínculo</dt><dd><Bond patient={patient} /></dd></div>
@@ -245,6 +249,7 @@ function Case({ patient }: { patient: Patient }) {
             document.getElementById('tab-regua')?.focus()
           }} />}
           {id === tab && id === 'regua' && <Followup patient={patient} signed={validated} />}
+          {id === tab && id === 'raciocinio' && <Reasoning patient={patient} call={call} consultation={consultation.data?.consulta}/>}
           {id === tab && id === 'auditoria' && <Audit patient={patient} />}
         </div>)}
       </div>

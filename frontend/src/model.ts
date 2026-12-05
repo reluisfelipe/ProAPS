@@ -14,6 +14,8 @@ export type Slot = {
 export type VaccineDose = { imunobiologico: string; dose: string }
 type ScoredFactor = { fator: string; pontos: number; fonte: string }
 export type Stratification = {
+  equidade?: { observada: number; inferior: number; superior: number; amplitude: number; lacunas: { fator: string; variacao: number }[] }
+  intersecao_critica: boolean
   score_clinico: number
   score_vinculo: number
   classe_risco: 'baixo' | 'moderado' | 'alto'

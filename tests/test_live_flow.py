@@ -601,33 +601,12 @@ class LiveFlowTests(unittest.TestCase):
 
         current = self.client.get("/api/longitudinal/P01").json()
         self.assertIsNone(current["plano_pos_consulta"])
-        accepted_source = "Renovar receita. Retorno presencial em 09/12 às 08h."
-
-        async def repeats_old_visit(prompt, payload):
-            self.assertEqual(payload["plano_assinado"], accepted_source)
-            self.assertEqual(payload["consulta_realizada"]["hora"], "18:00")
-            return {
-                "orientacao_simples": accepted_source,
-                "pergunta_teach_back": "Qual é o próximo passo?",
-                "script_audio_tts": "Compareça à teleconsulta em 04/12 às 18h.",
-            }
-
-        with (
-            patch.object(self.providers, "complete", side_effect=repeats_old_visit),
-            patch.object(self.providers, "speech", wraps=self.providers.speech) as speech,
-        ):
-            prepared = self.client.post("/api/longitudinal/P01/preparar", json={})
-        self.assertEqual(prepared.status_code, 200, prepared.text)
-        speech.assert_awaited_once_with(contact.ROBOT_INTRO + accepted_source)
-        repaired = prepared.json()["consulta"]
-        self.assertEqual(repaired["soap"], soap)
-        self.assertEqual(repaired["validacao"], old["validacao"])
-        self.assertEqual(repaired["regua"], old["regua"])
-        plan = self.client.get("/api/longitudinal/P01").json()["plano_pos_consulta"]
-        self.assertEqual(plan["orientacao_simples"], contact.ROBOT_INTRO + accepted_source)
-        self.assertNotIn("04/12", plan["script_audio_tts"])
-        self.assertNotEqual(plan["audio_url"], old["plano_pos_consulta"]["audio_url"])
-        self.assertEqual(self.client.get(plan["audio_url"]).status_code, 200)
+        with patch.object(self.providers, "speech") as speech:
+            repaired = self.client.post("/api/longitudinal/P01/preparar", json={}).json()["consulta"]
+        speech.assert_not_called()
+        self.assertIsNone(repaired["plano_pos_consulta"])
+        for key in ("soap", "validacao", "regua"):
+            self.assertEqual(repaired[key], old[key])
 
     def test_model_cannot_book_without_a_confirmed_slot(self):
         original = self.providers.conversation

@@ -47,7 +47,7 @@ A fila recebe da API os escores, os fatores e a prioridade do contrato v1. O pai
 
 O fluxo usa voz WebRTC da ElevenLabs e sínteses da AMD. Para exercitar esses serviços, configure o agente e as chaves no ambiente do servidor. Na ficha de João, com a teleconsulta confirmada, abra **Consulta e SOAP**. A equipe vê o resumo da ligação anterior e pontos de revisão com referências do Ministério da Saúde. Abra a sala da equipe no Chrome ou Edge e entre no Jitsi como anfitrião. Compartilhe o **Link do convidado**. O paciente espera no ProAPS até a equipe liberar a entrada. Clique em **Iniciar e gravar consulta**, selecione a aba do ProAPS e habilite o compartilhamento de áudio. Ao encerrar a sala, o ProAPS envia o trecho gravado para gerar o rascunho do prontuário. Para consulta presencial, use o microfone local. O envio manual de arquivo sintético de até 6 MB continua disponível.
 
-Após revisão e assinatura, a ficha disponibiliza o texto e o áudio da orientação no **WhatsApp demo** e no **SMS demo**. O SMS representa a parte em áudio com um link de reprodução. Os dois canais são simulados. O [contrato v1](docs/contrato-api-v1.md) descreve as demais rotas e eventos.
+Após revisão e assinatura, a ficha usa a redação literal do plano e solicita revisão quando identifica referência à consulta já realizada. O roteiro de áudio usa o mesmo texto. A orientação fica disponível no **WhatsApp demo** e no **SMS demo**. O SMS representa a parte em áudio com um link de reprodução. Os dois canais são simulados. O [contrato v1](docs/contrato-api-v1.md) descreve as demais rotas e eventos.
 
 ## Abrir no computador
 
@@ -106,7 +106,7 @@ O agendamento exige `proaps_agendamento_confirmado=true`, a pergunta e a respost
 | Papel | Componentes |
 | --- | --- |
 | Em uso | React, React Router, TypeScript, Vite, CSS, Inter, Lucide, FastAPI, Uvicorn, SQLite e Docker. |
-| Serviços da API | ElevenLabs Agents com WebRTC e agente privado ProAPS Demo em português, ElevenLabs Scribe para transcrição, ElevenLabs Flash v2.5 para texto em voz e AMD Token Lab para extração, rascunho e orientação. O modelo do agente é `deepseek-v41-flash`. A confirmação do modelo de extração depende de `AMD_MODEL` na configuração do servidor. |
+| Serviços da API | ElevenLabs Agents com WebRTC e agente privado ProAPS Demo em português, ElevenLabs Scribe para transcrição, ElevenLabs Flash v2.5 para texto em voz e AMD Token Lab para extração e rascunho. O modelo do agente é `deepseek-v41-flash`. A confirmação do modelo de extração depende de `AMD_MODEL` na configuração do servidor. |
 | Apoio ao desenvolvimento | Codex e ChatGPT auxiliaram a revisão dos documentos, a geração da base sintética, o código e os testes. A equipe inscrita deve revisar a implementação e informar as contribuições efetivas na entrega. |
 | Desenvolvimento desta etapa | Base sintética, painel navegável, importação de vacinação, persistência e testes. Bibliotecas e serviços externos são componentes preexistentes. |
 | Fonte dos dados | Cenários artificiais criados para o ProAPS. [Manual do Ministério da Saúde, capítulo 11](https://sisaps.saude.gov.br/sistemas/esusaps/docs/manual/PEC/PEC_11_busca_ativa/) utilizado como referência de formato. |

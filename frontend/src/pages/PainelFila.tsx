@@ -1,3 +1,4 @@
+import { Equity } from './Reasoning'
 import { Fragment, useState } from 'react'
 import { Link, useNavigate, useOutletContext } from 'react-router-dom'
 import { ArrowDown, ArrowRight, ChevronDown, CircleHelp, ListFilter, MapPin, Stethoscope } from 'lucide-react'
@@ -73,7 +74,7 @@ export default function PainelFila() {
                     </small>
                   </td>
                   <td data-label="Linha e pendência"><strong>{p.line}</strong><small>{p.gap}</small></td>
-                  <td data-label="Risco clínico"><Risk patient={p} /></td>
+                  <td data-label="Risco clínico"><Risk patient={p} />{stratification?.equidade && <small>Prioridade {stratification.prioridade_final.toLocaleString('pt-BR')} · amplitude {stratification.equidade.amplitude.toLocaleString('pt-BR')}</small>}</td>
                   <td data-label="Vínculo"><Bond patient={p} /></td>
                   <td className="queue-actions">
                     <ActionLink className="open-button" to={'/paciente/' + p.id}>Abrir ficha <ArrowRight size={15} aria-hidden="true" /></ActionLink>
@@ -91,6 +92,7 @@ export default function PainelFila() {
                       <FactorList label={stratification ? 'Fatores de risco clínico' : 'Dados clínicos da base'} factors={stratification ? scoredFactors(stratification.fatores_risco) : p.recent} />
                       <FactorList label="Dados de vínculo" factors={stratification ? scoredFactors(stratification.fatores_vinculo) : p.bondFactors} />
                     </div>
+                    {stratification?.equidade && <Equity lens={stratification.equidade}/>}
                     <ImportedDoses doses={p.vaccines} />
                     {p.status === 'ESTRATIFICADO' && <ReviewActions patient={p} onApprove={() => navigate('/paciente/' + p.id)} />}
                   </div>
