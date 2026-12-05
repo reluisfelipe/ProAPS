@@ -6,7 +6,7 @@ import unittest
 import httpx
 from fastapi.testclient import TestClient
 
-from backend import database
+from backend import database, messenger
 from backend.main import create_app
 from backend.providers import AMD_URL, ProviderError, Providers
 from test_live_flow import FakeProviders
@@ -81,10 +81,11 @@ class MessengerTests(unittest.TestCase):
         clear = self.answer(patient, consent, "sem_sinal_alarme")
         return self.answer(patient, clear, "horario_trabalho")
 
-    def test_two_barriers_and_ordinal_answer_survive_reload_and_timeout(self):
+    def test_two_barriers_and_ordinal_answer_keep_the_order_after_reload(self):
+        classified = []
+
         async def classify(prompt, payload):
-            if "plantão" not in payload["mensagem"]:
-                raise TimeoutError
+            classified.append(payload["mensagem"])
             return {"acao": "esclarecer_barreiras", "barreiras": [
                 {"acao": "horario_trabalho", "trecho": "plantão"},
                 {"acao": "transporte", "trecho": "carona"},
@@ -100,6 +101,9 @@ class MessengerTests(unittest.TestCase):
         offered = self.answer(patient, self.get(patient), "mensagem", text="A segunda pesa mais.")
         self.assertTrue(offered["vagas"])
         self.assertIsNone(offered["vaga_id"])
+        self.assertEqual(classified, ["Foi o plantão e também a carona."])
+        with database.connect(self.path) as db:
+            self.assertEqual(messenger.load_state(db, offered["chamada_id"])["barreira"], "transporte")
 
     def test_ambiguous_multi_barrier_is_not_reduced_to_one_by_the_model(self):
         async def classify(prompt, payload):
@@ -156,6 +160,94 @@ class MessengerTests(unittest.TestCase):
         self.assertIn("Além da dor", state["mensagens"][-1]["texto"])
         upa = self.answer(patient, state, "mensagem", text="Nenhum deles.")
         self.assertEqual(upa["destino_urgencia"], "UPA")
+
+    def test_typed_booking_requires_clear_confirmation_of_one_slot(self):
+        patient = "P01"
+        convo = self.reach_booking(patient, self.start(patient))
+        slot = convo["vagas"][0]["id"]
+        for message in (
+            f"Pode ser {slot} se meu filho conseguir me levar.",
+            f"Pode marcar {slot}? Ainda preciso ver.",
+            f"Confirmo {slot}. Só depois que meu filho avisar.",
+            f"Pode ser {slot}?",
+            "Pode marcar dia 4 às 18h se a minha filha puder?",
+        ):
+            convo = self.answer(patient, convo, "mensagem", text=message)
+            self.assertEqual(convo["etapa"], "agendamento")
+            self.assertIsNone(convo["vaga_id"])
+        self.assertFalse(any(v["ocupada"] for v in self.client.get("/api/vagas").json()["vagas"]))
+        done = self.answer(patient, convo, "mensagem", text=f"Sim, confirmo {slot}, por favor.")
+        self.assertEqual(done["vaga_id"], slot)
+
+    def test_quoted_example_does_not_hide_a_separate_personal_alarm(self):
+        patient = "P01"
+        convo = self.answer(patient, self.start(patient), "aceitar")
+        quoted = "Li no grupo: ‘não consigo respirar’. Isso é um exemplo ou uma pergunta sobre mim?"
+        reference = self.answer(patient, convo, "mensagem", text=quoted)
+        self.assertEqual(reference["etapa"], "sinais")
+        self.assertIn("hipótese", reference["mensagens"][-1]["texto"])
+        self.assertIsNone(reference["destino_urgencia"])
+        personal = self.answer(
+            patient, reference, "mensagem",
+            text='Li "dor no peito" no grupo. Eu realmente não consigo respirar agora.',
+        )
+        self.assertEqual(personal["destino_urgencia"], "SAMU")
+
+    def test_timeout_revokes_offer_after_an_unresolved_report_and_requires_retriage(self):
+        async def slow(*_):
+            raise TimeoutError
+
+        self.providers.complete = slow
+        patient = "P01"
+        offered = self.reach_booking(patient, self.start(patient))
+        slot = offered["vagas"][0]["id"]
+        pending = self.answer(
+            patient, offered, "mensagem",
+            text="Talvez eu consiga ir, só que parece que tem um tijolo no meio do meu peito agora.",
+        )
+        self.assertEqual(pending["etapa"], "sinais")
+        self.assertTrue(pending["triagem_aguarda_detalhe"])
+        self.assertEqual(pending["vagas"], [])
+        self.assertEqual(self.submit(patient, offered, "confirmar_vaga", slot).status_code, 409)
+        self.assertEqual(self.submit(patient, self.get(patient), "confirmar_vaga", slot).status_code, 409)
+        attempted = self.answer(patient, pending, "mensagem", text=f"Confirmo {slot}.")
+        self.assertEqual(attempted["etapa"], "sinais")
+        self.assertIsNone(attempted["vaga_id"])
+        self.assertFalse(any(v["ocupada"] for v in self.client.get("/api/vagas").json()["vagas"]))
+
+    def test_unknown_clause_in_booking_text_keeps_slots_blocked_when_provider_fails(self):
+        async def slow(*_):
+            raise TimeoutError
+
+        self.providers.complete = slow
+        patient = "P01"
+        offered = self.reach_booking(patient, self.start(patient))
+        slot = offered["vagas"][0]["id"]
+        pending = self.answer(patient, offered, "mensagem",
+                              text="O horário serve. De repente o mundo pareceu virar de lado.")
+        self.assertEqual(pending["etapa"], "sinais")
+        self.assertEqual(pending["vagas"], [])
+        shortcut = self.answer(patient, pending, "sem_sinal_alarme")
+        self.assertEqual(shortcut["etapa"], "sinais")
+        self.assertEqual(self.submit(patient, shortcut, "confirmar_vaga", slot).status_code, 409)
+        cleared = self.answer(patient, shortcut, "mensagem", text="Neste momento estou sem nenhum sintoma.")
+        self.assertEqual(cleared["etapa"], "barreira")
+        self.assertIsNone(cleared["vaga_id"])
+
+    def test_explicit_current_denial_after_a_past_symptom_reaches_barrier_without_model(self):
+        async def slow(*_):
+            raise TimeoutError
+
+        self.providers.complete = slow
+        patient = "P01"
+        initial = self.answer(patient, self.start(patient), "aceitar")
+        past = self.answer(patient, initial, "mensagem",
+                           text="Ontem parecia ter um peso no peito, hoje não voltou.")
+        self.assertIn("sintoma anterior", past["mensagens"][-1]["texto"])
+        denial = self.answer(patient, past, "mensagem", text="Não voltou. Neste momento estou sem nenhum sintoma.")
+        self.assertEqual(denial["etapa"], "barreira")
+        self.assertEqual(denial["vagas"], [])
+        self.assertIsNone(denial["vaga_id"])
 
     def test_legacy_rehearsal_with_a_reply_routes_to_acs_without_offering_slots(self):
         patient = "P03"

@@ -81,6 +81,10 @@ ALARM_QUESTIONS = {
         "Você falou de um sintoma anterior. Ele voltou ou você está sentindo algum sinal forte agora?",
         "Como você está agora? Diga se o sintoma anterior voltou ou se há outro sinal forte.",
     ),
+    "alarme_reavaliar": (
+        "Antes de reservar, preciso esclarecer sua última mensagem. Você está com algum sintoma ou mal-estar agora?",
+        "Para seguir com o agendamento, diga se está sentindo algum sintoma agora e, se estiver, qual.",
+    ),
     "alarme_descrever": (
         "Entendi que é com você e está acontecendo agora. O que está sentindo e quando começou?",
         "Pode descrever com suas palavras como o sintoma começou e como está agora?",
@@ -105,10 +109,11 @@ CLARIFICATIONS = {
         "Pode contar o que aconteceu com suas palavras. Você quer ajuda com uma dificuldade ou quer ver horários?",
     ),
     BOOKING: (
-        "Confira os horários na lista. Qual funciona melhor para você?",
+        "Confira os horários na lista. Quando tiver certeza, selecione a vaga ou digite «Confirmo» e o código da vaga.",
         "Quando decidir, selecione o horário e confirme. Se nenhum servir, avise aqui.",
     ),
 }
+REQUIRES_EXPLICIT_DENIAL = {"alarme_descrever", "alarme_reavaliar"}
 NO_REPLY = contact.NO_REPLY
 REFUSED = "Recusa registrada. Contato automático encerrado. A equipe territorial pode avaliar o caso."
 NO_SLOT = "A agenda não tem vaga compatível. A equipe territorial vai acompanhar o caso."
@@ -123,6 +128,7 @@ UPA_NOTICE = (
 NO_ALARM = re.compile(
     r"(?:nao|(?:nao[, ]+)?(?:(?:estou|to|tudo) bem|me sinto bem|estou me sentindo bem)|sem (?:sinais de alarme|sintomas)|"
     r"nao[, ]+(?:eu )?(?:estou|to) tranquil[oa]|"
+    r"(?:(?:agora|neste momento|hoje)[, ]+)?(?:estou sem|nao (?:tenho|sinto)) nenhum (?:sintoma|sinal)|"
     r"nao (?:tenho|sinto|estou sentindo) (?:(?:nenhum )?(?:sinal de alarme|sinais de alarme|sintomas)|"
     r"(?:esses|estes) sinais|nada))"
 )
@@ -189,6 +195,31 @@ BOOKING_REQUEST = re.compile(
     r"(?:quero|queria|gostaria de|preciso(?: de)?|posso|podemos|pode|da para|tem como) "
     r"(?:(?:marcar|agendar|remarcar)\b|(?:uma? )?(?:nova )?(?:consulta|retorno)\b))"
 )
+HISTORICAL_DENIAL = re.compile(
+    r"nao voltou(?: a doer)?[.,; ]+(?:(?:agora|neste momento|hoje)[, ]+)?"
+    r"(?:estou sem|nao (?:sinto|tenho|estou sentindo)) (?:mais )?(?:nenhum sintoma|nenhum sinal|nada)"
+)
+SLOT_CONFIRMATION = re.compile(
+    r"(?:sim[, ]+)?(?:confirmo|aceito|pode (?:ser|marcar|agendar))(?: a vaga)?\s+(v\d+)"
+    r"(?:[, ]+por favor)?"
+)
+BARRIER_ORDINAL = re.compile(
+    r"(?:mais |principalmente )?(?:o |a )?(primeir[oa]|segund[oa])(?: (?:pesa mais|mesmo))?"
+)
+TIME_CONFIRMATION = re.compile(
+    r"(?:sim[, ]+)?(?:confirmo|aceito|pode (?:ser|marcar|agendar)) "
+    r"(?:(?:para (?:o )?)?dia \d{1,2} )?as \d{1,2}(?:[:h]\s*\d{2}|h| horas)?(?:[, ]+por favor)?"
+)
+SCHEDULING_CONTEXT = re.compile(
+    r"\b(?:confirm\w*|marc\w*|agend\w*|horario|vaga|v\d+|consulta|turno|trabalho|"
+    r"segunda|terca|quarta|quinta|sexta|sabado|domingo|transporte|carona|medicamentos|"
+    r"ainda estou olhando)\b|\b\d{1,2}(?:h\b|:\d{2}\b)"
+)
+POSSIBLE_SYMPTOM = re.compile(
+    r"\b(?:meu peito|meu torax|minha respiracao|tijolo\b.*\bpeito|"
+    r"(?:estou|to|fiquei|ando|continuo) passando mal|(?:estou|to) me sentindo mal|"
+    r"(?:estou|to) sentindo (?:algo|uma coisa|um incomodo))\b"
+)
 BOOKING_DECLINED = re.compile(
     r"\b(?:nenhum (?:desses )?horario serve|(?:nao (?:quero|queria|posso|consigo|preciso(?: de)?)|prefiro nao) "
     r"(?:mais )?(?:(?:marcar|agendar|remarcar)\b|(?:uma? )?(?:nova )?(?:consulta|retorno)\b))"
@@ -251,13 +282,13 @@ def load_state(connection, call_id):
         **(json.loads(row[0]) if row else {}),
     }
     if state["etapa"] in {BARRIER, BOOKING}:
-        for message in reversed(state["mensagens"]):
+        for message in reversed(state["mensagens"][state.get("inicio_triagem", 0):]):
             if message["autor"] == "ubs" and message["texto"] == PROMPTS[ALARM]:
                 break
             if message["autor"] == "paciente":
-                alarm = safety_router.text_alarm(message["texto"])
-                if alarm in safety_router.CHEST_QUESTIONS:
-                    # Reabre a triagem de conversas anteriores que deixaram passar essa queixa.
+                alarm = booking_alarm(message["texto"])
+                if alarm in safety_router.CHEST_QUESTIONS or alarm == "alarme_reavaliar":
+                    # Reabre a triagem de uma conversa antiga cuja queixa ficou sem esclarecimento.
                     state.update(etapa=ALARM, ofertadas=[], inicio_triagem=len(state["mensagens"]),
                                  alarme_pendente=alarm, esclarecimento=True)
                     append(state, "ubs", ALARM_QUESTIONS[alarm][0])
@@ -302,7 +333,7 @@ def conversation(connection, patient_id, call_id, status, state, initial):
         "paciente_id": patient_id, "chamada_id": call_id, "status_fluxo": status, "versao": state["versao"],
         "etapa": state["etapa"], "mensagem_inicial": initial, "mensagens": messages,
         "triagem_aguarda_detalhe": state["etapa"] == ALARM and (
-            awaits_alarm_detail(state) or state.get("alarme_pendente") == "alarme_descrever"),
+            awaits_alarm_detail(state) or state.get("alarme_pendente") in REQUIRES_EXPLICIT_DENIAL),
         "vagas": options(connection, state), "vaga_id": state["vaga_id"],
         "motivo": UPA_NOTICE if destination == "UPA" else URGENT_NOTICE if destination == "SAMU" else state["motivo"],
         "destino_urgencia": destination,
@@ -353,6 +384,8 @@ def finish(connection, patient_id, call_id, state, status, reason, *, slot=None,
 def denies_alarms(text, normalized, state):
     if "?" in text:
         return False
+    if state.get("alarme_pendente") == "alarme_passado" and HISTORICAL_DENIAL.fullmatch(normalized):
+        return True
     if NO_ALARM.fullmatch(normalized):
         return True
     only = ONLY_SYMPTOM.fullmatch(normalized)
@@ -437,11 +470,18 @@ def stated_barriers(normalized):
     return found
 
 
+def booking_alarm(text):
+    alarm = safety_router.text_alarm(text)
+    if not alarm and POSSIBLE_SYMPTOM.search(safety_router.canonical(text)):
+        return "alarme_reavaliar"
+    return alarm
+
+
 def interpret(text, state, slots=()):
     stage = state["etapa"]
     normalized = safety_router.canonical(text).strip().rstrip(".!?")
     turns = [{"role": "user", "message": text}]
-    alarm = safety_router.text_alarm(text)
+    alarm = booking_alarm(text) if stage in {BARRIER, BOOKING} else safety_router.text_alarm(text)
     if alarm == "sinal_alarme" or (alarm == "avaliacao_upa" and state["opt_in"]):
         return alarm, None
     if safety_router.REFUSAL.search(normalized) or (stage == CONSENT and normalized in {"nao", "recuso"}):
@@ -457,7 +497,8 @@ def interpret(text, state, slots=()):
         referenced = safety_router.clarify_referenced_alarm(text, state.get("alarme_pendente"), patient_turns_in_stage(state))
         if referenced:
             return referenced, None
-    if stage == ALARM and state.get("alarme_pendente") == "alarme_descrever" and normalized == "nao":
+    if (stage == ALARM and state.get("alarme_pendente") in REQUIRES_EXPLICIT_DENIAL
+            and normalized == "nao"):
         return "incompleta", None
     if GREETING.fullmatch(normalized):
         return "saudacao", None
@@ -493,7 +534,7 @@ def interpret(text, state, slots=()):
     elif stage == BARRIER:
         choices = state.get("barreiras_pendentes", [])
         if len(choices) == 2:
-            ordinal = re.fullmatch(r"(?:mais |principalmente )?(?:o |a )?(primeir[oa]|segund[oa])(?: (?:pesa mais|mesmo))?", normalized)
+            ordinal = BARRIER_ORDINAL.fullmatch(normalized)
             if ordinal:
                 return choices[int(ordinal[1].startswith("segund"))], None
         if BOOKING_REQUEST.search(normalized) and not BOOKING_DECLINED.search(normalized):
@@ -506,9 +547,10 @@ def interpret(text, state, slots=()):
     elif stage == BOOKING:
         if normalized in {"nenhum horario serve", "nenhum desses horarios serve", "nao posso agendar"}:
             return "nao_posso_agendar", None
-        if match := re.fullmatch(r"(?:confirmo|aceito|pode (?:marcar|agendar))(?: a vaga)?\s+(v\d+)", normalized):
-            return "confirmar_vaga", match[1].upper()
-        if "?" not in text and re.search(r"\b(?:confirmo|aceito|pode marcar|pode agendar|pode ser)\b", normalized):
+        if "?" not in text:
+            if match := SLOT_CONFIRMATION.fullmatch(normalized):
+                return "confirmar_vaga", match[1].upper()
+        if "?" not in text and TIME_CONFIRMATION.fullmatch(normalized):
             matching = [slot for slot in slots if safety_router.booking_confirmed(turns, slot, slots)]
             if len(matching) == 1:
                 return "confirmar_vaga", matching[0]["id"]
@@ -582,7 +624,10 @@ async def converse(path, providers, patient_id, reply):
         if stage not in AI_ACTIONS or not state["opt_in"] or state["versao"] != reply.versao:
             return None
         local_action, _ = interpret(reply.texto, state, options(connection, state))
-        if local_action in ALARM_QUESTIONS or local_action in {
+        if stage == BARRIER and state.get("barreiras_pendentes") and local_action in BARRIERS:
+            if BARRIER_ORDINAL.fullmatch(safety_router.canonical(reply.texto).strip().rstrip(".!?")):
+                return None
+        if (local_action in ALARM_QUESTIONS and local_action != "alarme_reavaliar") or local_action in {
             "sinal_alarme", "avaliacao_upa", "recusar", "confirmar_vaga", "nao_posso_agendar", "verificar_outros_sinais",
         }:
             return None
@@ -692,6 +737,8 @@ def advance(connection, patient_id, call_id, state, action, slot_id, *, authored
     elif stage == ALARM and action == "sem_sinal_alarme":
         append(state, "paciente", authored or "Não tenho sinais de alarme neste cenário.")
         state.pop("alarme_pendente", None)
+        if "inicio_triagem" in state:
+            state["inicio_triagem"] = len(state["mensagens"])
         next_stage = BARRIER
     elif stage == BARRIER and (action == "pedir_horarios" or action in BARRIERS):
         append(state, "paciente", authored or QUICK_BARRIER_REPLIES.get(action)
@@ -769,9 +816,9 @@ def respond(path, call_id, action, *, patient_id=None, version=None, slot_id=Non
             offered = set(state["ofertadas"])
             slots = [slot for slot in database.load_slots(connection) if slot["id"] in offered] if offered else []
             action, slot_id = interpret(text, state, slots)
-            if ai_reply and ai_reply.action in {*ALARM_QUESTIONS, "sinal_alarme"} and action not in {
+            if ai_reply and ai_reply.action in {*ALARM_QUESTIONS, "sinal_alarme"} and (action == "alarme_reavaliar" or action not in {
                 *ALARM_QUESTIONS, "sinal_alarme", "avaliacao_upa", "recusar",
-            }:
+            }):
                 action, used_ai = ai_reply.action, True
             elif ai_reply and ai_reply.barriers and state["etapa"] == BARRIER and action != "pedir_horarios":
                 state["barreiras_pendentes"] = list(ai_reply.barriers)
@@ -792,10 +839,14 @@ def respond(path, call_id, action, *, patient_id=None, version=None, slot_id=Non
                         and not (ai_reply and ai_reply.barriers)):
                     state["barreiras_pendentes"] = [key for key in BARRIERS if key in matching]
                     action, used_ai = "incompleta", False
+            if (state["etapa"] == BOOKING and action == "incompleta" and ai_reply and ai_reply.failure
+                    and any(not SCHEDULING_CONTEXT.search(clause) for clause in
+                            safety_router.TEXT_CLAUSES.split(safety_router.canonical(text)) if clause.strip(".!?; "))):
+                action = "alarme_reavaliar"
             (raw,) = connection.execute("SELECT dados FROM pacientes WHERE id = ?", (patient_id,)).fetchone()
             patient = json.loads(raw)
             authored = sanitize(text, (patient["nome"], patient["primeiro_nome"]))
-        if state.get("alarme_pendente") == "alarme_descrever" and action == "sem_sinal_alarme":
+        if state.get("alarme_pendente") in REQUIRES_EXPLICIT_DENIAL and action == "sem_sinal_alarme":
             denial = safety_router.canonical(text or "").strip().rstrip(".!")
             if denial == "nao" or not (CLEAR_DENIAL.search(denial) or NO_ALARM.fullmatch(denial)):
                 action, used_ai = "incompleta", False
