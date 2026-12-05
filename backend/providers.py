@@ -153,16 +153,23 @@ class Providers:
             data={"model_id": self.scribe_model, "language_code": "por", "diarize": "true", "tag_audio_events": "false"},
         )
         turns = []
-        for word in result.get("words") or []:
+        words = result.get("words") or []
+        if not isinstance(words, list):
+            raise ProviderError("Estrutura de transcrição inválida.")
+        for word in words:
+            if not isinstance(word, dict) or not isinstance(word.get("text"), str):
+                raise ProviderError("Trecho de transcrição inválido.")
             speaker = word.get("speaker_id")
             if not speaker:
                 if turns and word.get("type") == "spacing":
                     turns[-1][1].append(word.get("text", " "))
                 continue
+            if not isinstance(speaker, str):
+                raise ProviderError("Identificador de locutor inválido.")
             if not turns or turns[-1][0] != speaker:
                 turns.append((speaker, []))
             turns[-1][1].append(word.get("text", ""))
-        transcript = "\n".join(f"{speaker}: {''.join(words).strip()}" for speaker, words in turns)
+        transcript = "\n".join(f"{speaker}: {''.join(words).strip()}" for speaker, words in turns if "".join(words).strip())
         text = transcript or result.get("text", "")
         if not isinstance(text, str) or not text.strip():
             raise ProviderError("A consulta não retornou uma transcrição utilizável.")

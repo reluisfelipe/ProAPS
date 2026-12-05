@@ -47,6 +47,11 @@ class FakeProviders:
         if "briefing" in prompt:
             return {
                 "soap": {"subjetivo": "Relato fictício", "objetivo": None, "avaliacao": "Para revisão", "plano": "Retorno à equipe"},
+                "fontes_soap": [
+                    {"campo": field, "origem": "transcricao", "trecho": quote}
+                    for field, quote in (("subjetivo", "Relato fictício"), ("avaliacao", "Para revisão"),
+                                         ("plano", "Retorno à equipe"))
+                ],
                 "codigos_ciap2": ["T90"], "briefing": ["Revisar barreiras."],
                 "semaforo_clinico": {"cor": "amarelo", "titulo": "Revisar histórico", "justificativa_ms": "Teste", "sugestao_apoio": None},
             }
@@ -60,7 +65,7 @@ class FakeProviders:
         }
 
     async def scribe(self, audio, mime):
-        return "speaker_1: Relato fictício."
+        return "speaker_1: Relato fictício.\nspeaker_2: Para revisão. Retorno à equipe."
 
     async def speech(self, text):
         return b"ID3-ficticio", "audio/mpeg"
@@ -90,6 +95,15 @@ class MessengerProviderTests(unittest.IsolatedAsyncioTestCase):
 
 
 class VoiceProviderTests(unittest.IsolatedAsyncioTestCase):
+    async def test_malformed_transcription_fails_cleanly(self):
+        provider = Providers(None)
+        provider.eleven_key = "fictício"
+        for words in ("formato inválido", [None], [{"text": 17}], [{"text": "", "speaker_id": "A"}]):
+            with self.subTest(words=words):
+                provider.json_request = AsyncMock(return_value={"words": words})
+                with self.assertRaises(ProviderError):
+                    await provider.scribe(b"ensaio", "audio/webm")
+
     async def test_authorization_reads_only_the_requested_flag_for_the_bound_conversation(self):
         def respond(request):
             self.assertEqual(request.url.path, "/v1/convai/conversations")
@@ -226,6 +240,18 @@ class LiveFlowTests(unittest.TestCase):
         self.assertEqual(followup["origem"], "Regra local")
         self.assertIn("RESPONDIDO", followup["regra"])
         self.assertEqual(followup["leitura"]["evidencias"], [followup["relato"]])
+
+    def test_draft_suppresses_unsupported_facts_even_with_a_real_quote(self):
+        for quote in ("Relato fictício", "Exame que ninguém realizou", None):
+            with self.subTest(quote=quote):
+                draft = {"soap": {"subjetivo": "Relato fictício", "objetivo": "Resultado inventado"},
+                         "fontes_soap": [{"campo": "subjetivo", "origem": "transcricao", "trecho": "Relato fictício"}],
+                         "codigos_ciap2": ["T90", "X99"]}
+                if quote:
+                    draft["fontes_soap"].append({"campo": "objetivo", "origem": "transcricao", "trecho": quote})
+                consultation.ground_soap(draft, {"transcricao": "Relato fictício", "prontuario": {"problemas_ciap2": ["T90"]}})
+                self.assertEqual(draft["soap"], {"subjetivo": "Relato fictício", "objetivo": None})
+                self.assertEqual(draft["codigos_ciap2"], ["T90"])
 
     def test_resolution_requires_separate_team_evidence_and_supports_reopening(self):
         fields = self.dispatch_d2()
