@@ -2,7 +2,6 @@ import { Fragment, useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, MessageCircle } from 'lucide-react'
 import { ClinicIcon, LegalBanner, Loading, Notice } from '../components'
-import { ThemeToggle } from '../theme'
 import { useDashboard } from '../data'
 import { flowLabels, slotLabel } from '../model'
 import type { Step } from '../model'
@@ -10,6 +9,7 @@ import { answerMarker, answerMessenger, answers, errorMessage, getAftercare, get
 import type { MessengerAction } from '../workflow'
 import { RecordedAudio } from './FichaPaciente'
 import MessengerOptions, { MarkerOptions, MessengerComposer } from './MessengerOptions'
+import './messenger.css'
 
 export default function WhatsAppMobile() {
   const [params, setParams] = useSearchParams()
@@ -34,7 +34,11 @@ export default function WhatsAppMobile() {
   const [busy, setBusy] = useState(false)
   const [sendingText, setSendingText] = useState(false)
   const [error, setError] = useState('')
-  useEffect(() => { bottom.current?.scrollIntoView({ block: 'center' }) }, [id, conversation?.versao, markers.length, activeMarker?.versao_chat, sendingText])
+  const hasAftercare = Boolean(plan) || markers.length > 0
+  const useCasePicker = eligible.length > 1
+  useEffect(() => { bottom.current?.scrollIntoView({ block: 'nearest' }) }, [
+    id, conversation?.versao, hasAftercare, markers.length, activeMarker?.marco, activeMarker?.versao_chat, sendingText,
+  ])
 
   async function reply(marker: Step, value: string) {
     if (!patient) return
@@ -88,22 +92,25 @@ export default function WhatsAppMobile() {
     }
   }
 
-  return <div className="mobile-layout chat-layout">
-    <LegalBanner compact />
-    <header className="mobile-bar">
-      <Link to={patient ? '/paciente/' + patient.id : '/painel'} aria-label="Voltar ao painel"><ArrowLeft size={21} /></Link><ClinicIcon />
-      <div><strong>{unit.nome}</strong><small>Busca ativa · Mensageiro demo</small></div>
-      <ThemeToggle />
-    </header>
-    <main className="chat-messages">
-      {eligible.length > 1 && <label>Caso da demonstração
+  return <div className="messenger">
+    <header className="mobile-bar messenger-header">
+      <Link to={patient ? '/paciente/' + patient.id : '/painel'} aria-label={patient ? 'Voltar à ficha do paciente' : 'Voltar ao painel'}><ArrowLeft size={21} /></Link>
+      <ClinicIcon />
+      <div className="messenger-identity">
+        <strong>{unit.nome}</strong>
+        <small>Mensageiro ProAPS · Canal simulado</small>
+      </div>
+      {useCasePicker && <label className="messenger-case">Caso da demonstração
         <select disabled={busy} value={eligible.some(p => p.id === id) ? id : ''}
           onChange={event => { setError(''); setParams({ paciente: event.target.value }) }}>
           {!eligible.some(p => p.id === id) && <option value="">Escolha um caso</option>}
           {eligible.map(p => <option key={p.id} value={p.id}>{p.name} · {p.id}</option>)}
         </select>
       </label>}
-      <div className="chat-date">{patient ? patient.name + ' · ' + patient.id : 'Ambiente de demonstração'}</div>
+    </header>
+    <LegalBanner compact />
+    <main className="chat-messages">
+      {patient && !useCasePicker && <p className="messenger-patient">{patient.name} · {patient.id}</p>}
       {(error || messenger.error || aftercare.error) && <Notice tone="red">
         <p role="alert">{error || messenger.error || aftercare.error}</p>
         {(messenger.error || aftercare.error) && <button disabled={busy}
@@ -113,13 +120,14 @@ export default function WhatsAppMobile() {
         <p>{patient.status === 'APROVADO_DISPARO' ? 'A ligação da UBS está pronta para atender.' : 'A ligação da UBS está em andamento.'}</p>
         <Link className="button" to={'/chamada-paciente?paciente=' + encodeURIComponent(patient.id)}>Abrir discador demo</Link>
       </div></Notice>}
-      {patient && !messenger.data && !messenger.error ? <Loading label="Carregando conversa" /> :
-        !conversation && !plan && !markers.length ? <div className="chat-empty">
+      {patient && ((!messenger.data && !messenger.error) || (!conversation && !aftercare.data && !aftercare.error)) ? <Loading label="Carregando conversa" /> :
+        !conversation && !hasAftercare ? <div className="chat-empty">
           <MessageCircle size={32} /><h1>{patient && !onPhone ? flowLabels[patient.status] : 'Mensageiro demo'}</h1>
           {patient && !onPhone && <Link className="button" to={'/paciente/' + encodeURIComponent(patient.id)}>Abrir ficha do paciente</Link>}
           {!patient && <p>Abra o mensageiro pela ficha de um caso da demonstração.</p>}
         </div> : <div className="bubbles" aria-label="Conversa da demonstração" role="log">
           {conversation && <>
+            <h2 className="messenger-phase">Pré-consulta</h2>
             <div className="bubble in"><p>{conversation.mensagem_inicial.texto}</p>
               <RecordedAudio src={conversation.mensagem_inicial.audio_url} label="Mensagem da UBS" />
             </div>
@@ -140,7 +148,10 @@ export default function WhatsAppMobile() {
                 {booking && <p><strong>{slotLabel(booking)} · {booking.id}</strong></p>}
               </div>
             </Notice>}
+            <MessengerOptions key={conversation.chamada_id} conversation={conversation} busy={busy}
+              answer={(action, slot) => void respond(action, { vaga_id: slot })} />
           </>}
+          {hasAftercare && <h2 className="messenger-phase">Pós-consulta</h2>}
           {plan && <div className="bubble in"><p>{plan.orientacao_simples}</p><p>{plan.pergunta_teach_back}</p><RecordedAudio src={plan.audio_url} label="Orientação em áudio" /></div>}
           {markers.map(marker => <Fragment key={marker.marco}>
             <div className="bubble in">
@@ -164,25 +175,24 @@ export default function WhatsAppMobile() {
           </Fragment>)}
           {sendingText && <div className="bubble in" role="status"><p>Preparando resposta…</p></div>}
           <div ref={bottom} className="chat-anchor" aria-hidden="true" />
-          {conversation && <MessengerOptions key={conversation.chamada_id} conversation={conversation} busy={busy}
-            answer={(action, slot) => void respond(action, { vaga_id: slot })} />}
         </div>}
     </main>
     {activeMarker && consultationId ?
-      <div>
-        {pending.length > 1 && <label>Responder ao lembrete
+      <div className="messenger-dock">
+        {pending.length > 1 && <label className="messenger-target">Responder ao lembrete
           <select value={activeMarker.marco} disabled={busy}
             onChange={event => setSelection(event.target.value as Step)}>
             {pending.map(marker => <option key={marker.marco} value={marker.marco}>{marker.marco} · {markerTitles[marker.marco]}</option>)}
           </select>
         </label>}
         <MessengerComposer key={consultationId + activeMarker.marco} busy={busy}
-          placeholder={'Responder a ' + activeMarker.marco + ' · ' + markerTitles[activeMarker.marco]} sendMessage={sendMarkerText} />
-      </div> :
-      conversation && conversation.etapa !== 'encerrado' &&
-      <MessengerComposer key={conversation.chamada_id} busy={busy}
-        placeholder={conversation.etapa === 'agendamento' && conversation.vagas.length ? 'Confirmo ' + conversation.vagas[0].id : undefined}
-        sendMessage={texto => respond('mensagem', { texto })} />}
-    <footer className="chat-footer"><MessageCircle size={16} /> Canal de mensagens simulado</footer>
+          placeholder={pending.length === 1 ? 'Responder a ' + activeMarker.marco + ' · ' + markerTitles[activeMarker.marco] : undefined}
+          sendMessage={sendMarkerText} />
+      </div> : conversation && conversation.etapa !== 'encerrado' ?
+        <div className="messenger-dock">
+          <MessengerComposer key={conversation.chamada_id} busy={busy}
+            placeholder={conversation.etapa === 'agendamento' && conversation.vagas.length ? 'Confirmo ' + conversation.vagas[0].id : undefined}
+            sendMessage={texto => respond('mensagem', { texto })} />
+        </div> : null}
   </div>
 }
