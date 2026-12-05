@@ -58,6 +58,39 @@ class Providers:
             raise ProviderError("A ElevenLabs não retornou uma sessão WebRTC válida.")
         return result
 
+    async def conversation_authorized(self, conversation_id, started_at=None):
+        field = "proaps_consentimento_final"
+        params = {"agent_id": self.agent_id, "data_collection_ids": field, "summary_mode": "exclude", "page_size": 100}
+        if type(started_at) is int:
+            params["call_start_after_unix"] = started_at - 60
+        for attempt in range(12):
+            page_params = dict(params)
+            for _ in range(3):
+                page = await self.json_request("GET", f"{ELEVEN_URL}/convai/conversations",
+                                               headers=self.eleven_headers(), params=page_params, timeout=6)
+                rows = page.get("conversations")
+                if not isinstance(rows, list):
+                    raise ProviderError("A ElevenLabs não devolveu a lista de autorizações.")
+                row = next((item for item in rows if isinstance(item, dict)
+                            and item.get("conversation_id") == conversation_id), None)
+                if row is not None:
+                    if row.get("agent_id") != self.agent_id:
+                        raise ProviderError("A autorização pertence a outro agente.")
+                    if row.get("status") == "failed":
+                        return False
+                    fields = row.get("data_collection_results")
+                    value = fields.get(field) if isinstance(fields, dict) else None
+                    if row.get("status") == "done" and type(value) is bool:
+                        return value
+                    break
+                cursor = page.get("next_cursor")
+                if not page.get("has_more") or not isinstance(cursor, str) or not cursor:
+                    break
+                page_params["cursor"] = cursor
+            if attempt < 11:
+                await asyncio.sleep(1.5)
+        raise ProviderError("A análise de autorização ainda não está disponível.")
+
     async def conversation(self, conversation_id):
         url = f"{ELEVEN_URL}/convai/conversations/{quote(conversation_id, safe='')}"
         for attempt in range(12):

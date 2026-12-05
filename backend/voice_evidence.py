@@ -6,19 +6,25 @@ from datetime import date
 from . import safety_router
 
 
-ACKNOWLEDGMENT_PREFIX = re.compile(r"^(?:(?:aham|uhum|sim|claro|isso mesmo)(?:\s*[,;]\s*|\s+))+")
-QUALIFIED_REPLY = re.compile(r"\b(?:nao|mas|se|so que|cancel\w*|outra pessoa)\b")
+CONDITIONAL_BOOKING = re.compile(r"\b(?:nao|mas|se|so que|cancel\w*|depois que|quando eu|assim que|outro horario|outro dia)\b")
 
 
-def collection(conversation):
+def collected_results(conversation):
     analysis = conversation.get("analysis")
     if not isinstance(analysis, dict):
         return {}
     results = analysis.get("data_collection_results")
-    if not isinstance(results, dict):
-        return {}
+    return results if isinstance(results, dict) else {}
+
+
+def collected_value(conversation, key):
+    item = collected_results(conversation).get(key)
+    return item.get("value") if isinstance(item, dict) else None
+
+
+def collection(conversation):
     fields = {}
-    for key, entry in results.items():
+    for key, entry in collected_results(conversation).items():
         if not key.startswith("proaps_") or not isinstance(entry, dict):
             continue
         value = entry.get("value")
@@ -40,61 +46,10 @@ def exchanges(turns):
     ]
 
 
-def positive(reply):
-    reply = safety_router.spoken_reply(reply)
-    if QUALIFIED_REPLY.search(reply):
-        return False
-    return any(
-        safety_router.AFFIRMATION.search(phrase) or safety_router.IDENTITY_YES.search(phrase)
-        or phrase in {"ok", "ta bom", "tudo bem", "claro", "aceito", "permito", "combinado", "ta falando com ele", "ta falando com ela"}
-        for phrase in (reply, ACKNOWLEDGMENT_PREFIX.sub("", reply))
-    )
-
-
-def booking_positive(reply):
-    if QUALIFIED_REPLY.search(reply):
-        return False
-    accepted = {"sim", "pode", "pode sim", "pode ser", "ta bom", "ok", "isso mesmo", "confirmo", "aceito", "combinado"}
-    if reply in accepted or reply in {"sim, confirmo", "sim confirmo"}:
-        return True
-    affirmation, _, comment = reply.partition(", ")
-    if affirmation in accepted and comment in {"esse horario e bom", "esse horario serve", "esse horario funciona", "obrigado", "obrigada"}:
-        return True
-    core = ACKNOWLEDGMENT_PREFIX.sub("", reply)
-    return core in accepted or (
-        re.match(r"^pode (?:marcar|agendar)\b", core) is not None
-        and not re.search(r"\b(?:outro|outra)\b", core)
-    )
-
-
 def changed_booking(reply):
     return bool(safety_router.BOOKING_NO.search(reply)) or any(
         term in reply for term in ("pode cancelar", "cancela a", "mudei de ideia", "prefiro outro", "nao quero esse horario")
     )
-
-
-def authorized(turns, fields):
-    identity = spoken(fields.get("proaps_identidade", ""))
-    permission = spoken(fields.get("proaps_autorizacao", ""))
-    if not identity or not permission:
-        return False
-    identity_confirmed = False
-    permission_confirmed = False
-    for _, question, reply in exchanges(turns):
-        question = spoken(question)
-        reply_is_question = "?" in reply
-        reply = spoken(reply)
-        intent = safety_router.spoken_reply(reply)
-        if intent.startswith(("prefiro nao falar", "quero encerrar")):
-            return False
-        if safety_router.PERMISSION.search(question):
-            if intent.startswith(("nao", "agora nao", "prefiro nao", "quero encerrar")):
-                return False
-            if identity_confirmed and not reply_is_question and reply == permission and positive(reply):
-                permission_confirmed = True
-        elif safety_router.IDENTITY.search(question) and not reply_is_question and reply == identity and positive(reply):
-            identity_confirmed = True
-    return permission_confirmed
 
 
 def booking_matches(turns, fields, slot, offered):
@@ -121,7 +76,7 @@ def booking_matches(turns, fields, slot, offered):
     final_question = re.split(r"[.!]\s+", agent.strip())[-1]
     return (
         question in (spoken(agent), spoken(final_question)) and "?" not in reply
-        and spoken(reply) == answer and booking_positive(answer)
+        and spoken(reply) == answer and not CONDITIONAL_BOOKING.search(answer) and not changed_booking(answer)
         and agent.count("?") == 1 and "ou" not in question.split()
         and not any(changed_booking(spoken(turn["message"]))
                     for turn in turns[answer_index + 1:] if turn["role"] == "user")
